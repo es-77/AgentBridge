@@ -324,24 +324,28 @@ await check('file_upload refuses credential-looking paths', async () => {
 // Settings from the extension's settings page reach the server (it re-reads them at most once a second).
 const setSettings = async (obj) => { await sw.evaluate((o) => chrome.storage.local.set(o), obj); await new Promise((r) => setTimeout(r, 1300)); };
 
-await check('settings page opens with its tabs, and ?tab= picks the tab', async () => {
+await check('settings page: a short list first, the rest folded under Advanced (?advanced=1 opens it)', async () => {
   const id = new URL(sw.url()).host;
   const pg = await ctx.newPage();
   const errors = [];
   pg.on('pageerror', (e) => errors.push(e.message));
-  await pg.goto(`chrome-extension://${id}/options.html?tab=uploads`);
-  await pg.waitForSelector('nav button');
-  const tabs = await pg.$$eval('nav button', (b) => b.map((x) => x.textContent));
-  const active = await pg.$eval('.s-panel.active', (p) => p.id);
-  const limit = await pg.$eval('#stUpload', (e) => e.textContent);
+  await pg.goto(`chrome-extension://${id}/options.html`);
+  await pg.waitForSelector('#sbody .s-card');
+  const basic = await pg.$$eval('#sbody > .s-card > .s-row', (r) => r.map((x) => x.dataset.key));
+  const closed = await pg.$eval('.s-adv', (d) => !d.open);
+  const limit = await pg.$eval('[data-key=uploadMaxMB] input', (i) => i.value);
+  await pg.goto(`chrome-extension://${id}/options.html?advanced=1`);
+  await pg.waitForSelector('.s-adv');
+  const open = await pg.$eval('.s-adv', (d) => d.open);
   await pg.close();
-  assert(tabs.length === 6 && tabs.includes('Uploads'), `tabs: ${tabs}`);
-  assert(active === 'panel-uploads', `active panel: ${active}`);
-  assert(limit === '10 MB', `upload stat: ${limit}`);
+  assert(basic.length === 6 && basic.includes('browserName') && basic.includes('blockedSites'), `basic rows: ${basic}`);
+  assert(closed, 'Advanced starts open');
+  assert(open, '?advanced=1 did not open Advanced');
+  assert(limit === '10', `upload limit: ${limit}`);
   assert(!errors.length, errors.join('; '));
 });
 
-await check('popup: the gear opens every setting inside the popup, and changes save themselves', async () => {
+await check('popup: the gear opens the settings inside the popup, and changes save themselves', async () => {
   const id = new URL(sw.url()).host;
   const pg = await ctx.newPage();
   const errors = [];
@@ -350,21 +354,23 @@ await check('popup: the gear opens every setting inside the popup, and changes s
   await pg.goto(`chrome-extension://${id}/popup.html`);
   await pg.click('#gear');
   const pagesBefore = ctx.pages().length;
-  const chips = await pg.$$eval('#snav button', (b) => b.map((x) => x.textContent));
-  await pg.click('#snav button[data-tab=attention]');
-  await pg.fill('#panel-attention input[type=number]', '12');
+  const rows = await pg.$$eval('#sbody > .s-card > .s-row', (r) => r.length);
+  await pg.fill('[data-key=waitDefaultMin] input', '12');
   const saving = await pg.textContent('#autosave');
   // extension pages forbid eval, so poll instead of waitForFunction
   for (let i = 0; i < 30 && (await pg.textContent('#autosave')) !== 'Saved'; i++) await new Promise((r) => setTimeout(r, 100));
   const stored = await sw.evaluate(() => chrome.storage.local.get('waitDefaultMin'));
-  const fits = await pg.evaluate(() => { const n = document.getElementById('snav'); return n.scrollWidth <= n.clientWidth && document.documentElement.scrollWidth <= 360; });
+  await pg.click('.s-adv summary');
+  const advOpen = await pg.$eval('.s-adv', (d) => d.open);
+  const fits = await pg.evaluate(() => document.documentElement.scrollWidth <= 360);
   const pagesAfter = ctx.pages().length;
   await sw.evaluate(() => chrome.storage.local.set({ waitDefaultMin: 10, popupView: 'main' }));
   await pg.close();
-  assert(chips.length === 6, `chips: ${chips}`);
+  assert(rows === 6, `basic rows: ${rows}`);
   assert(pagesAfter === pagesBefore, 'the gear opened a new tab');
   assert(saving === 'Saving…', `status while typing: ${saving}`);
   assert(stored.waitDefaultMin === 12, `stored: ${JSON.stringify(stored)}`);
+  assert(advOpen, 'Advanced did not open');
   assert(fits, 'settings do not fit the 360 px popup');
   assert(!errors.length, errors.join('; '));
 });

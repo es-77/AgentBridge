@@ -135,34 +135,40 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
 
 ## Settings
 
-<img src="docs/images/popup-settings.webp" width="300" align="right" alt="Settings inside the popup, on the Uploads tab, with the auto-save status">
+<img src="docs/images/popup-settings.webp" width="300" align="right" alt="Settings inside the popup: six everyday settings, the auto-save status, and Advanced folded away">
 
-- **Click the ⚙️ gear in the popup.** Every setting opens right there, one short tab per topic (General, Uploads,
-  Speed, Alerts, Look, Safety), sized to fit the popup. The pencil next to the name jumps straight to renaming.
+- **Click the ⚙️ gear in the popup.** The settings open right there, as one short list of the six you are likely
+  to change:
+  - this Chrome's name (the pencil next to the name jumps straight here);
+  - the largest upload (default 10 MB);
+  - when Claude gets a screenshot: after every action, only on errors, or never;
+  - how long Claude waits for your **Done**;
+  - the tab group colour;
+  - blocked sites.
+- **Everything else is folded under Advanced**, grouped (Connection, Uploads, Screenshots & speed, Alerts, Look).
+  Hover the ⓘ next to any setting for what it does. One button at the bottom resets everything to the defaults.
 - **Changes save themselves.** The status next to the title says *Saving…*, then *Saved*. Anything you typed is
   saved even if you close the popup straight away, and it applies to Claude's next action.
-- **Want more room?** The ↗ button opens the same settings as a full page (also under right-click the toolbar
-  icon → **Options**). Each tab has **Reset this tab**.
+- **Want more room?** The ↗ button opens the same list as a full page (also under right-click the toolbar
+  icon → **Options**).
 
 <br clear="right">
 
-![The full settings page on its Uploads tab: size limit, allowed folders and the four file rules](docs/images/settings.webp)
+<details>
+<summary>What is under Advanced</summary>
 
+- **Connection**: pause everything, port.
+- **Uploads**: only allow uploads from certain folders; switch each file rule on or off (hidden files and
+  folders, key and certificate files, `~/Library`, hard-linked files).
+- **Screenshots & speed**: the size of automatic screenshots, and how long to wait for a page to settle after an
+  action and after a page load.
+- **Alerts**: the longest wait Claude may ask for, and whether the chip blinks, the title flashes and the icon
+  shows a **!**.
+- **Look**: the group label ("Claude"), the glow, pointer and label, how fast the pointer glides, when the cues
+  fade, and whether empty tabs close when a session ends.
 
-- **General**: this Chrome's name, pause everything, port.
-- **Uploads**:
-  - largest upload per call (default 10 MB);
-  - only allow uploads from certain folders;
-  - switch each file rule on or off: hidden files and folders, key and certificate files, `~/Library`,
-    hard-linked files.
-- **Screenshots & speed**:
-  - automatic screenshots after every action, only on errors, or never, and their size;
-  - how long to wait for a page to settle after an action, and after a page load.
-- **Claude needs you** (*Alerts* in the popup): how long Claude waits for your **Done**, the longest wait it may ask for, and whether
-  the chip blinks, the title flashes and the icon shows a **!**.
-- **Tabs & look**: the group label ("Claude"), the group colour (with a live preview), the glow, pointer and
-  label, how fast the pointer glides, when the cues fade, and whether empty tabs close when a session ends.
-- **Safety**: blocked sites.
+</details>
+
 - The server enforces the upload rules, screenshots and wait times, so the extension sends it these settings
   whenever they change. `BRIDGE_AUTO_SCREENSHOT` and `BRIDGE_AUTO_SCREENSHOT_SCALE`, if set when adding the
   server, override the two screenshot settings.
@@ -187,7 +193,7 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
 | `resize_window` | Resize the window that holds the tab |
 
 - Screenshots saved with `save_to_disk` go to `screenshots/`, and GIFs go to `recordings/` (both git-ignored).
-- Automatic screenshots are set in the settings page (Screenshots & speed).
+- Automatic screenshots are set in the settings (**Send Claude a screenshot**).
 
 ## Safety
 
@@ -202,7 +208,7 @@ rules:
 - **Activity log**: every action is listed in the popup with Claude's own one-line summary.
 - **Uploads**: absolute paths only, up to a size you choose (10 MB by default). By default, hidden paths
   (`.env`, `.ssh`, …), key and certificate files, `~/Library` and hard-linked files are refused. Each rule can
-  be switched off, and uploads can be limited to chosen folders, in the settings page. Claude is told never
+  be switched off, and uploads can be limited to chosen folders, in the settings (Advanced → Uploads). Claude is told never
   to copy a refused file elsewhere to get around a rule.
 - **Passwords**: `read_page` never shows password values. `javascript_tool` can still read the page, so keep
   Claude Code's permission prompt on for that tool on sensitive sites.

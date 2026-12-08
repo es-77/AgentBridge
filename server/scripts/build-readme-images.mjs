@@ -291,26 +291,16 @@ await pop.waitForTimeout(300);
 await pop.screenshot({ path: path.join(OUT, 'popup.png'), fullPage: true });
 console.log('docs/images/popup.png');
 
-// 4b. the settings inside the popup, on Uploads, just after a change was saved
+// 4b. the settings inside the popup, just after a change was saved
 await pop.setViewportSize({ width: 360, height: 600 }); // Chrome's popup limit
 await pop.click('#gear');
-await pop.click('#snav button[data-tab=uploads]');
-await pop.fill('#panel-uploads input[type=number]', '25');
+await pop.fill('[data-key=uploadMaxMB] input', '25');
 for (let i = 0; i < 30 && (await pop.textContent('#autosave')) !== 'Saved'; i++) await pop.waitForTimeout(100);
 await pop.waitForTimeout(300); // let the colour change finish
 await pop.screenshot({ path: path.join(OUT, 'popup-settings.png') });
 console.log('docs/images/popup-settings.png');
 await sw.evaluate(() => chrome.storage.local.set({ uploadMaxMB: 10, popupView: 'main' }));
 
-// 5. the settings page, on its Uploads tab
-await sw.evaluate(() => chrome.storage.local.set({ uploadAllowedFolders: ['/Users/you/Documents/to-upload'] }));
-const opt = await ctx.newPage();
-await opt.setViewportSize({ width: 1000, height: 900 });
-await opt.goto(`chrome-extension://${EXT_ID}/options.html?tab=uploads`);
-await opt.waitForTimeout(400);
-await opt.screenshot({ path: path.join(OUT, 'settings.png'), fullPage: true });
-console.log('docs/images/settings.png');
-if (process.env.LOOK_PREVIEW) { await opt.goto(`chrome-extension://${EXT_ID}/options.html?tab=look`); await opt.waitForTimeout(300); await opt.screenshot({ path: process.env.LOOK_PREVIEW, fullPage: true }); }
 
 // The README shows images at most ~830 px wide, so 2x-scale PNGs are far bigger than needed and load slowly on
 // GitHub. Re-encode each as WebP at most 1660 px wide (still sharp on Retina), using Chromium's own encoder.

@@ -3,7 +3,7 @@ import { createSettingsUI } from './settings-ui.js';
 import { autosaveStatus } from './autosave.js';
 
 const $ = (id) => document.getElementById(id);
-const DEFAULTS = { ...SETTINGS, popupView: 'main', popupSection: 'general' };
+const DEFAULTS = { ...SETTINGS, popupView: 'main' };
 
 const I = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const ICONS = {
@@ -110,13 +110,7 @@ $('reconnect').onclick = () => {
   chrome.runtime.sendMessage({ type: 'reconnect' });
 };
 // ---------------------------------------------------------------- settings, inside the popup
-const ui = createSettingsUI({
-  nav: $('snav'),
-  panels: $('spanels'),
-  short: true,
-  onStatus: autosaveStatus($('autosave')),
-  onSelect: (id, user) => { if (user) chrome.storage.local.set({ popupSection: id }); $('spanels').scrollTop = 0; },
-});
+const ui = createSettingsUI({ container: $('sbody'), onStatus: autosaveStatus($('autosave')) });
 
 function showView(view, persist = true) {
   document.body.classList.toggle('settings', view === 'settings');
@@ -127,16 +121,12 @@ function showView(view, persist = true) {
 
 $('gear').onclick = () => showView(document.body.classList.contains('settings') ? 'main' : 'settings');
 $('back').onclick = () => { ui.flush(); showView('main'); };
-$('full').onclick = async () => {
-  ui.flush();
-  const { popupSection } = await chrome.storage.local.get(DEFAULTS);
-  chrome.tabs.create({ url: chrome.runtime.getURL(`options.html?tab=${popupSection}`) });
-};
-$('rename').onclick = () => { showView('settings'); ui.select('general', true); setTimeout(() => ui.focus('browserName'), 0); };
+$('full').onclick = () => { ui.flush(); chrome.tabs.create({ url: chrome.runtime.getURL('options.html') }); };
+$('rename').onclick = () => { showView('settings'); $('sbody').scrollTop = 0; setTimeout(() => ui.focus('browserName'), 0); };
 addEventListener('pagehide', () => ui.flush()); // typed text still waiting is saved when the popup closes
 addEventListener('blur', () => ui.flush());
 
-chrome.storage.local.get(DEFAULTS).then((s) => { ui.select(s.popupSection, false); showView(s.popupView, false); });
+chrome.storage.local.get(DEFAULTS).then((s) => showView(s.popupView, false));
 chrome.storage.onChanged.addListener(render);
 setInterval(render, 15000); // keep the "12s ago" times fresh
 render();

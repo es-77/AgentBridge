@@ -1,16 +1,10 @@
-// The settings controls, drawn from settings.js. Used by the popup (compact) and the full settings page, so both
-// always show the same settings. Every change saves itself; onStatus reports 'saving', 'saved' or 'error'.
-// Class names start with "s-" so they never clash with the page that hosts them.
+// The settings controls, drawn from settings.js, for both the popup and the full page. Kept deliberately short:
+// the few settings people change (basic: true) come first; everything else sits in a collapsed "Advanced"
+// section. Help text is a tooltip on the ⓘ, not a paragraph under every row. Every change saves itself;
+// onStatus reports 'saving', 'saved' or 'error'. Class names start with "s-" so they never clash with the host page.
 import { SECTIONS, FIELDS, DEFAULTS, clean } from './settings.js';
 
 export const COLOR_HEX = { grey: '#5f6368', blue: '#1a73e8', red: '#d93025', yellow: '#f9ab00', green: '#188038', pink: '#d01884', purple: '#a142f4', cyan: '#007b83', orange: '#fa903e' };
-
-export const NOTES = {
-  uploads: 'Claude is told never to copy a refused file somewhere else to get around these rules.',
-  speed: 'BRIDGE_AUTO_SCREENSHOT and BRIDGE_AUTO_SCREENSHOT_SCALE, if set for the server, override the two screenshot settings.',
-  attention: 'Claude calls wait_for_user for logins, CAPTCHAs, 2FA codes and payments, and waits for your Done.',
-  safety: 'Password field values are never shown to Claude.',
-};
 
 const field = (key) => FIELDS.find((f) => f.key === key);
 
@@ -26,14 +20,13 @@ function el(tag, props = {}, ...kids) {
   return n;
 }
 
-// nav: element that gets one button per section. panels: element that gets one panel per section.
-export function createSettingsUI({ nav, panels, short = false, onStatus = () => {}, onSelect = () => {} }) {
+// container: the element to draw into. advancedOpen: start with Advanced expanded.
+export function createSettingsUI({ container, onStatus = () => {}, advancedOpen = false, onAdvancedToggle = () => {} }) {
   const controls = new Map(); // key -> { set(value), focus() }
   const timers = new Map(); // key -> { timer, value } for typed input waiting to be saved
 
   async function save(key, value) {
-    const f = field(key);
-    let v = normalize(f, value);
+    let v = normalize(field(key), value);
     try {
       if (key === 'browserName' && !v) v = (await chrome.storage.local.get('browserName')).browserName || ''; // never blank
       await chrome.storage.local.set({ [key]: v });
@@ -83,7 +76,7 @@ export function createSettingsUI({ nav, panels, short = false, onStatus = () => 
         return i;
       }
       case 'list': {
-        const t = el('textarea', { placeholder: f.placeholder || '', spellcheck: false });
+        const t = el('textarea', { placeholder: f.placeholder || '', spellcheck: false, rows: 2 });
         t.oninput = () => saveSoon(f.key, t.value);
         t.onblur = () => flush(f.key);
         controls.set(f.key, { set: (v) => { if (document.activeElement !== t) t.value = (v || []).join('\n'); }, focus: () => t.focus() });
@@ -119,48 +112,42 @@ export function createSettingsUI({ nav, panels, short = false, onStatus = () => 
   }
 
   function row(f) {
-    const txt = el('div', { className: 's-txt' }, el('div', { className: 's-lbl', textContent: f.label }), f.help ? el('div', { className: 's-help', textContent: f.help }) : null);
-    return el('div', { className: `s-row t-${f.type}` }, txt, control(f));
+    const lbl = el('div', { className: 's-lbl', textContent: f.label });
+    if (f.help) lbl.append(el('span', { className: 's-info', textContent: 'ⓘ', title: f.help }));
+    const r = el('div', { className: `s-row t-${f.type}` }, lbl, control(f));
+    r.dataset.key = f.key;
+    return r;
   }
 
+  // The everyday settings.
+  const basic = el('div', { className: 's-card' });
+  FIELDS.filter((f) => f.basic).forEach((f) => basic.append(row(f)));
+
+  // Everything else, grouped, collapsed until asked for.
+  const adv = el('details', { className: 's-adv', open: advancedOpen });
+  adv.append(el('summary', { textContent: 'Advanced' }));
   for (const sec of SECTIONS) {
-    const tab = el('button', { textContent: short ? sec.short : sec.title });
-    tab.dataset.tab = sec.id;
-    tab.onclick = () => select(sec.id, true);
-    nav.append(tab);
-
+    const rest = FIELDS.filter((f) => f.section === sec.id && !f.basic);
+    if (!rest.length) continue;
     const card = el('div', { className: 's-card' });
-    if (sec.id === 'look') card.append(el('div', { className: 's-preview' }));
-    FIELDS.filter((f) => f.section === sec.id).forEach((f) => card.append(row(f)));
-    const reset = el('button', { className: 's-reset', textContent: 'Reset this tab' });
-    reset.onclick = async () => {
-      const keys = FIELDS.filter((f) => f.section === sec.id && f.key !== 'browserName').map((f) => f.key);
-      onStatus('saving');
-      await chrome.storage.local.set(Object.fromEntries(keys.map((k) => [k, DEFAULTS[k]])));
-      onStatus('saved');
-    };
-    panels.append(el('section', { className: 's-panel', id: 'panel-' + sec.id },
-      el('p', { className: 's-blurb', textContent: sec.blurb }), card,
-      el('div', { className: 's-foot' }, el('span', { className: 's-note', textContent: NOTES[sec.id] || '' }), reset)));
+    rest.forEach((f) => card.append(row(f)));
+    adv.append(el('div', { className: 's-gtitle', textContent: sec.title }), card);
   }
+  const reset = el('button', { className: 's-reset', textContent: 'Reset everything to defaults' });
+  reset.onclick = async () => {
+    const keys = FIELDS.filter((f) => f.key !== 'browserName' && f.key !== 'paused').map((f) => f.key);
+    onStatus('saving');
+    await chrome.storage.local.set(Object.fromEntries(keys.map((k) => [k, DEFAULTS[k]])));
+    onStatus('saved');
+  };
+  adv.append(el('div', { className: 's-foot' }, el('span', { className: 's-note', textContent: 'Password fields are never shown to Claude.' }), reset));
+  adv.addEventListener('toggle', () => onAdvancedToggle(adv.open));
 
-  function select(id, user) {
-    if (!SECTIONS.some((s) => s.id === id)) id = SECTIONS[0].id;
-    nav.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.tab === id));
-    panels.querySelectorAll('.s-panel').forEach((p) => p.classList.toggle('active', p.id === 'panel-' + id));
-    if (user) nav.querySelector('button.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    onSelect(id, user);
-  }
+  container.append(basic, adv);
 
   function render(s) {
     for (const [key, c] of controls) c.set(s[key]);
-    for (const p of panels.querySelectorAll('.s-preview')) {
-      p.replaceChildren(el('span', { className: 'm', textContent: 'Preview' }), el('span', { className: 'tab', textContent: 'Your tab' }));
-      const chip = el('span', { className: 'chip', textContent: `${s.groupPrefix || 'Claude'} · Flight search` });
-      chip.style.background = COLOR_HEX[s.groupColor] || COLOR_HEX.orange;
-      p.append(chip);
-    }
   }
 
-  return { select, render, flush, focus: (key) => controls.get(key)?.focus() };
+  return { render, flush, focus: (key) => controls.get(key)?.focus(), setAdvanced: (open) => { adv.open = open; } };
 }

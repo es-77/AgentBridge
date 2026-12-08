@@ -1,21 +1,22 @@
-// Every setting the user can change, in one place. The settings page is drawn from this list, the service
+// Every setting the user can change, in one place. The popup and the settings page are drawn from this list, the service
 // worker reads its defaults from it, and the values that matter to the MCP server (uploads, screenshots, waits)
 // are sent to it over the bridge. Stored flat in chrome.storage.local under these keys.
 
+// The groups under "Advanced". The everyday settings are marked basic: true and shown first, outside any group.
 export const SECTIONS = [
-  { id: 'general', short: 'General', title: 'General', blurb: 'What this Chrome is called and how it connects to Claude Code.' },
-  { id: 'uploads', short: 'Uploads', title: 'Uploads', blurb: 'Which local files Claude may attach to a page with file_upload.' },
-  { id: 'speed', short: 'Speed', title: 'Screenshots & speed', blurb: 'What Claude sees after each action, and how long it waits for a page to settle.' },
-  { id: 'attention', short: 'Alerts', title: 'Claude needs you', blurb: 'How Claude gets your attention when it needs a login, a CAPTCHA or a decision.' },
-  { id: 'look', short: 'Look', title: 'Tabs & look', blurb: 'The tab group Claude works in, and the cues it draws on the page.' },
-  { id: 'safety', short: 'Safety', title: 'Safety', blurb: 'Sites Claude must never open or act on.' },
+  { id: 'general', title: 'Connection' },
+  { id: 'uploads', title: 'Uploads' },
+  { id: 'speed', title: 'Screenshots & speed' },
+  { id: 'attention', title: 'Alerts' },
+  { id: 'look', title: 'Look' },
+  { id: 'safety', title: 'Safety' },
 ];
 
 export const GROUP_COLORS = ['orange', 'grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan'];
 
 export const FIELDS = [
   // General
-  { key: 'browserName', section: 'general', type: 'text', default: '', label: 'This Chrome\'s name', max: 40,
+  { key: 'browserName', section: 'general', basic: true, type: 'text', default: '', label: 'This Chrome\'s name', max: 40,
     help: 'Claude asks you which Chrome to use when several are connected. Answer with this name.' },
   { key: 'paused', section: 'general', type: 'bool', default: false, label: 'Pause every action',
     help: 'While on, every Claude call fails until you turn it off. Same as the switch in the popup.' },
@@ -23,7 +24,7 @@ export const FIELDS = [
     help: 'Local port of the chrome-bridge hub. Change it only if you also set BRIDGE_PORT for the server.' },
 
   // Uploads
-  { key: 'uploadMaxMB', section: 'uploads', type: 'number', default: 10, min: 1, max: 200, unit: 'MB', label: 'Largest upload per call',
+  { key: 'uploadMaxMB', section: 'uploads', basic: true, type: 'number', default: 10, min: 1, max: 200, unit: 'MB', label: 'Largest upload',
     help: 'Total size of the files in one file_upload call.' },
   { key: 'uploadAllowedFolders', section: 'uploads', type: 'list', default: [], label: 'Only allow uploads from these folders',
     placeholder: '/Users/you/Documents/to-upload', help: 'One absolute folder per line. Leave empty to allow any folder; the rules below still apply.' },
@@ -37,8 +38,8 @@ export const FIELDS = [
     help: 'Package-manager stores share files this way; uploading a copy is safer.' },
 
   // Screenshots & speed
-  { key: 'autoScreenshot', section: 'speed', type: 'select', default: 'on', label: 'Automatic screenshots',
-    options: [['on', 'After every action, and on errors'], ['errors', 'Only when something fails'], ['off', 'Never']],
+  { key: 'autoScreenshot', section: 'speed', basic: true, type: 'select', default: 'on', label: 'Send Claude a screenshot',
+    options: [['on', 'Every action'], ['errors', 'Errors only'], ['off', 'Never']],
     help: 'Claude decides its next step from these. "Never" saves tokens but Claude works blind unless it asks for one.' },
   { key: 'autoScreenshotScale', section: 'speed', type: 'number', default: 50, min: 20, max: 100, step: 10, unit: '%', label: 'Size of automatic screenshots',
     help: '50% costs about 400 image tokens per action on a 1280-wide window.' },
@@ -49,7 +50,7 @@ export const FIELDS = [
   { key: 'pageLoadMaxMs', section: 'speed', type: 'number', default: 5000, min: 1000, max: 30000, step: 500, unit: 'ms', label: 'Longest wait when a click opens a new page' },
 
   // Claude needs you
-  { key: 'waitDefaultMin', section: 'attention', type: 'number', default: 10, min: 1, max: 240, unit: 'min', label: 'How long Claude waits for you',
+  { key: 'waitDefaultMin', section: 'attention', basic: true, type: 'number', default: 10, min: 1, max: 240, unit: 'min', label: 'Wait for me up to',
     help: 'If you don\'t press Done in time, Claude asks you in chat instead.' },
   { key: 'waitMaxMin', section: 'attention', type: 'number', default: 30, min: 1, max: 240, unit: 'min', label: 'Longest wait Claude may ask for' },
   { key: 'blinkChip', section: 'attention', type: 'bool', default: true, label: 'Blink the tab group', help: 'Red and yellow, about every 0.7 s, while you are in another tab.' },
@@ -59,7 +60,7 @@ export const FIELDS = [
   // Tabs & look
   { key: 'groupPrefix', section: 'look', type: 'text', default: 'Claude', max: 16, label: 'Tab group label',
     help: 'Shown before the task name, e.g. "Claude · Flight search".' },
-  { key: 'groupColor', section: 'look', type: 'color', default: 'orange', label: 'Tab group colour', options: GROUP_COLORS },
+  { key: 'groupColor', section: 'look', basic: true, type: 'color', default: 'orange', label: 'Tab group colour', options: GROUP_COLORS },
   { key: 'showOverlay', section: 'look', type: 'bool', default: true, label: 'Show the glow, pointer and label on Claude\'s page',
     help: 'Visible only when you open Claude\'s tab. Never in Claude\'s screenshots.' },
   { key: 'cursorGlideMs', section: 'look', type: 'number', default: 170, min: 0, max: 1000, step: 10, unit: 'ms', label: 'Pointer glide time',
@@ -68,7 +69,7 @@ export const FIELDS = [
   { key: 'closeBlankTabs', section: 'look', type: 'bool', default: true, label: 'Close empty tabs when a Claude session ends' },
 
   // Safety
-  { key: 'blockedSites', section: 'safety', type: 'list', default: [], label: 'Blocked sites', placeholder: 'mybank.com',
+  { key: 'blockedSites', section: 'safety', basic: true, type: 'list', default: [], label: 'Blocked sites', placeholder: 'mybank.com',
     help: 'One domain per line. Subdomains are blocked too. chrome://, extension and javascript: URLs are always refused.' },
 ];
 

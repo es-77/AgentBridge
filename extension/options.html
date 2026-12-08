@@ -11,7 +11,7 @@
   }
   * { box-sizing: border-box; margin: 0; }
   body { background: var(--bg); color: var(--text); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
-  .wrap { max-width: 880px; margin: 0 auto; padding: 32px 28px 60px; }
+  .wrap { max-width: 640px; margin: 0 auto; padding: 32px 28px 60px; }
 
   header { display: flex; align-items: center; gap: 14px; }
   header img { width: 40px; height: 40px; }
@@ -25,56 +25,44 @@
   .pill.waiting { color: var(--warn); } .pill.waiting i { background: var(--warn); }
   .pill.paused { color: var(--bad); } .pill.paused i { background: var(--bad); }
 
-  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 24px 0 22px; }
-  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; min-width: 0; }
-  .stat .k { color: var(--muted); font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
-  .stat .v { font-size: 20px; font-weight: 700; letter-spacing: -.02em; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .stat .s { color: var(--muted); font-size: 12px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-  nav { display: flex; gap: 2px; padding: 4px; background: var(--card); border-radius: 12px; overflow-x: auto; }
-  nav button { flex: 1; white-space: nowrap; padding: 8px 12px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font: inherit; font-weight: 600; font-size: 13px; cursor: pointer; }
-  nav button:hover { color: var(--text); }
-  nav button.active { background: var(--card2); color: var(--text); box-shadow: 0 1px 2px #0008; }
-
-  .s-panel { display: none; margin-top: 18px; }
-  .s-panel.active { display: block; }
-  .s-blurb { color: var(--muted); margin: 0 4px 14px; }
   .s-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
-  .s-row { display: flex; gap: 18px; align-items: center; padding: 16px 18px; border-top: 1px solid var(--line); }
-  .s-card > .s-row:first-child, .s-preview + .s-row { border-top: 0; }
-  .s-row.t-list, .s-row.t-select { flex-direction: column; align-items: stretch; gap: 10px; }
-  .s-txt { flex: 1; min-width: 0; }
-  .s-lbl { font-weight: 600; }
-  .s-help { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+  .s-row { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 14px 18px; border-top: 1px solid var(--line); }
+  .s-card > .s-row:first-child { border-top: 0; }
+  .s-row.t-text, .s-row.t-list, .s-row.t-color { flex-direction: column; align-items: stretch; gap: 10px; }
+  .s-lbl { font-weight: 600; display: flex; align-items: center; gap: 7px; }
+  .s-info { color: var(--muted); font-weight: 400; cursor: help; }
+  .s-info:hover { color: var(--accent); }
   .s-ctl { flex: none; display: flex; align-items: center; gap: 8px; }
+  .s-unit { color: var(--muted); font-size: 12.5px; min-width: 22px; }
 
   input[type=text], input[type=number], textarea {
-    font: inherit; color: var(--text); background: var(--card2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 11px; outline: none; transition: border-color .15s; }
+    width: 100%; font: inherit; color: var(--text); background: var(--card2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 11px; outline: none; transition: border-color .15s; }
   input:focus, textarea:focus { border-color: #f9731688; }
-  input[type=text] { width: 260px; }
-  input[type=number] { width: 104px; text-align: right; font-variant-numeric: tabular-nums; }
-  textarea { width: 100%; min-height: 96px; resize: vertical; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; }
-  .s-unit { color: var(--muted); font-size: 12.5px; min-width: 22px; }
+  input[type=number] { width: 90px; text-align: right; font-variant-numeric: tabular-nums; }
+  textarea { min-height: 64px; resize: vertical; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; }
 
   .s-switch { flex: none; width: 42px; height: 24px; border-radius: 999px; background: #3f3f46; position: relative; cursor: pointer; border: 0; transition: background .2s; }
   .s-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .2s; box-shadow: 0 1px 3px #0006; }
   .s-switch.on { background: linear-gradient(135deg, var(--accent2), var(--accent)); }
   .s-switch.on::after { transform: translateX(18px); }
 
-  .s-seg { display: flex; gap: 6px; flex-wrap: wrap; }
-  .s-seg button { border: 1px solid var(--line); background: var(--card2); color: var(--muted); font: inherit; font-size: 13px; font-weight: 550; padding: 8px 12px; border-radius: 10px; cursor: pointer; }
-  .s-seg button.on { color: #1c0a00; background: linear-gradient(135deg, var(--accent2), var(--accent)); border-color: transparent; }
+  .s-seg { display: flex; gap: 2px; padding: 3px; background: var(--card2); border-radius: 10px; flex: none; }
+  .s-seg button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; padding: 6px 11px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+  .s-seg button.on { color: #1c0a00; background: linear-gradient(135deg, var(--accent2), var(--accent)); }
 
   .s-swatches { display: flex; gap: 8px; flex-wrap: wrap; }
   .s-swatches button { width: 26px; height: 26px; border-radius: 8px; border: 2px solid transparent; cursor: pointer; }
   .s-swatches button.on { border-color: #fff; box-shadow: 0 0 0 2px #ffffff30; }
 
-  .s-preview { display: flex; align-items: center; gap: 8px; padding: 12px 18px; background: #24242b; border-bottom: 1px solid var(--line); font-size: 12.5px; color: #d4d4d8; }
-  .s-preview .chip { font-weight: 650; color: #fff; padding: 3px 9px; border-radius: 7px; }
-  .s-preview .tab { padding: 3px 10px; border-radius: 7px; background: #33333b; }
-  .s-preview .m { color: var(--muted); margin-right: 4px; }
+  .s-adv { margin-top: 18px; }
+  .s-adv summary { cursor: pointer; color: var(--muted); font-weight: 600; padding: 6px 4px; list-style: none; display: flex; align-items: center; gap: 8px; user-select: none; }
+  .s-adv summary::-webkit-details-marker { display: none; }
+  .s-adv summary::before { content: "›"; font-size: 18px; line-height: 1; transition: transform .15s; }
+  .s-adv[open] summary::before { transform: rotate(90deg); }
+  .s-adv summary:hover { color: var(--text); }
+  .s-gtitle { color: var(--muted); font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; margin: 18px 6px 8px; }
 
-  .s-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; padding: 0 4px; }
+  .s-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 14px; padding: 0 4px; }
   .s-note { color: var(--muted); font-size: 12.5px; }
   .s-reset { flex: none; border: 1px solid var(--line); background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; padding: 6px 11px; border-radius: 9px; cursor: pointer; }
   .s-reset:hover { color: var(--text); }
@@ -85,7 +73,7 @@
   .autosave.saved { color: var(--ok); }
   .autosave.error { color: var(--bad); }
   @keyframes blink { 50% { opacity: .25; } }
-  @media (max-width: 720px) { .stats { grid-template-columns: repeat(2, 1fr); } .s-row { flex-wrap: wrap; } input[type=text] { width: 100%; } }
+  @media (max-width: 560px) { header { flex-wrap: wrap; } .hright { margin-left: 0; } }
 </style>
 </head>
 <body>
@@ -96,15 +84,7 @@
     <div class="hright"><div class="autosave idle" id="autosave"><i></i><span></span></div><div class="pill" id="pill"><i></i><span id="pillText">…</span></div></div>
   </header>
 
-  <section class="stats">
-    <div class="stat"><div class="k">This Chrome</div><div class="v" id="stName">…</div><div class="s">Tell Claude this name</div></div>
-    <div class="stat"><div class="k">Claude sessions</div><div class="v" id="stSessions">0</div><div class="s" id="stSessionsSub">using this Chrome</div></div>
-    <div class="stat"><div class="k">Upload limit</div><div class="v" id="stUpload">…</div><div class="s" id="stUploadSub"></div></div>
-    <div class="stat"><div class="k">Auto screenshots</div><div class="v" id="stShots">…</div><div class="s" id="stShotsSub"></div></div>
-  </section>
-
-  <nav id="tabs"></nav>
-  <main id="panels"></main>
+  <main id="sbody" style="margin-top:24px"></main>
 </div>
 <script type="module" src="options.js"></script>
 </body>
