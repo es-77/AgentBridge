@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Chrome Bridge",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Lets your local Claude Code sessions drive this browser through the chrome-bridge MCP server. No login: it connects to the local server automatically.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsIfeuFvTgeTfYoqsSpqM/NPzjG02/EYVp0io0qcttt1nXQLWstKMN5HBrAWGicSbjxpE4mv7pD1eXBsRuwoh37ChdKYqQNsKctpFrKojcVrt5fD+hNBZey7rWJ2rTR8Gy+li4lutLCfU22E1THaCFQHAQHFbmmUDiUI4XIpCMeP8/1Z2e4C50O2EMBq8IQTYjlBw/aPLXCQJlcILgRlI902GXP4OZLwJiyeQxLH41FnkeptaZBvVpHxvOWAH8MVxiJ3HjF2IvzNSkU/iX0orcW/kFIAkfj9scGxOd5koqNKYagrX0z07/YkvB7PlsnTVxXj2mJwfA6xq3aIyYL+ggQIDAQAB",
   "minimum_chrome_version": "116",

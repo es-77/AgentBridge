@@ -738,6 +738,8 @@ async function refPointAbs(tabId, ref) {
   f = frames.find((x2) => x2.frameId === frameId) || f;
   return [Math.round(f.x + x), Math.round(f.y + y)];
 }
+// One header format for a child frame's part of read_page / find output (export_flow parses it).
+const frameHead = (f) => `--- inside iframe ${f.ownerRef}${f.title ? ` "${f.title.replace(/"/g, "'")}"` : ''} (frame f${f.frameId}, ${f.url}) ---`;
 const afterHead = (t) => { const i = String(t).indexOf('\n\n'); return i < 0 ? t : t.slice(i + 2); };
 
 // ---------------------------------------------------------------- emulation (per tab, while the debugger is attached)
@@ -1152,7 +1154,7 @@ const TOOLS = {
     let text = await page(tabId, 'readPage', { filter, depth, max_chars });
     for (const f of await childFrames(tabId)) {
       const t = await page(tabId, 'readPage', { filter, depth, max_chars: Math.min(max_chars || 20000, 20000) }, f.frameId).catch((e) => `\n\n(could not read this frame: ${e.message})`);
-      text += `\n\n--- inside iframe ${f.ownerRef}${f.title ? ` "${f.title.replace(/"/g, "'")}"` : ''} (frame f${f.frameId}, ${f.url}) ---\n${tagRefs(afterHead(t), f.frameId)}`;
+      text += `\n\n${frameHead(f)}\n${tagRefs(afterHead(t), f.frameId)}`;
     }
     return { text };
   },
@@ -1165,7 +1167,7 @@ const TOOLS = {
     if (!/^No elements matched/.test(top)) parts.push(top);
     for (const f of await childFrames(tabId)) {
       const t = await page(tabId, 'find', { query }, f.frameId).catch(() => '');
-      if (t && !/^No elements matched/.test(t)) parts.push(`(inside iframe ${f.ownerRef})\n${tagRefs(t, f.frameId)}`);
+      if (t && !/^No elements matched/.test(t)) parts.push(`${frameHead(f)}\n${tagRefs(t, f.frameId)}`);
     }
     return { text: parts.length ? parts.join('\n') : top };
   },

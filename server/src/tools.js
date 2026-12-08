@@ -466,7 +466,7 @@ export class Tools {
     this.screenshots.set(id, { data: img.data, mime: img.mime, at: Date.now() });
     for (const [k, v] of this.screenshots) if (Date.now() - v.at > 10 * 60 * 1000 || this.screenshots.size > 30) this.screenshots.delete(k);
     const { width: vw, height: vh } = img.viewport;
-    this.flow.viewport = img.viewport;
+    if (!img.region) this.flow.viewport ??= img.viewport; // the window as it was, not a later emulated phone
     let note;
     if (img.region) {
       const [x0, y0, x1, y1] = img.region;

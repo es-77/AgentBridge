@@ -514,11 +514,34 @@
     const rows = [...t.querySelectorAll('tr, [role=row]')].filter((r) => r.closest('table, [role=table], [role=grid], [role=treegrid]') === t);
     const cells = (r) => [...r.querySelectorAll(':scope > th, :scope > td, :scope > [role=cell], :scope > [role=gridcell], :scope > [role=columnheader], :scope > [role=rowheader]')];
     if (!rows.length) return { headers: [], rows: [] };
-    const first = cells(rows[0]);
-    const headerRow = first.length && first.every((c) => c.tagName === 'TH' || /columnheader/.test(c.getAttribute('role') || ''));
-    const headers = headerRow ? first.map(cellText) : first.map((_, i) => `col${i + 1}`);
-    const body = (headerRow ? rows.slice(1) : rows).map((r) => cells(r).map(cellText)).filter((r) => r.length);
-    return { headers: headers.map((h, i) => h || `col${i + 1}`), rows: body };
+    // Lay the rows out on a grid, so colspan / rowspan put every cell under the right column.
+    const grid = [];
+    rows.forEach((r, y) => {
+      grid[y] ||= [];
+      let x = 0;
+      for (const c of cells(r)) {
+        while (grid[y][x] !== undefined) x++;
+        const span = Math.max(1, Math.min(50, c.colSpan || +c.getAttribute('colspan') || 1));
+        const down = Math.max(1, Math.min(50, c.rowSpan || +c.getAttribute('rowspan') || 1));
+        const head = c.tagName === 'TH' || /columnheader/.test(c.getAttribute('role') || '');
+        for (let dy = 0; dy < down; dy++) for (let dx = 0; dx < span; dx++) {
+          (grid[y + dy] ||= [])[x + dx] = { text: cellText(c), head, el: c, top: dy === 0 };
+        }
+        x += span;
+      }
+    });
+    // Leading rows made only of header cells are the header (often two rows: "City proper" over "Population").
+    let nHead = 0;
+    while (nHead < grid.length && grid[nHead].length && grid[nHead].every((c) => c?.head)) nHead++;
+    const width = Math.max(...grid.map((r) => r.length));
+    const headers = [];
+    for (let x = 0; x < width; x++) {
+      const parts = [];
+      for (let y = 0; y < nHead; y++) { const t = grid[y][x]?.text; if (t && parts.at(-1) !== t) parts.push(t); }
+      headers.push(parts.join(' / ') || `col${x + 1}`);
+    }
+    const body = grid.slice(nHead).map((r) => Array.from({ length: width }, (_, x) => r[x]?.text ?? '')).filter((r) => r.some(Boolean));
+    return { headers, rows: body };
   }
   function listRows(l) {
     const items = [...l.children].filter((c) => c.tagName === 'LI' || c.getAttribute('role') === 'listitem' || l.tagName === 'DIV');

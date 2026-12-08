@@ -26,7 +26,9 @@ extension plus a small local MCP server.
 - **Claude Code** talks to the **chrome-bridge server** over MCP (stdio). Each Claude Code session starts its
   own copy of the server.
 - **The first server becomes the hub.** It listens on `ws://127.0.0.1:8765` (your machine only). Servers
-  started later connect through it. If the hub exits, another one takes over.
+  started later connect through it. If the hub exits, another one takes over. A newer server that finds an
+  older hub asks it to hand over (once it has no call running), so an update reaches every session without
+  restarting the others.
 - **The extension connects to the hub by itself** when Chrome starts. The hub trusts it because of its fixed
   extension ID, so there is nothing to log into.
 - **The extension does the work in your tab:**
@@ -253,7 +255,7 @@ rules:
 ## Test
 
 ```bash
-cd server && npm test             # 72 end-to-end checks in Playwright's Chromium, with timings per tool
+cd server && npm test             # 73 end-to-end checks in Playwright's Chromium, with timings per tool
 npm run smoke                     # a short live run against your own Chrome (opens and closes one tab)
 npm run readme-images             # rebuilds the images in docs/images/ (WebP, ~40 KB each)
 ```
@@ -261,12 +263,12 @@ npm run readme-images             # rebuilds the images in docs/images/ (WebP, ~
 - The e2e test loads the real extension, starts two MCP servers (a hub and a client) and drives a local test
   page through every tool.
 - It also checks the safety rules, the group naming, the working/idle status on the chip, that a restarted server returns to its own group, that Claude never switches the user's tab, the
-  `wait_for_user` → Done round trip (also across a page reload, after Claude stopped waiting, and when a session is killed mid-wait), choosing between two Chromes by name, iframes (same- and cross-origin) and closed shadow DOM, a ref surviving a re-render, every new tool (`wait_for`, `extract`, `downloads`, `save_pdf`, `emulate`, `export_flow`, including replaying an exported flow in a fresh browser), the hooks' exact status, Stop and Resume from the popup, the desktop notification's Done button, the settings page, the settings inside the popup and each upload and screenshot setting, and the hand-over to a new hub when the first session exits.
+  `wait_for_user` → Done round trip (also across a page reload, after Claude stopped waiting, and when a session is killed mid-wait), choosing between two Chromes by name, iframes (same- and cross-origin) and closed shadow DOM, a ref surviving a re-render, every new tool (`wait_for`, `extract`, `downloads`, `save_pdf`, `emulate`, `export_flow`, including replaying an exported flow in a fresh browser), the hooks' exact status, Stop and Resume from the popup, the desktop notification's Done button, the settings page, the settings inside the popup and each upload and screenshot setting, the hand-over to a new hub when the first session exits, and a newer server taking the hub over from an older one.
 - It uses its own port, so it never touches a Chrome Bridge you have running.
 
 ## Results
 
-**Tests:** 72 of 72 end-to-end checks pass (2026-12-08). The test drives a local page in Playwright's Chromium
+**Tests:** 73 of 73 end-to-end checks pass (2026-12-08). The test drives a local page in Playwright's Chromium
 through every tool, from two Claude sessions at once.
 
 **Speed** (median time per call, including the screenshot that comes back after each action; local test page,

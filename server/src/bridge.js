@@ -10,6 +10,10 @@ import { WebSocketServer, WebSocket } from 'ws';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Raised whenever the hub learns something new (v2: POST /session-status for the hooks). A newer server that
+// joins an older hub asks it to hand over, so an update reaches everyone without killing other sessions.
+export const HUB_VERSION = Number(process.env.BRIDGE_HUB_VERSION) || 2;
+
 function sameToken(a, b) {
   const x = Buffer.from(String(a || ''));
   const y = Buffer.from(String(b || ''));
@@ -80,7 +84,7 @@ export class Bridge {
       return;
     }
     res.writeHead(426);
-    res.end('chrome-bridge hub\n');
+    res.end(`chrome-bridge hub v${HUB_VERSION}\n`);
   }
 
   listen() {
@@ -140,7 +144,7 @@ export class Bridge {
           this.log(`browser connected: ${info.name} (${info.deviceId})`);
         } else if (role === 'client') {
           this.clients.set(ws, msg.sessionId);
-          ws.send(JSON.stringify({ type: 'welcome' }));
+          ws.send(JSON.stringify({ type: 'welcome', hubVersion: HUB_VERSION }));
           this.broadcastSessions();
         } else {
           ws.close(4002, 'unknown role');
@@ -161,6 +165,8 @@ export class Bridge {
           } catch (e) {
             ws.send(JSON.stringify({ type: 'result', id: msg.id, ok: false, error: e.message, multiple: e instanceof MultipleBrowsersError }));
           }
+        } else if (msg.type === 'step-down') {
+          if (Number(msg.version) > HUB_VERSION) this.stepDown(msg.version);
         } else if (msg.type === 'list') {
           ws.send(JSON.stringify({ type: 'result', id: msg.id, ok: true, result: this.browserList() }));
         } else if (msg.type === 'config') {
@@ -261,6 +267,24 @@ export class Bridge {
     else p.reject(msg.multiple ? new MultipleBrowsersError(msg.error) : new Error(msg.error));
   }
 
+  // A newer server asked for the port. Wait until no call is running (a session may be waiting for the user),
+  // then close everything and rejoin; the newer server, retrying sooner, becomes the hub.
+  async stepDown(version) {
+    if (this.steppingDown || this.mode !== 'hub') return;
+    this.steppingDown = true;
+    this.log(`a newer hub (v${version}) is available; handing over once idle`);
+    for (let t = 0; t < 600 && this.pending.size; t++) await sleep(1000);
+    this.mode = null;
+    for (const c of this.wss?.clients || []) try { c.close(1012, 'newer hub'); } catch {}
+    await new Promise((r) => (this.server ? this.server.close(() => r()) : r()));
+    this.server = null;
+    this.wss = null;
+    this.extensions.clear();
+    this.clients.clear();
+    this.steppingDown = false;
+    this.ready = sleep(1500 + Math.random() * 1000).then(() => this.start());
+  }
+
   // ------------------------------------------------------------------ client side
 
   connectToHub() {
@@ -271,7 +295,16 @@ export class Bridge {
       ws.on('message', (raw) => {
         let msg;
         try { msg = JSON.parse(raw); } catch { return; }
-        if (msg.type === 'welcome') { welcomed = true; this.hubSocket = ws; resolve(); }
+        if (msg.type === 'welcome') {
+          welcomed = true;
+          this.hubSocket = ws;
+          // An older hub (no version means v1) lacks newer features: ask it to hand the port over.
+          if ((msg.hubVersion || 1) < HUB_VERSION) {
+            this.askedTakeover = true;
+            ws.send(JSON.stringify({ type: 'step-down', version: HUB_VERSION }));
+          }
+          resolve();
+        }
         else if (msg.type === 'error') reject(new Error(msg.error));
         else if (msg.type === 'result') this.settle(msg);
       });
@@ -280,7 +313,10 @@ export class Bridge {
         if (!welcomed) return reject(new Error('hub closed the connection'));
         this.hubSocket = null;
         for (const [id, p] of this.pending) { clearTimeout(p.timer); this.pending.delete(id); p.reject(new Error('The chrome-bridge hub restarted. Retry the call.')); }
-        if (!this.closing) { this.mode = null; this.ready = sleep(200 + Math.random() * 600).then(() => this.start()); }
+        // The server that asked for the hand-over retries first, so it (not another old one) gets the port.
+        const wait = this.askedTakeover ? 50 : 200 + Math.random() * 600;
+        this.askedTakeover = false;
+        if (!this.closing) { this.mode = null; this.ready = sleep(wait).then(() => this.start()); }
       });
     });
   }
