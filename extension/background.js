@@ -1447,7 +1447,9 @@ const QUIET = new Set(['capture', 'end_session', 'wait_for_user', 'wait_for', 'd
 
 async function handleCall({ sessionId, label, agent, tool, args = {} }) {
   const s = await getSettings();
-  if (label || agent) await noteSession(sessionId, { label, agent: String(agent || '').slice(0, 16) });
+  // Servers before v0.10 send no agent at all; only Claude Code ran those.
+  const who = agent === undefined ? 'Claude' : String(agent || '').slice(0, 16);
+  if (label || who) await noteSession(sessionId, { label, agent: who });
   if (s.paused) throw new Error('Chrome Bridge is paused by the user (extension popup). Ask the user to resume it.');
   if (tool !== 'end_session' && (await loadStopped())[sessionId]) {
     throw new Error('The user stopped this session from the Chrome Bridge popup. Stop using the browser and ask the user in chat before doing anything else.');
