@@ -161,9 +161,12 @@ export class Bridge {
       }
       if (role === 'client') {
         const sid = this.clients.get(ws);
-        this.endSessionInBrowsers(sid);
-        this.sessionBrowser.delete(sid);
         this.clients.delete(ws);
+        // A restarted server for the same Claude session may already be connected again: then the session goes on.
+        if (sid !== this.sessionId && ![...this.clients.values()].includes(sid)) {
+          this.endSessionInBrowsers(sid);
+          this.sessionBrowser.delete(sid);
+        }
         this.broadcastSessions();
       }
     });
@@ -180,7 +183,7 @@ export class Bridge {
   }
 
   broadcastSessions() {
-    const sessions = [this.sessionId, ...this.clients.values()];
+    const sessions = [...new Set([this.sessionId, ...this.clients.values()])];
     for (const { ws, info } of this.extensions.values()) {
       const using = sessions.filter((s) => this.sessionBrowser.get(s) === info.deviceId);
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'sessions', sessions, using }));

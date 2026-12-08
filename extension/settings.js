@@ -60,6 +60,10 @@ export const FIELDS = [
   // Tabs & look
   { key: 'groupPrefix', section: 'look', type: 'text', default: 'Claude', max: 16, label: 'Tab group label',
     help: 'Shown before the task name, e.g. "Claude · Flight search".' },
+  { key: 'statusIcons', section: 'look', type: 'bool', default: true, label: 'Show what Claude is doing on the group',
+    help: 'A spinning ◐ while Claude acts in the group, 💤 when it is idle, 🟠 when it needs you.' },
+  { key: 'idleAfterSec', section: 'look', type: 'number', default: 30, min: 5, max: 600, unit: 's', label: 'Show idle after',
+    help: 'How long without a browser action before the group shows 💤.' },
   { key: 'groupColor', section: 'look', basic: true, type: 'color', default: 'orange', label: 'Tab group colour', options: GROUP_COLORS },
   { key: 'showOverlay', section: 'look', type: 'bool', default: true, label: 'Show the glow, pointer and label on Claude\'s page',
     help: 'Visible only when you open Claude\'s tab. Never in Claude\'s screenshots.' },

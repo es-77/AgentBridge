@@ -141,6 +141,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   settingsCache = null;
   if (SERVER_KEYS.some((k) => changes[k])) sendConfig();
   if (changes.groupColor || changes.groupPrefix) restyleGroups();
+  if (changes.statusIcons || changes.idleAfterSec) paintStatus();
   if (changes.port || changes.browserName) { try { ws?.close(); } catch {} ws = null; connect(); }
   if (changes.paused) chrome.storage.session.get('status').then(({ status }) => setStatus(status?.state || 'disconnected', status?.detail));
 });
@@ -185,13 +186,64 @@ async function noteSession(sessionId, patch) {
 }
 
 async function titleGroup(sessionId, gid) {
-  const base = `${(await getSettings()).groupPrefix || 'Claude'} · ${sessionName(sessionId)}`.slice(0, 40);
+  if ([...waits.values()].some((w) => w.gid === gid)) return; // a wait_for_user owns the chip until it ends
+  const s = await getSettings();
+  const base = `${s.groupPrefix || 'Claude'} · ${sessionName(sessionId)}`.slice(0, 40);
   // Two sessions on the same task or site would get identical chips; number the later one.
-  const others = new Set((await chrome.tabGroups.query({})).filter((g) => g.id !== gid).map((g) => g.title));
+  const others = new Set((await chrome.tabGroups.query({})).filter((g) => g.id !== gid).map((g) => bareTitle(g.title)));
   let title = base;
   for (let i = 2; others.has(title); i++) title = `${base} ${i}`;
+  if (s.statusIcons) title = `${sessionState(sessionId, s) === 'working' ? SPIN[frame % SPIN.length] : IDLE} ${title}`;
   const g = await chrome.tabGroups.get(gid);
   if (g.title !== title) await chrome.tabGroups.update(gid, { title });
+}
+
+// ---------------------------------------------------------------- live status on each group chip
+// Working: a call is running, or one finished less than idleAfterSec ago (Claude thinks between calls). The chip
+// then shows a spinner that turns every 0.7 s. Idle: 💤. Waiting for the user: the 🟠 chip from wait_for_user.
+const SPIN = ['◐', '◓', '◑', '◒'];
+const IDLE = '💤';
+const bareTitle = (t = '') => t.replace(/^(?:[◐◓◑◒]|💤) /u, '');
+const busy = new Map(); // sessionId -> { inflight, last }
+let frame = 0;
+let spinTimer = null;
+
+function sessionState(sessionId, s) {
+  if ([...waits.values()].some((w) => w.sessionId === sessionId)) return 'waiting';
+  const b = busy.get(sessionId);
+  if (b && (b.inflight > 0 || Date.now() - b.last < s.idleAfterSec * 1000)) return 'working';
+  return 'idle';
+}
+
+function touch(sessionId, delta) {
+  const b = busy.get(sessionId) || { inflight: 0, last: 0 };
+  b.inflight = Math.max(0, b.inflight + delta);
+  b.last = Date.now();
+  busy.set(sessionId, b);
+  paintStatus();
+}
+
+// Repaint every session's chip. Runs one at a time; a request that arrives mid-paint runs once more after it.
+let painting = null;
+let paintAgain = false;
+function paintStatus() {
+  if (painting) { paintAgain = true; return painting; }
+  painting = (async () => {
+    do {
+      paintAgain = false;
+      await loadGroups();
+      const s = await getSettings();
+      let working = false;
+      for (const [sid, gid] of Object.entries(groupsCache)) {
+        if (!(await chrome.tabGroups.get(gid).catch(() => null))) { delete groupsCache[sid]; saveGroups(); continue; }
+        if (s.statusIcons && sessionState(sid, s) === 'working') working = true;
+        await titleGroup(sid, gid).catch(() => {});
+      }
+      if (working && !spinTimer) spinTimer = setInterval(() => { frame++; paintStatus(); }, 700);
+      if (!working && spinTimer) { clearInterval(spinTimer); spinTimer = null; }
+    } while (paintAgain);
+  })().finally(() => { painting = null; });
+  return painting;
 }
 
 async function groupFor(sessionId) {
@@ -285,7 +337,7 @@ async function cleanupStaleAttention() {
   }
   for (const gid of Object.keys(attention)) if (!groups.some((g) => String(g.id) === gid)) await markAttention(gid, null);
 }
-cleanupStaleAttention().catch(() => {});
+cleanupStaleAttention().catch(() => {}).then(() => paintStatus()); // after a restart nothing is running: all idle
 
 async function waitForUser(sessionId, tabId, message, seconds) {
   finishWait(tabId, 'replaced');
@@ -1040,10 +1092,10 @@ const TOOLS = {
     const keep = !(await getSettings()).closeBlankTabs;
     const blank = keep ? [] : tabs.filter((t) => /^(about:blank|chrome:\/\/newtab)/.test(t.url || t.pendingUrl || 'about:blank'));
     if (blank.length) await chrome.tabs.remove(blank.map((t) => t.id));
-    await loadGroups();
-    delete groupsCache[sessionId];
-    delete namesCache[sessionId];
-    saveGroups();
+    // The group stays this session's: Claude Code restarts a crashed server under the same session id, and it
+    // should come back to its own group rather than open a new one.
+    busy.delete(sessionId);
+    paintStatus();
     return { text: `closed ${blank.length} blank tab(s)` };
   },
 };
@@ -1056,7 +1108,10 @@ async function handleCall({ sessionId, label, tool, args = {} }) {
   if (s.paused) throw new Error('Chrome Bridge is paused by the user (extension popup). Ask the user to resume it.');
   const fn = TOOLS[tool];
   if (!fn) throw new Error(`Unknown tool "${tool}"`);
-  const result = await fn({ ...args, sessionId }, s);
+  const live = tool !== 'end_session';
+  if (live) touch(sessionId, +1);
+  let result;
+  try { result = await fn({ ...args, sessionId }, s); } finally { if (live) touch(sessionId, -1); }
   if (!QUIET.has(tool)) {
     const tabId = args.tabId ?? result?.tabId;
     const entry = { session: sessionName(sessionId), tool, action: args.action || '', summary: args.action_summary || '' };

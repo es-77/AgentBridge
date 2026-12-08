@@ -79,9 +79,9 @@ await sw.evaluate((port) => chrome.storage.local.set({ port }), PORT);
 assert(new URL(sw.url()).host === 'dmehgchfmkfakmcdiadkakfifmmjojjc', `unexpected extension id ${sw.url()}`);
 
 // ------------------------------------------------------------------ two MCP sessions
-async function mcp(name) {
+async function mcp(name, sessionId = `test-${name}-${process.pid}`) {
   const transport = new StdioClientTransport({
-    command: process.execPath, args: [SERVER], env: { ...process.env, BRIDGE_PORT: String(PORT), BRIDGE_TOKEN: TOKEN }, stderr: 'pipe',
+    command: process.execPath, args: [SERVER], env: { ...process.env, BRIDGE_PORT: String(PORT), BRIDGE_TOKEN: TOKEN, BRIDGE_SESSION_ID: sessionId }, stderr: 'pipe',
   });
   const client = new Client({ name, version: '1' });
   await client.connect(transport);
@@ -129,7 +129,8 @@ await check('navigate loads the page', async () => {
   assert(text(r).includes('Bridge Test'), text(r));
 });
 
-const groupTitles = () => sw.evaluate(async () => (await chrome.tabGroups.query({})).map((g) => g.title));
+// Chip titles without the live status icon in front (◐◓◑◒ working, 💤 idle).
+const groupTitles = () => sw.evaluate(async () => (await chrome.tabGroups.query({})).map((g) => g.title.replace(/^(?:[◐◓◑◒]|💤) /u, '')));
 await check('group is named after the site it is on', async () => {
   const titles = await groupTitles();
   assert(titles.includes('Claude · 127.0.0.1'), JSON.stringify(titles));
@@ -323,6 +324,34 @@ await check('file_upload refuses credential-looking paths', async () => {
 
 // Settings from the extension's settings page reach the server (it re-reads them at most once a second).
 const setSettings = async (obj) => { await sw.evaluate((o) => chrome.storage.local.set(o), obj); await new Promise((r) => setTimeout(r, 1300)); };
+
+await check('the group chip shows a spinner while Claude works, and 💤 once idle', async () => {
+  const chip = () => sw.evaluate(async (id) => (await chrome.tabGroups.get((await chrome.tabs.get(id)).groupId)).title, tabId);
+  await setSettings({ idleAfterSec: 5 });
+  await call(A, 'read_page', { tabId, filter: 'interactive' });
+  const working = await chip();
+  let idle = working;
+  for (let i = 0; i < 40 && !idle.startsWith('💤'); i++) { await new Promise((r) => setTimeout(r, 250)); idle = await chip(); }
+  await setSettings({ idleAfterSec: 30 });
+  assert(/^[◐◓◑◒] Claude · /u.test(working), `while working: ${working}`);
+  assert(idle.startsWith('💤 Claude · '), `when idle: ${idle}`);
+});
+
+await check('a restarted server for the same Claude session goes back to its own group', async () => {
+  const sid = `test-restart-${process.pid}`;
+  let R = await mcp('session-R', sid);
+  const first = JSON.parse(text(await call(R, 'tabs_context', { createIfEmpty: true, name: 'Restart test' })));
+  await call(R, 'navigate', { tabId: first.tabs[0].tabId, url: SITE });
+  await R.close(); // like Claude Code losing its MCP server; it starts a new one under the same session id
+  await new Promise((r) => setTimeout(r, 800));
+  R = await mcp('session-R', sid);
+  const second = JSON.parse(text(await call(R, 'tabs_context', { createIfEmpty: true })));
+  const chips = (await groupTitles()).filter((t) => t.includes('Restart test'));
+  for (const t of second.tabs) await call(R, 'tabs_close', { tabId: t.tabId });
+  await R.close();
+  assert(second.tabGroupId === first.tabGroupId, `new group ${second.tabGroupId}, was ${first.tabGroupId}`);
+  assert(chips.length === 1, `chips: ${JSON.stringify(chips)}`);
+});
 
 await check('settings page: a short list first, the rest folded under Advanced (?advanced=1 opens it)', async () => {
   const id = new URL(sw.url()).host;

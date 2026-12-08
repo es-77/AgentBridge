@@ -119,6 +119,12 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
   - otherwise the site it is on, e.g. **Claude · wikipedia.org**;
   - otherwise the project folder (override with `BRIDGE_SESSION_NAME`);
   - two sessions with the same name get "… 2".
+  - **One group per Claude session**, with all of that session's tabs inside it. If Claude Code restarts the
+    bridge server mid-session, Claude goes back to the same group (the id comes from `CLAUDE_CODE_SESSION_ID`).
+- **A live status in front of each group's name**:
+  - **◐** spinning while Claude is acting in that group;
+  - **💤** when it has done nothing in the browser for 30 s (Advanced → Look);
+  - **🟠 Claude needs you** when it is waiting for you to press **Done**.
 - **An orange glow** around the page while Claude is working in that tab.
 - **An orange pointer** that glides to each click, with a ripple.
 - **A label** at the bottom saying what Claude is doing, e.g. *Clicks "Search flights"*.
@@ -164,7 +170,7 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
   action and after a page load.
 - **Alerts**: the longest wait Claude may ask for, and whether the chip blinks, the title flashes and the icon
   shows a **!**.
-- **Look**: the group label ("Claude"), the glow, pointer and label, how fast the pointer glides, when the cues
+- **Look**: the group label ("Claude"), the working/idle status on the group and when it turns idle, the glow, pointer and label, how fast the pointer glides, when the cues
   fade, and whether empty tabs close when a session ends.
 
 </details>
@@ -227,20 +233,20 @@ rules:
 ## Test
 
 ```bash
-cd server && npm test             # 57 end-to-end checks in Playwright's Chromium, with timings per tool
+cd server && npm test             # 59 end-to-end checks in Playwright's Chromium, with timings per tool
 npm run smoke                     # a short live run against your own Chrome (opens and closes one tab)
 npm run readme-images             # rebuilds the images in docs/images/ (WebP, ~40 KB each)
 ```
 
 - The e2e test loads the real extension, starts two MCP servers (a hub and a client) and drives a local test
   page through every tool.
-- It also checks the safety rules, the group naming, that Claude never switches the user's tab, the
+- It also checks the safety rules, the group naming, the working/idle status on the chip, that a restarted server returns to its own group, that Claude never switches the user's tab, the
   `wait_for_user` → Done round trip (also across a page reload, after Claude stopped waiting, and when a session is killed mid-wait), choosing between two Chromes by name, the settings page, the settings inside the popup and each upload and screenshot setting, and the hand-over to a new hub when the first session exits.
 - It uses its own port, so it never touches a Chrome Bridge you have running.
 
 ## Results
 
-**Tests:** 57 of 57 end-to-end checks pass (2026-12-08). The test drives a local page in Playwright's Chromium
+**Tests:** 59 of 59 end-to-end checks pass (2026-12-08). The test drives a local page in Playwright's Chromium
 through every tool, from two Claude sessions at once.
 
 **Speed** (median time per call, including the screenshot that comes back after each action; local test page,

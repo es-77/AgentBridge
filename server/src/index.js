@@ -11,7 +11,9 @@ import { Bridge } from './bridge.js';
 import { Tools, TOOL_DEFS } from './tools.js';
 
 const log = (...a) => process.stderr.write(`[chrome-bridge] ${a.join(' ')}\n`);
-const sessionId = crypto.randomUUID();
+// One Claude Code session = one tab group, even when Claude Code restarts this server (it does after a crash or a
+// kill), so the id comes from the Claude Code session, not from this process. Other MCP clients get a random one.
+const sessionId = process.env.BRIDGE_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || crypto.randomUUID();
 // Fallback name for this session's tab group until Claude names it or opens a site: the project folder.
 const sessionLabel = (process.env.BRIDGE_SESSION_NAME || path.basename(process.cwd()) || '').slice(0, 30);
 const bridge = new Bridge({ port: PORT, token: getToken(), sessionId, sessionLabel, extensionIds: EXTENSION_IDS, log });
