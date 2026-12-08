@@ -798,10 +798,11 @@ const emulated = new Map(); // tabId -> { device, color_scheme, location, networ
 // Visible "Claude is working" overlay (glow, moving cursor, action label). Never fails a tool call.
 // Calls that don't wait for it are tracked, so a screenshot can let it finish before hiding the overlay.
 const showing = new Map();
+const tabAgent = new Map(); // tabId -> the agent acting in it last, for the label ("Cursor  Clicks …")
 const show = (tabId, args) => {
   const p = getSettings().then((s) => {
     if (!s.showOverlay) return null;
-    return page(tabId, 'overlay', { ...args, glideMs: s.cursorGlideMs, fadeSec: s.overlayFadeSec });
+    return page(tabId, 'overlay', { ...args, agent: tabAgent.get(tabId), glideMs: s.cursorGlideMs, fadeSec: s.overlayFadeSec });
   }).catch(() => {});
   showing.set(tabId, p);
   p.finally(() => { if (showing.get(tabId) === p) showing.delete(tabId); });
@@ -1458,6 +1459,7 @@ async function handleCall({ sessionId, label, agent, tool, args = {} }) {
   }
   const fn = TOOLS[tool];
   if (!fn) throw new Error(`Unknown tool "${tool}"`);
+  if (args.tabId != null) tabAgent.set(args.tabId, agentOf(sessionId));
   const live = tool !== 'end_session';
   if (live) touch(sessionId, +1);
   let result;
