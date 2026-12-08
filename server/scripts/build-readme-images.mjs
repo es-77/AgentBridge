@@ -60,22 +60,29 @@ await shoot('banner.png', `<html><head><style>${BASE_CSS}
   .t.c { border-bottom: 2px solid #f97316; border-radius: 8px 8px 0 0; }
   .url { height: 34px; display: flex; align-items: center; padding: 0 14px; background: #fff; border-bottom: 1px solid #e4e4e7; font-size: 12.5px; color: #52525b; }
   .url span { background: #f1f2f5; border-radius: 999px; padding: 4px 14px; width: 100%; }
-  .page { position: relative; height: 256px; padding: 22px 26px; background: linear-gradient(180deg, #eaf3ff, #f8fafc 70%); box-shadow: inset 0 0 0 3px #f9731699, inset 0 0 42px #f9731655; }
-  .page h2 { font-size: 30px; font-weight: 800; letter-spacing: -.03em; color: #0f172a; }
-  .page .s { color: #475569; font-size: 14px; margin-top: 4px; }
-  .form { display: flex; gap: 8px; margin-top: 18px; padding: 14px; border-radius: 14px; background: #fff; box-shadow: 0 4px 18px #0f172a12; }
-  .f { flex: 1; border: 1.5px solid #7dd3fc; border-radius: 9px; padding: 9px 10px; font-size: 13px; color: #0f172a; }
-  .go { flex: none; position: relative; background: #0284c7; color: #fff; font-weight: 700; font-size: 13px; border-radius: 9px; padding: 10px 14px; }
-  .ring { position: absolute; right: 2px; top: 6px; width: 34px; height: 34px; border-radius: 50%; border: 3px solid #f97316; opacity: .75; }
-  .ptr { position: absolute; right: -8px; top: 16px; filter: drop-shadow(0 3px 5px #0005); }
-  .label { position: absolute; right: 26px; bottom: 22px; background: #18181b; color: #fff; font-size: 13px; font-weight: 550; padding: 7px 13px; border-radius: 999px; white-space: nowrap; }
+  .page { position: relative; height: 256px; padding: 20px 24px; display: flex; gap: 22px; background: #fbf8f3; box-shadow: inset 0 0 0 3px #f9731699, inset 0 0 42px #f9731655; }
+  .shot { flex: none; width: 170px; height: 170px; border-radius: 16px; background: radial-gradient(80% 80% at 50% 35%, #f6e7d3, #e9d3b6); display: grid; place-items: center; position: relative; }
+  .bag { width: 84px; height: 116px; border-radius: 10px 10px 14px 14px; background: linear-gradient(160deg, #3f6b4f, #234033); box-shadow: 0 14px 22px #3b2a1a40; position: relative; }
+  .bag::before { content: ""; position: absolute; left: 8px; right: 8px; top: -9px; height: 14px; border-radius: 4px; background: #2b4a3a; }
+  .bag i { position: absolute; left: 10px; right: 10px; top: 36px; padding: 7px 0; border-radius: 6px; background: #f8f1e5; color: #234033; font: 800 13px ${FONT}; letter-spacing: .12em; text-align: center; font-style: normal; }
+  .bag b { position: absolute; left: 0; right: 0; top: 70px; text-align: center; color: #d9c9a8; font: 600 9px ${FONT}; letter-spacing: .16em; }
+  .info { flex: 1; min-width: 0; color: #2a1f16; }
+  .info .shop { font-size: 11.5px; font-weight: 700; letter-spacing: .14em; color: #a16207; }
+  .info h2 { font-size: 26px; font-weight: 800; letter-spacing: -.025em; margin-top: 2px; }
+  .info .notes { font-size: 13px; color: #78665a; margin-top: 3px; }
+  .row1 { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+  .price { font-size: 22px; font-weight: 800; }
+  .stars { color: #f59e0b; font-size: 13px; letter-spacing: 1px; } .stars span { color: #78665a; letter-spacing: 0; margin-left: 4px; }
+  .sizes { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+  .sizes span { font-size: 12.5px; font-weight: 600; padding: 6px 11px; border-radius: 9px; border: 1.5px solid #e7dccd; color: #5b4a3d; background: #fff; }
+  .sizes span.on { border-color: #2a1f16; color: #2a1f16; }
+  .cart { position: relative; display: inline-block; margin-left: 8px; background: #2a1f16; color: #fff; font-weight: 700; font-size: 13.5px; border-radius: 11px; padding: 11px 20px; }
+  .ring { position: absolute; right: 6px; top: 8px; width: 34px; height: 34px; border-radius: 50%; border: 3px solid #f97316; opacity: .75; }
+  .ptr { position: absolute; right: -4px; top: 18px; filter: drop-shadow(0 3px 5px #0005); }
+  .label { position: absolute; right: 22px; bottom: 10px; background: #18181b; color: #fff; font-size: 13px; font-weight: 550; padding: 7px 13px; border-radius: 999px; white-space: nowrap; }
   .label b { color: #fbbf24; margin-right: 6px; }
-  .cards { display: flex; gap: 10px; margin-top: 16px; }
-  .cards div { flex: 1; background: #fff; border-radius: 12px; padding: 12px; font-size: 13px; font-weight: 700; color: #0f172a; box-shadow: 0 4px 18px #0f172a10; }
-  .cards div span { float: right; color: #0369a1; }
-  .cards div small { display: block; color: #64748b; font-weight: 450; margin-top: 3px; font-size: 11.5px; }
 
-  .ask { position: absolute; right: 430px; top: 318px; display: flex; align-items: center; gap: 14px; padding: 12px 12px 12px 16px; border-radius: 16px;
+  .ask { position: absolute; right: 440px; top: 336px; display: flex; align-items: center; gap: 14px; padding: 12px 12px 12px 16px; border-radius: 16px;
     background: #18181b; box-shadow: 0 0 0 2px #f97316, 0 0 0 7px #f9731633, 0 18px 40px #000a; font-size: 13.5px; color: #e4e4e7; }
   .ask b { display: block; color: #fbbf24; font-size: 13px; margin-bottom: 2px; }
   .ask .done { background: linear-gradient(135deg, #fbbf24, #f97316); color: #1c0a00; font-weight: 700; padding: 8px 12px; border-radius: 10px; white-space: nowrap; }
@@ -86,16 +93,21 @@ await shoot('banner.png', `<html><head><style>${BASE_CSS}
     <div class="pills"><span class="pill">Runs on your Mac</span><span class="pill">Never switches your tab</span><span class="pill">No API key</span></div>
   </div>
   <div class="win">
-    <div class="bar"><div class="lights"><i></i><i></i><i></i></div><span class="t own">Your work</span><span class="t">Inbox (3)</span><span class="chip">Claude · Flight search</span><span class="t c">Find a flight</span></div>
-    <div class="url"><span>skyway.example/flights</span></div>
+    <div class="bar"><div class="lights"><i></i><i></i><i></i></div><span class="t own">Your work</span><span class="t">Inbox (3)</span><span class="chip">Claude · Coffee order</span><span class="t c">Guji · Hillside</span></div>
+    <div class="url"><span>hillside.example/coffee/guji</span></div>
     <div class="page">
-      <h2>Find a flight</h2><div class="s">Compare fares from 400 airlines.</div>
-      <div class="form"><div class="f">Lahore (LHE)</div><div class="f">Dubai (DXB)</div><div class="f">Fri 18 Dec</div>
-        <div class="go">Search flights<div class="ring"></div><div class="ptr">${POINTER}</div></div></div>
-      <div class="label"><b>Claude</b>Clicks "Search flights"</div>
+      <div class="shot"><div class="bag"><i>GUJI</i><b>HILLSIDE</b></div></div>
+      <div class="info">
+        <div class="shop">HILLSIDE ROASTERS</div>
+        <h2>Ethiopia Guji</h2>
+        <div class="notes">Peach, jasmine, honey · light roast</div>
+        <div class="row1"><span class="price">$18</span><span class="stars">★★★★★<span>412 reviews</span></span></div>
+        <div class="sizes"><span class="on">250 g</span><span>500 g</span><span>1 kg</span><div class="cart">Add to cart<div class="ring"></div><div class="ptr">${POINTER}</div></div></div>
+      </div>
+      <div class="label"><b>Claude</b>Adds "Ethiopia Guji" to the cart</div>
     </div>
   </div>
-  <div class="ask"><div><b>🟠 Claude needs you</b>Log in, then press Done.</div><span class="done">Done</span></div>
+  <div class="ask"><div><b>🟠 Claude needs you</b>Sign in to pay, then press Done.</div><span class="done">Done</span></div>
 </div></body></html>`, 1280);
 
 // ------------------------------------------------------------------ 1. architecture
