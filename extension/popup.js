@@ -114,7 +114,10 @@ function renderSessions(list) {
     li.dataset.session = x.sessionId;
     li.innerHTML = `<div class="st ${x.state}"></div><div class="body"><div class="what"></div><div class="where"></div></div><div class="acts"><button class="show">Show</button><button class="stop"></button></div>`;
     li.querySelector('.st').textContent = icon;
-    li.querySelector('.what').textContent = `${x.agent || 'Agent'} · ${x.name}`;
+    const what = li.querySelector('.what');
+    const key = ['claude', 'cursor', 'codex', 'gemini', 'qoder'].find((k) => String(x.agent).toLowerCase().includes(k));
+    if (key) what.append(Object.assign(document.createElement('img'), { src: `icons/agents/${key}.svg`, className: 'agent', alt: '' }));
+    what.append(`${x.agent || 'Agent'} · ${x.name}`);
     li.querySelector('.where').textContent = label + (x.last ? ` · ${ago(x.last)} ago` : '');
     const stop = li.querySelector('.stop');
     stop.textContent = x.state === 'stopped' ? 'Resume' : 'Stop';

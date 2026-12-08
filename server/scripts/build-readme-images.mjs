@@ -21,6 +21,14 @@ const BASE_CSS = `
 `;
 const ICON = fs.readFileSync(path.join(ROOT, 'extension/icons/icon.svg'), 'utf8');
 const icon = (size) => ICON.replace('<svg ', `<svg width="${size}" height="${size}" `);
+// The agents' own logos (extension/icons/agents: Simple Icons, CC0, in brand colours; Qoder's from qoder.com).
+// fill: recolour a one-colour logo, e.g. dark on a white tile.
+const AGENTS = [['claude', 'Claude Code'], ['cursor', 'Cursor'], ['codex', 'Codex'], ['gemini', 'Gemini CLI'], ['qoder', 'Qoder']];
+const logo = (key, size, fill) => {
+  let svg = fs.readFileSync(path.join(ROOT, `extension/icons/agents/${key}.svg`), 'utf8').replace(/^<svg([^>]*?) width="\d+" height="\d+"/, '<svg$1');
+  if (fill) svg = svg.replace(/fill="#[0-9A-Fa-f]{6}"/, `fill="${fill}"`);
+  return svg.replace('<svg ', `<svg width="${size}" height="${size}" style="vertical-align:middle;flex:none" `);
+};
 const ARROW = (label = '') => `<div class="arrow"><span>${label}</span><svg width="64" height="18" viewBox="0 0 64 18"><path d="M2 9h54" stroke="#f97316" stroke-width="2.5" stroke-linecap="round"/><path d="M50 3l8 6-8 6" fill="none" stroke="#f97316" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>`;
 
 const browser = await chromium.launch({ channel: 'chromium' });
@@ -50,20 +58,24 @@ await shoot('banner.png', `<html><head><style>
   .f { position: absolute; box-shadow: 0 18px 40px #7c2d1240; }
   .chip { right: 150px; top: 56px; background: #fff; font-weight: 700; font-size: 15px; padding: 9px 14px; border-radius: 12px; transform: rotate(-4deg); display: flex; gap: 8px; align-items: center; }
   .chip i { width: 12px; height: 12px; border-radius: 4px; background: #f97316; }
+  .works { display: flex; gap: 10px; margin-top: 22px; }
+  .works span { display: flex; align-items: center; gap: 8px; background: #ffffffe6; border-radius: 12px; padding: 7px 12px 7px 9px;
+    font: 700 14.5px ${FONT}; color: #1c0a00; box-shadow: 0 6px 16px #7c2d1230; }
   .lbl { right: 90px; top: 160px; background: #18181b; color: #fff; font-weight: 600; font-size: 16px; padding: 11px 18px; border-radius: 999px; transform: rotate(3deg); }
-  .lbl b { color: #fbbf24; margin-right: 7px; }
+  .lbl b { color: #fbbf24; margin-right: 8px; display: inline-flex; align-items: center; gap: 6px; }
   .ptr { right: 250px; top: 186px; box-shadow: none; filter: drop-shadow(0 8px 10px #7c2d1255); transform: rotate(-8deg); }
   .ask { right: 160px; top: 278px; background: #18181b; color: #e4e4e7; font-size: 15px; padding: 14px 14px 14px 18px; border-radius: 18px; display: flex; align-items: center; gap: 16px;
     transform: rotate(-2deg); box-shadow: 0 0 0 3px #fff, 0 20px 40px #7c2d1255; }
-  .ask b { display: block; color: #fbbf24; font-size: 14px; margin-bottom: 2px; }
+  .ask b { display: flex; align-items: center; gap: 6px; color: #fbbf24; font-size: 14px; margin-bottom: 2px; }
   .ask .d { background: linear-gradient(135deg, #fbbf24, #f97316); color: #1c0a00; font-weight: 800; padding: 9px 14px; border-radius: 11px; }
 </style></head><body><div class="poster"><div class="noise"></div><div class="ring"></div>
   <div class="wm"><div class="row"><div class="ic">${icon(56)}</div><h1>Chrome Bridge</h1></div>
-    <p>Claude Code, Cursor, Codex or Gemini drives your real Chrome, in the background, and taps you when it needs a hand.</p></div>
-  <div class="f chip"><i></i>Cursor · Coffee order</div>
-  <div class="f lbl"><b>Cursor</b>Clicks "Add to cart"</div>
+    <p>Your coding agent drives your real Chrome, in the background, and taps you when it needs a hand.</p>
+    <div class="works">${AGENTS.map(([k, n]) => `<span>${logo(k, 20, k === 'cursor' || k === 'codex' ? '#18181b' : null)}${n}</span>`).join('')}</div></div>
+  <div class="f chip">${logo('claude', 17)}Claude · Coffee order</div>
+  <div class="f lbl"><b>${logo('codex', 17)}Codex</b>Clicks "Add to cart"</div>
   <div class="f ptr">${POINTER}</div>
-  <div class="f ask"><div><b>🟠 Cursor needs you</b>Sign in to pay, then press Done.</div><span class="d">Done</span></div>
+  <div class="f ask"><div><b>${logo('gemini', 16)}Gemini needs you</b>Sign in to pay, then press Done.</div><span class="d">Done</span></div>
 </div></body></html>`, 1280);
 
 // ------------------------------------------------------------------ 1. architecture
@@ -93,8 +105,8 @@ await shoot('architecture.png', `<html><head><style>${BASE_CSS}
   <div class="sub">Everything runs on your own machine. No cloud relay, no login, any MCP coding agent.</div>
   <div class="row">
     <div class="col">
-      <div class="card"><h3>Claude Code · Cursor · Codex</h3><p>Any MCP agent, in a terminal or an editor. Calls tools like <code>navigate</code>, <code>computer</code>, <code>read_page</code>.</p></div>
-      <div class="card"><h3>Gemini CLI · Qoder · …</h3><p>Another agent, project or window. Gets its <b style="color:#f4f4f5">own</b> tabs; it can't touch the others'.</p></div>
+      <div class="card"><h3 style="display:flex;gap:8px;align-items:center">${['claude', 'cursor', 'codex'].map((k) => logo(k, 18)).join('')}<span style="margin-left:2px">Claude Code, Cursor, Codex</span></h3><p>Any MCP agent, in a terminal or an editor. Calls tools like <code>navigate</code>, <code>computer</code>, <code>read_page</code>.</p></div>
+      <div class="card"><h3 style="display:flex;gap:8px;align-items:center">${['gemini', 'qoder'].map((k) => logo(k, 18)).join('')}<span style="margin-left:2px">Gemini CLI, Qoder, …</span></h3><p>Another agent, project or window. Gets its <b style="color:#f4f4f5">own</b> tabs; it can't touch the others'.</p></div>
     </div>
     ${ARROW('stdio MCP')}
     <div class="col"><div class="card hot"><h3>chrome-bridge server <span class="tag">Node</span></h3>
@@ -104,7 +116,7 @@ await shoot('architecture.png', `<html><head><style>${BASE_CSS}
       <ul><li>Trusted by its fixed extension ID, so there is no login</li><li>Clicks, keys and screenshots through Chrome's debugger (CDP)</li><li>Reads pages, finds elements, fills forms</li></ul></div></div>
     ${ARROW('acts in')}
     <div class="chrome">
-      <div class="strip"><span class="tab own">Your Gmail</span><span class="chip">Cursor · Flight search</span><span class="tab">Find a flight</span><span class="chip">Codex · wikipedia.org</span><span class="tab">Lahore</span><span class="tab own">Your docs</span></div>
+      <div class="strip"><span class="tab own">Your Gmail</span><span class="chip">Claude · Flight search</span><span class="tab">Find a flight</span><span class="chip">Cursor · wikipedia.org</span><span class="tab">Lahore</span><span class="tab own">Your docs</span></div>
       <div class="body"><b>Your real Chrome</b>, with your logins. Each session works only inside its own orange tab group, named after its agent and task. Your own tabs are never touched.</div>
     </div>
   </div>
@@ -210,7 +222,7 @@ await sw.evaluate(async ({ site, x, y }) => {
   const tab = (await chrome.tabs.query({})).find((t) => (t.url || '').startsWith(site));
   await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
   await chrome.scripting.executeScript({
-    target: { tabId: tab.id }, func: (a) => window.__chromeBridge.call('overlay', a), args: [{ x, y, click: true, agent: 'Cursor', label: 'Clicks "Search flights"' }],
+    target: { tabId: tab.id }, func: (a) => window.__chromeBridge.call('overlay', a), args: [{ x, y, click: true, agent: 'Codex', label: 'Clicks "Search flights"' }],
   });
 }, { site: SITE, x, y });
 await demo.waitForTimeout(140); // mid-ripple
@@ -244,7 +256,7 @@ const frame = (img, { chip, chipColor = '#f97316', tabTitle, caption }) => `<htm
 </body></html>`;
 
 await shoot('in-action.png', frame(shot, {
-  chip: 'Cursor · Flight search', tabTitle: 'Find a flight',
+  chip: 'Codex · Flight search', tabTitle: 'Find a flight',
   caption: ['The orange chip names the agent and its task', 'The glow means the agent is working in this tab', 'The pointer and label show each action'],
 }), 1352);
 
@@ -255,13 +267,13 @@ await sw.evaluate(async ({ site }) => {
   await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
   await chrome.scripting.executeScript({
     target: { tabId: tab.id }, func: (a) => window.__chromeBridge.call('attention', a),
-    args: [{ on: true, agent: 'Cursor', message: 'Log in to Skyway so I can see your saved trips, then press Done.' }],
+    args: [{ on: true, agent: 'Claude', message: 'Log in to Skyway so I can see your saved trips, then press Done.' }],
   });
 }, { site: SITE });
 await demo.waitForTimeout(200);
 const askShot = (await demo.screenshot()).toString('base64');
 await shoot('needs-you.png', frame(askShot, {
-  chip: '🟠 Cursor needs you', chipColor: '#dc2626', tabTitle: '🟠 Cursor needs you',
+  chip: '🟠 Claude needs you', chipColor: '#dc2626', tabTitle: '🟠 Claude needs you',
   caption: ['The chip blinks red and yellow, whichever tab you are in', 'The tab title flashes too', 'Do the step, press Done, and the agent carries on'],
 }), 1352);
 
