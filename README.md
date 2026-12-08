@@ -7,6 +7,10 @@ extension plus a small local MCP server.
   network and GIF recordings.
 - **Runs only on your machine.** There's no claude.ai login, no cloud relay and no account.
 - **Works on its own.** Every action sends a screenshot back to Claude, which decides the next step.
+- **Never takes over your screen.** Claude works in a background tab and never switches your tab or window, so
+  you keep working. Switch to its tab yourself whenever you want to watch.
+- **Calls you only when it needs you.** For a login, a CAPTCHA or a decision, Claude's tab-group chip blinks and
+  the tab shows a **Done** button. Claude waits until you press it.
 - **You can watch it.** An orange pointer moves to each click, and a label says what Claude is doing.
 - **Each session keeps to its own tabs.** Every Claude session gets its own named tab group and can't touch
   your other tabs.
@@ -72,11 +76,40 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
 - **Skip the permission prompts** (your choice): add `"mcp__chrome-bridge"` to `permissions.allow` in
   `~/.claude/settings.json`, or use `/permissions`.
 
+## Several Chromes (profiles or browsers)
+
+- You can run the extension in as many Chromes as you like, for example a work profile and a personal profile.
+- **Each one gets a name** the first time it runs, such as **Jade Otter**. It's shown at the top of the popup.
+  Click the pencil to rename it, e.g. "Work" or "Personal".
+- **When more than one is connected, Claude asks you which one to use** before it opens any tab. It never picks
+  for you.
+- **Answer with the name** (*"use Work"*). Claude calls `select_browser` with it. Every tab of that session then
+  opens in that Chrome. Case doesn't matter, and a unique part of the name is enough.
+- If two Chromes ever have the same name, the hub adds a short id to one of them so they stay apart.
+- The popup shows how many Claude sessions are using **this** Chrome, and how many are connected in all.
+
+## When Claude needs you
+
+![Claude's tab asking for a login: red "Claude needs you" chip, flashing tab title, and a banner with a Done button](docs/images/needs-you.png)
+
+- Claude never pulls you to its tab. When it reaches something only you can do (a login, a CAPTCHA, a 2FA code,
+  a payment, a choice), it calls `wait_for_user` with a short message.
+- **Its tab-group chip blinks red and yellow** and reads **🟠 Claude needs you**, so you spot it from whatever tab
+  you're in.
+- **The tab's title flashes** "🟠 Claude needs you", and the toolbar icon shows a red **!**.
+- **The page shows a banner** with Claude's message, e.g. *"Log in to your account, then press Done"*, and a
+  **Done, hand back to Claude** button.
+- Go to the tab when it suits you, do the step, press **Done**, and go back to your own work. Claude carries on
+  from there.
+- The banner stays through page reloads and redirects (a login usually redirects). Only a real click counts, so
+  the page itself can't press Done.
+- If you don't answer within the wait time (10 minutes by default, at most 30), Claude asks you in chat instead.
+
 ## What you see while it works
 
 <img src="docs/images/popup.png" width="300" align="right" alt="The extension popup: connected, 2 Claude sessions, pause switch and activity log">
 
-- **A named orange tab group** in the window you're using:
+- **A named orange tab group** in the window you're using, opened in the background:
   - the task name Claude gives, e.g. **Claude · Flight search**;
   - otherwise the site it is on, e.g. **Claude · wikipedia.org**;
   - otherwise the project folder (override with `BRIDGE_SESSION_NAME`);
@@ -87,10 +120,11 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
 - **None of this gets in the way**: it never blocks clicks, never shows up in Claude's screenshots, and fades
   out 5 s after the last action.
 - **The popup** (toolbar icon) shows:
-  - the connection and how many Claude sessions are attached;
+  - this Chrome's name (click the pencil to rename it);
+  - the connection, and how many Claude sessions are using this Chrome;
   - a switch that **pauses every action** at once;
   - **Activity**: what Claude did, on which site, for which task, how long ago;
-  - **Settings**: browser name, port, blocked sites.
+  - **Settings**: name, port, blocked sites.
 
 <br clear="right">
 
@@ -98,6 +132,7 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
 
 | Tool | What it does |
 |---|---|
+| `wait_for_user` | Signal the tab (blinking chip, flashing title, banner with **Done**) and wait for the user to take a step |
 | `tabs_context`, `tabs_create`, `tabs_close` | List, open and close tabs in the session's own group (optional `name` for the group) |
 | `navigate` | Open a URL, or go back / forward; waits for the page to load |
 | `computer` | `left_click`, `right_click`, `double_click`, `triple_click`, `type`, `key`, `scroll`, `scroll_to`, `left_click_drag`, `hover`, `screenshot`, `zoom`, `wait` |
@@ -108,7 +143,8 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
 | `read_console_messages`, `read_network_requests` | Console output and network requests since the tab was attached (secret-looking URL params redacted) |
 | `gif_creator` | Record the session's actions and export a GIF with click circles |
 | `browser_batch` | Run several steps in one call |
-| `resize_window`, `list_connected_browsers`, `select_browser` | Window size, and picking a browser when several are connected |
+| `list_connected_browsers`, `select_browser` | The connected Chromes by name, and choosing one by the name the user gives |
+| `resize_window` | Resize the window that holds the tab |
 
 - Screenshots saved with `save_to_disk` go to `screenshots/`, and GIFs go to `recordings/` (both git-ignored).
 - Auto screenshots can be tuned when adding the server with `-e`:
@@ -139,21 +175,91 @@ rules:
   - web pages and other extensions are refused.
 - **JS dialogs** are closed automatically so they can't freeze a session (alerts get OK; confirms and prompts
   are cancelled).
-- **Claude still asks you** before purchases, sending messages, entering personal data or passwords, and on
-  logins and CAPTCHAs.
+- **Claude still asks you** before purchases, sending messages, entering personal data or passwords. Logins and
+  CAPTCHAs are handed to you with `wait_for_user`; Claude never types your password.
 
 ## Test
 
 ```bash
-cd server && npm test             # 44 end-to-end checks in Playwright's Chromium, with timings per tool
+cd server && npm test             # 48 end-to-end checks in Playwright's Chromium, with timings per tool
 npm run smoke                     # a short live run against your own Chrome (opens and closes one tab)
 npm run readme-images             # rebuilds the PNGs in docs/images/
 ```
 
 - The e2e test loads the real extension, starts two MCP servers (a hub and a client) and drives a local test
   page through every tool.
-- It also checks the safety rules, the group naming, and the hand-over to a new hub when the first session exits.
+- It also checks the safety rules, the group naming, that Claude never switches the user's tab, the
+  `wait_for_user` → Done round trip, choosing between two Chromes by name, and the hand-over to a new hub when the first session exits.
 - It uses its own port, so it never touches a Chrome Bridge you have running.
+
+## Results
+
+**Tests:** 48 of 48 end-to-end checks pass (2026-12-08). The test drives a local page in Playwright's Chromium
+through every tool, from two Claude sessions at once.
+
+**Speed** (median time per call, including the screenshot that comes back after each action; local test page,
+background tab):
+
+| Action | v0.3 | Now | |
+|---|---|---|---|
+| Click | 663 ms | 165 ms | 4.0× faster |
+| Hover | 676 ms | 167 ms | 4.0× faster |
+| Scroll | 1050 ms | 304 ms | 3.5× faster |
+| Fill a form field | 355 ms | 45 ms | 7.9× faster |
+| Several steps in one `browser_batch` | 668 ms | 160 ms | 4.2× faster |
+| Type text | 180 ms | 155 ms | |
+| Press a key | 172 ms | 139 ms | |
+| Open a page (`navigate`) | 68 ms | 62 ms | |
+| Screenshot | 38 ms | 41 ms | |
+| Read the page / find / page text | 1–5 ms | 1–3 ms | |
+
+- Most of the gain came from waiting for the page to settle instead of fixed pauses, and from not animating
+  the pointer in a tab nobody is watching.
+- On real sites, a page load adds the site's own load time (a Wikipedia search and article load took about 2 s).
+- These timings are for Chrome Bridge only; Claude in Chrome was not measured on the same pages.
+
+## Compared with Claude in Chrome
+
+Based on Anthropic's public documentation for Claude in Chrome (see [replica/recon.md](replica/recon.md)) and
+the feature-by-feature list in [replica/features.csv](replica/features.csv).
+
+| | Claude in Chrome | Chrome Bridge |
+|---|---|---|
+| **Setup** | | |
+| Account | Signs in with your claude.ai account | None: local only, nothing to log into |
+| How Claude Code connects | Native messaging and Anthropic's bridge | Local MCP server over `ws://127.0.0.1` |
+| Works with several Claude Code sessions at once | Yes | Yes (first session is the hub) |
+| Several browsers, pick one | Yes | Yes: each Chrome has a name you can change, and Claude asks which one |
+| Driving a browser on another computer | Yes | No (local only) |
+| **Tools** | | |
+| Tabs, navigate, click / type / keys / scroll / drag / hover | Yes | Yes, same tool names |
+| Screenshots and zoom | Yes | Yes, plus an automatic screenshot after every action |
+| Page tree with refs, page text, form filling | Yes | Yes |
+| `find` elements by description | Yes, uses a model | Partly: keyword and role matching |
+| JavaScript, console and network logs | Yes | Yes |
+| File and image uploads | Yes | Yes, with the same 10 MB cap |
+| GIF recording | Yes, with text labels and watermark | Yes, with click circles and a progress bar; no labels |
+| Batching several steps | Yes | Yes |
+| Content inside iframes | Yes | No, top frame only |
+| Downloads tool | Yes | No |
+| **Working alongside you** | | |
+| One tab group per session | Yes | Yes, named after the task or site |
+| Pointer, glow and action label on the page | Yes | Yes |
+| Hands a step to you (login, CAPTCHA) | Yes | Yes: `wait_for_user` with a blinking chip and a Done button |
+| **Safety** | | |
+| Prompt-injection classifiers | Yes (Anthropic's models) | No: hard rules instead |
+| Per-site approval (allow once / always) | Yes, in the extension | No: Claude Code's own permission prompts |
+| Blocked sites | Yes, plus blocked categories | Yes, your own list |
+| Pause everything | Yes | Yes, one switch in the popup |
+| Activity log | Yes | Yes |
+| Hides passwords from Claude | Yes, also cards and one-time codes | Password fields only |
+| **Not included** | | |
+| Side-panel chat, shortcuts, scheduled tasks, workflow recording, 1Password | Yes | No: use Claude Code itself (`/loop`, `/schedule`) |
+
+- **Choose Claude in Chrome** for Anthropic's prompt-injection protection, per-site approvals, iframes, or
+  driving a browser on another machine.
+- **Choose Chrome Bridge** to run everything locally with no account, change the code yourself, and keep
+  working in your own tabs while Claude works in the background.
 
 ## Known gaps
 

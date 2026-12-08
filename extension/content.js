@@ -378,13 +378,21 @@
         background:rgba(24,24,27,.92);color:#fff;font:500 13px/1.3 -apple-system,system-ui,sans-serif;white-space:nowrap;
         overflow:hidden;text-overflow:ellipsis;opacity:0;transition:opacity .2s}
       .label b{color:#fbbf24;font-weight:600;margin-right:6px}
+      .ask{position:fixed;top:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:14px;max-width:min(680px,92vw);
+        padding:12px 12px 12px 18px;border-radius:16px;background:#18181b;color:#fff;font:500 14px/1.35 -apple-system,system-ui,sans-serif;
+        pointer-events:auto;box-shadow:0 0 0 2px #f97316,0 12px 40px rgba(0,0,0,.35);animation:askpulse 1.4s ease-in-out infinite}
+      @keyframes askpulse{50%{box-shadow:0 0 0 6px rgba(249,115,22,.35),0 12px 40px rgba(0,0,0,.35)}}
+      .ask b{display:block;color:#fbbf24;font-weight:650;margin-bottom:2px}
+      .ask span{display:block;color:#e4e4e7}
+      .ask button{flex:none;border:0;border-radius:11px;padding:9px 14px;font:650 13.5px -apple-system,system-ui,sans-serif;cursor:pointer;
+        color:#1c0a00;background:linear-gradient(135deg,#fbbf24,#f97316)}
     </style><div class="glow"></div><div class="ring"></div><div class="cur"><svg viewBox="0 0 26 32"><defs><linearGradient id="cbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbbf24"/><stop offset=".6" stop-color="#f97316"/><stop offset="1" stop-color="#c2410c"/></linearGradient></defs><path d="M3 2 L3 25 L9 19.5 L13.5 29 L18 27 L13.5 17.5 L21.5 17.5 Z" fill="url(#cbg)" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg></div><div class="label"><b>Claude</b><span></span></div>`;
     (document.body || document.documentElement).appendChild(host);
-    ov = { host, glow: root.querySelector('.glow'), cur: root.querySelector('.cur'), ring: root.querySelector('.ring'), label: root.querySelector('.label'), text: root.querySelector('.label span') };
+    ov = { host, root, glow: root.querySelector('.glow'), cur: root.querySelector('.cur'), ring: root.querySelector('.ring'), label: root.querySelector('.label'), text: root.querySelector('.label span') };
     return ov;
   }
 
-  async function overlay({ x, y, label, click, hidden } = {}) {
+  async function overlay({ x, y, label, click, hidden, noWait } = {}) {
     if (hidden !== undefined) {
       if (ov && ov.host.isConnected) ov.host.style.visibility = hidden ? 'hidden' : 'visible';
       return true;
@@ -401,7 +409,7 @@
       o.cur.style.top = y + 'px';
       const far = !first && Math.hypot(x - (parseFloat(o.cur.dataset.x) || 0), y - (parseFloat(o.cur.dataset.y) || 0)) > 3;
       o.cur.dataset.x = x; o.cur.dataset.y = y;
-      if (far) await new Promise((r) => setTimeout(r, 170));
+      if (far && !noWait) await new Promise((r) => setTimeout(r, 170));
       if (click) {
         o.ring.style.left = x + 'px';
         o.ring.style.top = y + 'px';
@@ -419,7 +427,41 @@
     return true;
   }
 
-  const fns = { readPage, find, formInput, pageText, refPoint, scrollToRef, setFiles, dropFiles, overlay };
+  // ------------------------------------------------------------ "Claude needs you" (wait_for_user)
+  // A banner with a Done button, and a flashing tab title so the user spots the tab from another one.
+  let ask = null;
+  let flashTimer = null;
+  let realTitle = '';
+  const FLAG = '🟠 Claude needs you';
+  function attention({ on, message }) {
+    const o = overlayRoot();
+    if (ask) { ask.remove(); ask = null; }
+    clearInterval(flashTimer);
+    if (document.title === FLAG) document.title = realTitle;
+    if (!on) return true;
+    o.host.style.visibility = 'visible';
+    ask = document.createElement('div');
+    ask.className = 'ask';
+    ask.innerHTML = '<div><b>Claude needs you</b><span></span></div><button>Done, hand back to Claude</button>';
+    ask.querySelector('span').textContent = message || 'Please take over in this tab.';
+    ask.querySelector('button').addEventListener('click', (e) => {
+      if (!e.isTrusted) return; // only a real click by the user
+      attention({ on: false });
+      chrome.runtime.sendMessage({ type: 'user-done' });
+    });
+    o.root.appendChild(ask);
+    realTitle = document.title;
+    let flag = false;
+    flashTimer = setInterval(() => {
+      if (document.title !== FLAG) realTitle = document.title;
+      flag = !flag;
+      document.title = flag ? FLAG : realTitle;
+    }, 900);
+    return true;
+  }
+  const attentionRect = () => { const r = ask?.querySelector('button').getBoundingClientRect(); return r ? [r.x + r.width / 2, r.y + r.height / 2] : null; };
+
+  const fns = { readPage, find, formInput, pageText, refPoint, scrollToRef, setFiles, dropFiles, overlay, attention, attentionRect };
 
   window.__chromeBridge = {
     async call(fn, args) {

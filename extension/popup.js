@@ -14,6 +14,7 @@ const ICONS = {
   upload: I('<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>'),
   scroll: I('<path d="M12 4v16M7 15l5 5 5-5"/>'),
   stop: I('<circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/>'),
+  hand: I('<path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8a8 8 0 0 0 16 0v-3a2 2 0 0 0-4 0"/>'),
 };
 
 function iconFor(a) {
@@ -30,6 +31,7 @@ function iconFor(a) {
   if (a.tool === 'form_input') return ICONS.form;
   if (/upload|set_files|drop_files/.test(a.tool)) return ICONS.upload;
   if (a.tool === 'debugger') return ICONS.stop;
+  if (a.tool === 'wait_for_user') return ICONS.hand;
   return ICONS.cursor;
 }
 
@@ -59,9 +61,10 @@ function setTab(tab) {
 
 async function render() {
   const s = await chrome.storage.local.get(DEFAULTS);
-  const { status = { state: 'disconnected' }, activity = [], sessions = [] } = await chrome.storage.session.get(['status', 'activity', 'sessions']);
+  const { status = { state: 'disconnected' }, activity = [], sessions = [], using = [] } = await chrome.storage.session.get(['status', 'activity', 'sessions', 'using']);
   const connected = status.state === 'connected';
-  const count = connected ? sessions.length : 0;
+  const count = connected ? using.length : 0;
+  const total = connected ? sessions.length : 0;
 
   $('ver').textContent = 'v' + chrome.runtime.getManifest().version;
   const pillState = s.paused ? 'paused' : connected ? 'connected' : 'waiting';
@@ -70,9 +73,10 @@ async function render() {
 
   $('hero').classList.toggle('paused', s.paused);
   $('num').textContent = count;
-  $('unit').textContent = count === 1 ? 'Claude session' : 'Claude sessions';
-  $('meta').innerHTML = connected
-    ? `<b>${s.browserName || 'This browser'}</b> · port ${s.port}`
+  $('bname').textContent = s.browserName || 'This Chrome';
+  $('unit').textContent = `Claude session${count === 1 ? '' : 's'} using this Chrome`;
+  $('meta').textContent = connected
+    ? `${total} connected in all · tell Claude "use ${s.browserName || 'this Chrome'}" · port ${s.port}`
     : `Start Claude Code and it connects by itself · port ${s.port}`;
 
   $('switch').classList.toggle('on', !s.paused);
@@ -111,9 +115,11 @@ $('reconnect').onclick = () => {
 document.querySelectorAll('.tabs button').forEach((b) => {
   b.onclick = () => { setTab(b.dataset.tab); chrome.storage.local.set({ popupTab: b.dataset.tab }); };
 });
+$('rename').onclick = () => { setTab('settings'); chrome.storage.local.set({ popupTab: 'settings' }); $('name').focus(); $('name').select(); };
 $('saveSettings').onclick = async () => {
+  const s0 = await chrome.storage.local.get(DEFAULTS); // an empty name keeps the current one
   const blockedSites = $('blocked').value.split(/\s+/).map((d) => d.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')).filter(Boolean);
-  await chrome.storage.local.set({ port: Number($('port').value) || 8765, browserName: $('name').value.trim(), blockedSites });
+  await chrome.storage.local.set({ port: Number($('port').value) || 8765, browserName: $('name').value.trim() || s0.browserName, blockedSites });
   const btn = $('saveSettings');
   btn.textContent = 'Saved'; btn.classList.add('done');
   setTimeout(() => { btn.textContent = 'Save'; btn.classList.remove('done'); }, 1400);

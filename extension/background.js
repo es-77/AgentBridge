@@ -19,6 +19,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let settingsCache = null;
 const getSettings = async () => (settingsCache ??= await chrome.storage.local.get(DEFAULTS));
 
+// Every Chrome running the extension gets a friendly name on first run, so the user can tell Claude which one
+// to use ("use Jade Otter"). They can rename it in the popup.
+const NAME_A = ['Amber', 'Coral', 'Jade', 'Ruby', 'Indigo', 'Sage', 'Cobalt', 'Saffron', 'Teal', 'Scarlet', 'Olive', 'Silver', 'Copper', 'Violet', 'Mint', 'Golden'];
+const NAME_B = ['Falcon', 'Otter', 'Fox', 'Lynx', 'Heron', 'Panda', 'Koala', 'Tiger', 'Owl', 'Whale', 'Raven', 'Bison', 'Gecko', 'Crane', 'Puma', 'Seal'];
+async function ensureName() {
+  const { browserName } = await chrome.storage.local.get('browserName');
+  if (browserName) return browserName;
+  const pick = (a) => a[crypto.getRandomValues(new Uint32Array(1))[0] % a.length];
+  const name = `${pick(NAME_A)} ${pick(NAME_B)}`;
+  await chrome.storage.local.set({ browserName: name });
+  return name;
+}
+
 async function getBrowserId() {
   let { browserId } = await chrome.storage.local.get('browserId');
   if (!browserId) {
@@ -85,7 +98,7 @@ async function onHubMessage(sock, raw) {
   try { msg = JSON.parse(raw); } catch { return; }
   if (msg.type === 'welcome') return setStatus('connected', `hub on port ${(await getSettings()).port}`);
   if (msg.type === 'error') return setStatus('error', msg.error);
-  if (msg.type === 'sessions') return chrome.storage.session.set({ sessions: msg.sessions });
+  if (msg.type === 'sessions') return chrome.storage.session.set({ sessions: msg.sessions, using: msg.using || [] });
   if (msg.type === 'call') {
     try {
       const result = await handleCall(msg);
@@ -100,18 +113,19 @@ async function onHubMessage(sock, raw) {
 setInterval(() => { if (ws) send(ws, { type: 'ping' }); }, 20000);
 chrome.alarms.create('reconnect', { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'reconnect') connect(); });
-chrome.runtime.onStartup.addListener(connect);
-chrome.runtime.onInstalled.addListener(connect);
+chrome.runtime.onStartup.addListener(() => ensureName().then(connect));
+chrome.runtime.onInstalled.addListener(() => ensureName().then(connect));
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   settingsCache = null;
   if (changes.port || changes.browserName) { try { ws?.close(); } catch {} ws = null; connect(); }
   if (changes.paused) chrome.storage.session.get('status').then(({ status }) => setStatus(status?.state || 'disconnected', status?.detail));
 });
-chrome.runtime.onMessage.addListener((m, _s, reply) => {
+chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (m?.type === 'user-done' && sender.tab) { finishWait(sender.tab.id, 'done'); return; }
   if (m?.type === 'reconnect') { try { ws?.close(); } catch {} ws = null; connect().then(() => reply(true)); return true; }
 });
-connect();
+ensureName().then(connect);
 
 // ---------------------------------------------------------------- tab groups (one per Claude session)
 
@@ -171,12 +185,12 @@ async function createGroup(sessionId) {
   let tabId;
   let windowId;
   if (win && win.id != null) {
-    const tab = await chrome.tabs.create({ windowId: win.id, url: 'about:blank', active: true });
+    // Opened in the background: Claude never switches the user's tab or window.
+    const tab = await chrome.tabs.create({ windowId: win.id, url: 'about:blank', active: false });
     tabId = tab.id;
     windowId = win.id;
-    chrome.windows.update(windowId, { focused: true }).catch(() => {});
   } else {
-    const w = await chrome.windows.create({ url: 'about:blank', focused: true, width: 1280, height: 860 });
+    const w = await chrome.windows.create({ url: 'about:blank', focused: false, width: 1280, height: 860 });
     tabId = w.tabs[0].id;
     windowId = w.id;
   }
@@ -188,6 +202,51 @@ async function createGroup(sessionId) {
   await titleGroup(sessionId, gid).catch(() => {});
   await ensureAttached(tabId).catch(() => {});
   return gid;
+}
+
+// ---------------------------------------------------------------- "Claude needs you" (wait_for_user)
+// The session's tab stays in the background; its group chip blinks, the tab title flashes and the page shows a
+// banner with a Done button. The tool call waits until the user presses Done, closes the tab, or time runs out.
+const waits = new Map(); // tabId -> { sessionId, message, resolve, timer, pulse }
+
+function finishWait(tabId, how) {
+  const w = waits.get(tabId);
+  if (!w) return;
+  waits.delete(tabId);
+  clearTimeout(w.timer);
+  clearInterval(w.pulse);
+  if (how !== 'closed') page(tabId, 'attention', { on: false }).catch(() => {});
+  const gid = groupsCache?.[w.sessionId];
+  if (gid != null) chrome.tabGroups.update(gid, { color: 'orange' }).then(() => titleGroup(w.sessionId, gid)).catch(() => {});
+  if (!waits.size) chrome.storage.session.get('status').then(({ status }) => setStatus(status?.state || 'disconnected', status?.detail));
+  w.resolve(how);
+}
+
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  const w = waits.get(tabId);
+  if (w && info.status === 'complete') page(tabId, 'attention', { on: true, message: w.message }).catch(() => {});
+});
+chrome.tabs.onRemoved.addListener((tabId) => finishWait(tabId, 'closed'));
+
+async function waitForUser(sessionId, tabId, message, seconds) {
+  finishWait(tabId, 'replaced');
+  await page(tabId, 'attention', { on: true, message }).catch(() => {});
+  chrome.action.setBadgeText({ text: '!' });
+  chrome.action.setBadgeBackgroundColor({ color: '#ef4444' });
+  const gid = await groupFor(sessionId);
+  let tick = false;
+  const pulse = setInterval(async () => {
+    if (gid == null) return;
+    tick = !tick;
+    const t = await chrome.tabs.get(tabId).catch(() => null);
+    // Blink while the user is elsewhere; hold steady red once they are on the tab.
+    const color = t?.active ? 'red' : tick ? 'red' : 'yellow';
+    chrome.tabGroups.update(gid, { color, title: '🟠 Claude needs you' }).catch(() => {});
+  }, 700);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => finishWait(tabId, 'timeout'), seconds * 1000);
+    waits.set(tabId, { sessionId, message, resolve, timer, pulse });
+  });
 }
 
 const tabInfo = (t) => ({ tabId: t.id, title: t.title, url: t.url || t.pendingUrl, active: t.active });
@@ -362,6 +421,10 @@ chrome.debugger.onEvent.addListener((src, method, p) => {
     case 'Page.frameStoppedLoading':
       if (p.frameId === b.mainFrameId) { b.loading = false; b.lastNet = now; }
       break;
+    case 'Page.screencastFrame':
+      cdp(tabId, 'Page.screencastFrameAck', { sessionId: p.sessionId }).catch(() => {});
+      frameWaiters.get(tabId)?.();
+      break;
     case 'Page.domContentEventFired':
       b.domReadyAt = now;
       break;
@@ -438,10 +501,21 @@ async function blobToB64(blob) {
   return btoa(s);
 }
 
+const frameWaiters = new Map(); // tabId -> resolve, for the first screencast frame
+async function withScreencast(tabId, fn) {
+  const first = new Promise((r) => { frameWaiters.set(tabId, r); setTimeout(r, 1500); });
+  await cdp(tabId, 'Page.startScreencast', { format: 'jpeg', quality: 30, everyNthFrame: 1 });
+  try {
+    await first;
+    return await fn();
+  } finally {
+    frameWaiters.delete(tabId);
+    cdp(tabId, 'Page.stopScreencast').catch(() => {});
+  }
+}
+
 async function capture(tabId, { scale = 1, region = null, format = 'jpeg' } = {}) {
   await ensureAttached(tabId);
-  const tab = await chrome.tabs.get(tabId);
-  if (!tab.active) await chrome.tabs.update(tabId, { active: true });
   const m = await cdp(tabId, 'Page.getLayoutMetrics');
   const vv = m.cssVisualViewport || m.visualViewport;
   const vw = Math.round(vv.clientWidth);
@@ -462,15 +536,15 @@ async function capture(tabId, { scale = 1, region = null, format = 'jpeg' } = {}
   await overlayVisible(tabId, false);
   let shot;
   try {
-    shot = await withTimeout(cdp(tabId, 'Page.captureScreenshot', params), 6000, 'screenshot');
+    shot = await withTimeout(cdp(tabId, 'Page.captureScreenshot', params), 2500, 'screenshot');
   } catch (e) {
     if (!/timeout/.test(e.message)) throw e;
-    // A hidden or occluded window may not paint; bring Claude's window forward and retry once.
-    await chrome.windows.update(tab.windowId, { focused: true });
-    await sleep(300);
-    shot = await withTimeout(cdp(tabId, 'Page.captureScreenshot', params), 10000, 'screenshot');
+    // Claude's tab is usually in the background, and Chrome may not paint a hidden tab. A screencast makes
+    // Chrome render it without showing it to the user, so capture while one is running. Never switch tabs.
+    shot = await withScreencast(tabId, () => withTimeout(cdp(tabId, 'Page.captureScreenshot', params), 8000, 'screenshot'));
+  } finally {
+    overlayVisible(tabId, true);
   }
-  overlayVisible(tabId, true);
   const mime = format === 'png' ? 'image/png' : 'image/jpeg';
   const bmp = await createImageBitmap(b64ToBlob(shot.data, mime));
   let tw;
@@ -624,7 +698,7 @@ const TOOLS = {
       [tab] = await chrome.tabs.query({ groupId: gid });
     } else {
       const { windowId } = await chrome.tabGroups.get(gid);
-      tab = await chrome.tabs.create({ windowId, url: 'about:blank', active: true });
+      tab = await chrome.tabs.create({ windowId, url: 'about:blank', active: false });
       await chrome.tabs.group({ groupId: gid, tabIds: [tab.id] });
       await ensureAttached(tab.id).catch(() => {});
     }
@@ -688,18 +762,18 @@ const TOOLS = {
       return { text: `Scrolled ${a.ref} into view` };
     }
     await ensureAttached(tabId);
-    if (!tab.active) await chrome.tabs.update(tabId, { active: true });
     const mods = parseMods(a.modifiers);
     let point = a.coordinate;
     if (!point && a.ref) point = await page(tabId, 'refPoint', { ref: a.ref });
     const need = () => { if (!point) throw new Error(`${action} needs coordinate or ref`); return point.map(Math.round); };
     const say = a.action_summary;
+    const bg = !tab.active; // nobody is watching a background tab, so don't wait for the pointer to glide
     let text;
     let t0 = Date.now();
     switch (action) {
       case 'left_click': case 'right_click': case 'double_click': case 'triple_click': {
         const [x, y] = need();
-        await show(tabId, { x, y, click: true, label: say || action.replace('_', ' ').replace(/^./, (c) => c.toUpperCase()) });
+        await show(tabId, { x, y, click: true, noWait: bg, label: say || action.replace('_', ' ').replace(/^./, (c) => c.toUpperCase()) });
         const count = { left_click: 1, right_click: 1, double_click: 2, triple_click: 3 }[action];
         t0 = Date.now();
         await click(tabId, x, y, action === 'right_click' ? 'right' : 'left', count, mods);
@@ -708,7 +782,7 @@ const TOOLS = {
       }
       case 'hover': {
         const [x, y] = need();
-        await show(tabId, { x, y, label: say || 'Hovering' });
+        await show(tabId, { x, y, noWait: bg, label: say || 'Hovering' });
         await mouse(tabId, 'mouseMoved', x, y, { modifiers: mods });
         text = `Hovered at (${x}, ${y})`;
         break;
@@ -731,7 +805,7 @@ const TOOLS = {
         const [x, y] = need();
         const dir = a.scroll_direction;
         if (!dir) throw new Error('scroll needs scroll_direction');
-        await show(tabId, { x, y, label: say || `Scrolling ${dir}` });
+        await show(tabId, { x, y, noWait: bg, label: say || `Scrolling ${dir}` });
         const delta = Math.min(10, Math.max(1, a.scroll_amount || 3)) * 100;
         t0 = Date.now();
         await mouse(tabId, 'mouseWheel', x, y, {
@@ -745,7 +819,7 @@ const TOOLS = {
         const [x1, y1] = need();
         if (!a.start_coordinate) throw new Error('left_click_drag needs start_coordinate');
         const [x0, y0] = a.start_coordinate.map(Math.round);
-        await show(tabId, { x: x0, y: y0, label: say || 'Dragging' });
+        await show(tabId, { x: x0, y: y0, noWait: bg, label: say || 'Dragging' });
         await mouse(tabId, 'mouseMoved', x0, y0, { modifiers: mods });
         await mouse(tabId, 'mousePressed', x0, y0, { button: 'left', buttons: 1, clickCount: 1, modifiers: mods });
         for (let i = 1; i <= 12; i++) {
@@ -761,6 +835,20 @@ const TOOLS = {
     }
     if (action !== 'scroll') await settle(tabId, t0);
     return { text };
+  },
+
+  async wait_for_user({ sessionId, tabId, message, timeout_s }) {
+    await ownTab(sessionId, tabId);
+    const secs = Math.min(1800, Math.max(1, Math.round(timeout_s ?? 600)));
+    logActivity({ session: sessionName(sessionId), tool: 'wait_for_user', summary: `Waiting for you: ${message || ''}`.trim() });
+    const how = await waitForUser(sessionId, tabId, message, secs);
+    const text = {
+      done: 'The user pressed Done. Continue the task in this tab.',
+      closed: 'The user closed the tab. Stop and ask them in chat how to continue.',
+      replaced: 'A newer wait_for_user call replaced this one.',
+      timeout: `No answer after ${secs} s. The user may be away; ask them in chat, or call wait_for_user again.`,
+    }[how];
+    return { text, tabId: how === 'closed' ? undefined : tabId };
   },
 
   async read_page({ sessionId, tabId, filter, depth, ref_id, max_chars }, s) {
@@ -779,7 +867,7 @@ const TOOLS = {
     const tab = await ownTab(sessionId, tabId);
     checkUrl(tab.url || '', s);
     const pt = await page(tabId, 'refPoint', { ref }).catch(() => null);
-    await show(tabId, { ...(pt ? { x: pt[0], y: pt[1], click: true } : {}), label: action_summary || 'Filling a form field' });
+    await show(tabId, { ...(pt ? { x: pt[0], y: pt[1], click: true } : {}), noWait: !tab.active, label: action_summary || 'Filling a form field' });
     return { text: await page(tabId, 'formInput', { ref, value }) };
   },
 
@@ -875,7 +963,7 @@ const TOOLS = {
   },
 };
 
-const QUIET = new Set(['capture', 'end_session']);
+const QUIET = new Set(['capture', 'end_session', 'wait_for_user']); // wait_for_user logs itself when it starts
 
 async function handleCall({ sessionId, label, tool, args = {} }) {
   const s = await getSettings();

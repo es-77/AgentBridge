@@ -25,6 +25,11 @@
   .hero { margin: 0 12px; padding: 16px; border-radius: 16px; position: relative; overflow: hidden;
     background: radial-gradient(120% 140% at 100% 0%, #f9731633 0%, transparent 55%), var(--card); border: 1px solid var(--line); }
   .hero.paused { background: radial-gradient(120% 140% at 100% 0%, #ef444433 0%, transparent 55%), var(--card); }
+  .hero .who { color: var(--muted); font-size: 11.5px; font-weight: 550; text-transform: uppercase; letter-spacing: .06em; }
+  .hero .name { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; }
+  .hero .name b { font-size: 21px; font-weight: 700; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hero .name button { flex: none; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 2px; border-radius: 6px; }
+  .hero .name button:hover { color: var(--text); }
   .hero .big { display: flex; align-items: baseline; gap: 8px; }
   .hero .num { font-size: 34px; font-weight: 700; letter-spacing: -.03em; line-height: 1; }
   .hero .unit { color: var(--muted); font-size: 13px; }
@@ -81,6 +86,8 @@
   </header>
 
   <section class="hero" id="hero">
+    <div class="who">This Chrome is called</div>
+    <div class="name"><b id="bname">…</b><button id="rename" title="Rename this Chrome"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/></svg></button></div>
     <div class="big"><span class="num" id="num">0</span><span class="unit" id="unit">Claude sessions</span></div>
     <div class="meta" id="meta"></div>
     <div class="controls">
@@ -103,7 +110,7 @@
 
   <section class="panel" id="panel-settings">
     <div class="row2">
-      <div><label for="name">Browser name</label><input id="name" placeholder="Chrome on mac"></div>
+      <div><label for="name">This Chrome's name</label><input id="name" placeholder="e.g. Work Chrome" maxlength="40"></div>
       <div><label for="port">Port</label><input id="port" type="number" min="1024" max="65535"></div>
     </div>
     <label for="blocked">Blocked sites · one per line</label>

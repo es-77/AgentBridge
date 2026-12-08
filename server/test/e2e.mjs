@@ -112,7 +112,7 @@ await check('extension connects to the hub', async () => assert(connected, 'brow
 
 await check('tools are listed', async () => {
   const { tools } = await A.listTools();
-  assert(tools.length === 19, `expected 19 tools, got ${tools.length}`);
+  assert(tools.length === 20, `expected 20 tools, got ${tools.length}`);
 });
 
 await check('tabs_context createIfEmpty opens a group', async () => {
@@ -384,6 +384,78 @@ await check('tabs_create and tabs_close', async () => {
   await call(A, 'tabs_close', { tabId: tab2 });
   const after = JSON.parse(text(await call(A, 'tabs_context'))).tabs.map((t) => t.tabId);
   assert(!after.includes(tab2), 'tab not closed');
+});
+
+// The user's own tab, in front. (Closing an active tab makes Chrome activate a neighbour, so earlier checks
+// may have left the session tab in front; that is Chrome, not the extension.)
+const userPage = await ctx.newPage();
+await userPage.goto(SITE + '?user');
+await userPage.bringToFront();
+const userTabActive = () => sw.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.url?.includes('?user'));
+
+await check('Claude never switches the user\'s tab', async () => {
+  assert(await userTabActive(), 'setup: the user tab is not in front');
+  await call(A, 'navigate', { tabId, url: SITE });
+  await call(A, 'computer', { tabId, action: 'left_click', coordinate: [40, 40] });
+  await call(A, 'computer', { tabId, action: 'type', text: 'x' });
+  const r = await call(A, 'computer', { tabId, action: 'screenshot' });
+  assert(r.content.some((c) => c.type === 'image'), 'no screenshot of the background tab');
+  const t2 = Number(text(await call(A, 'tabs_create')).match(/tab (\d+)/)[1]);
+  await call(A, 'tabs_close', { tabId: t2 });
+  assert(await userTabActive(), 'an action brought the session tab to the front');
+});
+
+await check('wait_for_user signals the tab and returns when the user presses Done', async () => {
+  const pending = call(A, 'wait_for_user', { tabId, message: 'Log in, then press Done', timeout_s: 30 });
+  let title = '';
+  for (let i = 0; i < 30 && !title.includes('needs you'); i++) {
+    await new Promise((r) => setTimeout(r, 200));
+    title = await sw.evaluate(async (id) => (await chrome.tabGroups.get((await chrome.tabs.get(id)).groupId)).title, tabId);
+  }
+  assert(title.includes('Claude needs you'), `group title while waiting: ${title}`);
+  // A real (trusted) click on the banner's Done button, sent the way a user's click arrives.
+  await sw.evaluate(async (id) => {
+    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: id }, func: () => window.__chromeBridge.call('attentionRect') });
+    const [x, y] = result.value;
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await chrome.debugger.sendCommand({ tabId: id }, 'Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+    }
+  }, tabId);
+  const r = await pending;
+  assert(!r.isError && text(r).includes('pressed Done'), text(r));
+  const after = await sw.evaluate(async (id) => (await chrome.tabGroups.get((await chrome.tabs.get(id)).groupId)).title, tabId);
+  assert(!after.includes('needs you'), `group title not restored: ${after}`);
+  assert(await userTabActive(), 'wait_for_user switched the tab');
+});
+
+await check('wait_for_user times out with a clear message', async () => {
+  const r = await call(A, 'wait_for_user', { tabId, message: 'Nobody will press this', timeout_s: 1 });
+  assert(text(r).includes('No answer after 1 s'), text(r));
+});
+
+await check('several Chromes: each has a name, Claude must ask, then select_browser by name', async () => {
+  const realName = await sw.evaluate(async () => (await chrome.storage.local.get('browserName')).browserName);
+  assert(/^[A-Z][a-z]+ [A-Z][a-z]+$/.test(realName || ''), `no generated name: ${realName}`);
+  // A second Chrome connects with the same name (as the real extension would, from another profile).
+  const fake = new WebSocket(`ws://127.0.0.1:${PORT}`, { headers: { Origin: 'chrome-extension://dmehgchfmkfakmcdiadkakfifmmjojjc' } });
+  const welcomed = new Promise((r) => fake.on('message', (m) => { if (JSON.parse(m).type === 'welcome') r(); }));
+  await new Promise((r) => fake.on('open', r));
+  fake.send(JSON.stringify({ type: 'hello', role: 'extension', browserId: 'fake-2', name: realName, platform: 'mac', version: 'test' }));
+  await welcomed;
+  try {
+    const r = await call(A, 'tabs_context');
+    assert(r.isError && text(r).includes(`"${realName}"`) && text(r).includes('Ask the user'), text(r));
+    const names = JSON.parse(text(await call(A, 'list_connected_browsers'))).map((b) => b.name);
+    assert(names.includes(realName) && names.includes(`${realName} (fake)`), `names not kept apart: ${names}`);
+    const sel = await call(A, 'select_browser', { name: realName.toLowerCase() });
+    assert(!sel.isError && text(sel).includes(realName), text(sel));
+    const ok = await call(A, 'tabs_context');
+    assert(!ok.isError && text(ok).includes(String(tabId)), text(ok));
+    const using = await sw.evaluate(async () => (await chrome.storage.session.get('using')).using || []);
+    assert(using.length === 1, `popup should count 1 session using this Chrome, got ${using.length}`);
+  } finally {
+    fake.close();
+  }
 });
 
 // second session: a client relaying through the hub, with its own tab group

@@ -27,6 +27,7 @@ export class Bridge {
     this.pending = new Map(); // id -> { resolve, reject, timer, browserId? }
     this.extensions = new Map(); // browserId -> { ws, info }
     this.clients = new Map(); // ws -> sessionId
+    this.sessionBrowser = new Map(); // sessionId -> deviceId of the browser it last used (shown in each popup)
     this.hubSocket = null;
     this.closing = false;
     this.ready = this.start();
@@ -98,8 +99,13 @@ export class Bridge {
         clearTimeout(helloTimer);
         role = msg.role;
         if (role === 'extension') {
+          // Two Chromes with the same name would be impossible to tell apart when Claude asks; add a short id.
+          let name = String(msg.name || 'Chrome').slice(0, 40);
+          if ([...this.extensions.values()].some((e) => e.info.deviceId !== msg.browserId && e.info.name === name)) {
+            name = `${name} (${String(msg.browserId).slice(0, 4)})`;
+          }
           const info = {
-            deviceId: msg.browserId, name: msg.name, osPlatform: msg.platform, version: msg.version, connectedAt: Date.now(),
+            deviceId: msg.browserId, name, osPlatform: msg.platform, version: msg.version, connectedAt: Date.now(),
           };
           const old = this.extensions.get(msg.browserId);
           if (old) try { old.ws.close(4000, 'replaced'); } catch {}
@@ -143,15 +149,16 @@ export class Bridge {
           }
         }
       }
-      if (role === 'client') { this.clients.delete(ws); this.broadcastSessions(); }
+      if (role === 'client') { this.sessionBrowser.delete(this.clients.get(ws)); this.clients.delete(ws); this.broadcastSessions(); }
     });
     ws.on('error', () => {});
   }
 
   broadcastSessions() {
     const sessions = [this.sessionId, ...this.clients.values()];
-    for (const { ws } of this.extensions.values()) {
-      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'sessions', sessions }));
+    for (const { ws, info } of this.extensions.values()) {
+      const using = sessions.filter((s) => this.sessionBrowser.get(s) === info.deviceId);
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'sessions', sessions, using }));
     }
   }
 
@@ -169,14 +176,18 @@ export class Bridge {
       throw new Error('No browsers are connected. Open Chrome with the Chrome Bridge extension loaded and not paused (see README.md).');
     }
     if (this.extensions.size > 1) {
-      const list = this.browserList().map((b) => `- ${b.name} (${b.deviceId}, ${b.osPlatform})`).join('\n');
-      throw new MultipleBrowsersError(`${this.extensions.size} browsers are connected and none is selected for this session:\n${list}\nAsk the user which one to use, then call select_browser with its deviceId.`);
+      const list = this.browserList().map((b) => `- "${b.name}"`).join('\n');
+      throw new MultipleBrowsersError(`${this.extensions.size} Chrome browsers have Chrome Bridge connected:\n${list}\nAsk the user which one to use (each Chrome shows its name at the top of the Chrome Bridge popup, and the user can rename it there), then call select_browser with that name. Do not pick one yourself.`);
     }
     return [...this.extensions.values()][0];
   }
 
   hubCall(sessionId, browserId, tool, args, timeoutMs = 60000, label = '') {
     const ext = this.pickBrowser(browserId);
+    if (this.sessionBrowser.get(sessionId) !== ext.info.deviceId) {
+      this.sessionBrowser.set(sessionId, ext.info.deviceId);
+      this.broadcastSessions();
+    }
     const id = `h${++this.seq}`;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {

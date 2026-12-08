@@ -142,6 +142,19 @@ export const TOOL_DEFS = [
     },
   },
   {
+    name: 'wait_for_user',
+    description: 'Hand a step to the user without switching their tab: for a login, CAPTCHA, 2FA code, payment, or a choice only they can make. Claude\'s tab stays in the background; its tab group chip blinks, the tab title flashes and the page shows your message with a Done button. Waits until the user presses Done (then continue), closes the tab, or timeout_s passes. Use it instead of asking the user to switch tabs.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tabId: TAB,
+        message: { type: 'string', description: 'What the user should do, in a few words, e.g. "Log in to your Google account, then press Done".' },
+        timeout_s: { type: 'number', description: 'How long to wait, in seconds (default 600, max 1800).' },
+      },
+      required: ['tabId', 'message'],
+    },
+  },
+  {
     name: 'resize_window',
     description: 'Resize the window that holds the tab.',
     inputSchema: { type: 'object', properties: { tabId: TAB, width: { type: 'number' }, height: { type: 'number' } }, required: ['tabId', 'width', 'height'] },
@@ -204,13 +217,13 @@ export const TOOL_DEFS = [
   },
   {
     name: 'list_connected_browsers',
-    description: 'List the Chrome browsers connected to the bridge (deviceId, name, platform) and which one this session uses.',
+    description: 'List the Chrome browsers connected to the bridge by name (each Chrome shows its name in the Chrome Bridge popup) and which one this session uses.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
     name: 'select_browser',
-    description: 'Choose which connected browser this session drives. Only after the user picked it.',
-    inputSchema: { type: 'object', properties: { deviceId: { type: 'string' } }, required: ['deviceId'] },
+    description: 'Choose which connected Chrome this session drives, by the name the user gave you (or its deviceId). Only after the user picked it; never choose for them. All tabs of this session then open in that Chrome.',
+    inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'The browser name, e.g. "Jade Otter". Case does not matter; a unique part of the name is enough.' }, deviceId: { type: 'string' } } },
   },
 ];
 
@@ -220,7 +233,7 @@ export const TOOL_DEFS = [
 const AUTO = (process.env.BRIDGE_AUTO_SCREENSHOT || 'on').toLowerCase();
 const AUTO_SCALE = Math.min(1, Math.max(0.2, Number(process.env.BRIDGE_AUTO_SCREENSHOT_SCALE) || 0.5));
 const ACTING = new Set(['left_click', 'right_click', 'double_click', 'triple_click', 'type', 'key', 'scroll', 'scroll_to', 'left_click_drag', 'hover']);
-const changesPage = (name, args) => ['navigate', 'form_input', 'file_upload', 'upload_image'].includes(name) || (name === 'computer' && ACTING.has(args.action));
+const changesPage = (name, args) => ['navigate', 'form_input', 'file_upload', 'upload_image', 'wait_for_user'].includes(name) || (name === 'computer' && ACTING.has(args.action));
 
 const RECORDED = new Set(['computer', 'navigate', 'form_input', 'file_upload', 'upload_image']);
 const MIME = {
@@ -298,7 +311,8 @@ export class Tools {
   }
 
   async forward(name, args) {
-    const res = await this.ext(name, args, name === 'navigate' ? 45000 : 60000);
+    const timeout = name === 'navigate' ? 45000 : name === 'wait_for_user' ? (Math.min(1800, args.timeout_s ?? 600) + 15) * 1000 : 60000;
+    const res = await this.ext(name, args, timeout);
     if (res.tabId != null) this.lastTabId = res.tabId;
     const content = [];
     if (res.image) content.push(...this.imageContent(res.image, args));
@@ -423,16 +437,26 @@ export class Tools {
 
   async t_list_connected_browsers() {
     const list = await this.bridge.listBrowsers();
-    const rows = list.map((b) => ({ ...b, inUse: b.deviceId === this.selectedBrowser || (list.length === 1 && !this.selectedBrowser) }));
+    const rows = list.map((b) => ({ name: b.name, inUse: b.deviceId === this.selectedBrowser || (list.length === 1 && !this.selectedBrowser), deviceId: b.deviceId, osPlatform: b.osPlatform, version: b.version }));
     return [{ type: 'text', text: rows.length ? JSON.stringify(rows, null, 2) : 'No browsers are connected.' }];
   }
 
-  async t_select_browser({ deviceId }) {
+  async t_select_browser({ name, deviceId }) {
     const list = await this.bridge.listBrowsers();
-    const b = list.find((x) => x.deviceId === deviceId);
-    if (!b) throw new Error(`No connected browser has deviceId ${deviceId}.`);
-    this.selectedBrowser = deviceId;
-    return [{ type: 'text', text: `This session now uses ${b.name} (${deviceId}).` }];
+    const names = list.map((x) => `"${x.name}"`).join(', ') || 'none';
+    let b = deviceId ? list.find((x) => x.deviceId === deviceId) : null;
+    if (!b && name) {
+      const q = String(name).trim().toLowerCase().replace(/^"|"$/g, '');
+      b = list.find((x) => x.name.toLowerCase() === q);
+      if (!b) {
+        const hits = list.filter((x) => x.name.toLowerCase().includes(q));
+        if (hits.length > 1) throw new Error(`"${name}" matches several browsers: ${hits.map((x) => `"${x.name}"`).join(', ')}. Ask the user for the full name.`);
+        b = hits[0];
+      }
+    }
+    if (!b) throw new Error(`No connected browser is called ${name ? `"${name}"` : deviceId}. Connected: ${names}.`);
+    this.selectedBrowser = b.deviceId;
+    return [{ type: 'text', text: `This session now uses the Chrome called "${b.name}". Its tabs will open there.` }];
   }
 
   async endSession() {

@@ -182,14 +182,16 @@ await sw.evaluate(async ({ site, x, y }) => {
 }, { site: SITE, x, y });
 await demo.waitForTimeout(140); // mid-ripple
 const shot = (await demo.screenshot()).toString('base64');
-await shoot('in-action.png', `<html><head><style>${BASE_CSS}
+
+// A Chrome window drawn around a real capture of the page, with the session's tab group in the tab strip.
+const frame = (img, { chip, chipColor = '#f97316', tabTitle, caption }) => `<html><head><style>${BASE_CSS}
   body { background: #0c0c0e; padding: 36px; }
   .win { border-radius: 14px; overflow: hidden; box-shadow: 0 30px 80px #000a; border: 1px solid #ffffff1a; background: #dee1e6; }
   .bar { display: flex; align-items: center; gap: 8px; padding: 10px 14px 0; }
   .dots { display: flex; gap: 8px; margin-right: 10px; } .dots i { width: 12px; height: 12px; border-radius: 50%; display: block; }
   .tab { font: 12.5px ${FONT}; color: #3c4043; padding: 8px 14px; border-radius: 10px 10px 0 0; }
-  .tab.on { background: #fff; color: #202124; border-bottom: 3px solid #f97316; }
-  .chip { font: 650 12px ${FONT}; color: #fff; background: #f97316; padding: 3px 9px; border-radius: 7px; margin-left: 6px; }
+  .tab.on { background: #fff; color: #202124; border-bottom: 3px solid ${chipColor}; }
+  .chip { font: 650 12px ${FONT}; color: #fff; background: ${chipColor}; padding: 3px 9px; border-radius: 7px; margin-left: 6px; }
   .url { background: #fff; padding: 8px 14px; display: flex; gap: 10px; align-items: center; border-bottom: 1px solid #dadce0; }
   .url div { flex: 1; background: #f1f3f4; border-radius: 999px; padding: 6px 14px; font: 13px ${FONT}; color: #3c4043; }
   .url svg { flex: none; }
@@ -200,21 +202,44 @@ await shoot('in-action.png', `<html><head><style>${BASE_CSS}
 </style></head><body>
   <div class="win">
     <div class="bar"><div class="dots"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
-      <span class="tab">Inbox (3)</span><span class="tab">Q4 plan – Docs</span><span class="chip">Claude · Flight search</span><span class="tab on">Find a flight</span></div>
+      <span class="tab">Inbox (3)</span><span class="tab">Q4 plan – Docs</span><span class="chip">${chip}</span><span class="tab on">${tabTitle}</span></div>
     <div class="url">${icon(18)}<div>skyway.example/flights</div></div>
     <div class="info">"Chrome Bridge" started debugging this browser</div>
-    <img src="data:image/png;base64,${shot}">
+    <img src="data:image/png;base64,${img}">
   </div>
-  <div class="cap"><span><b>1</b> The orange group chip is named after Claude's task</span><span><b>2</b> The glow means Claude is working in this tab</span><span><b>3</b> The pointer and label show each action</span></div>
-</body></html>`, 1352);
+  <div class="cap">${caption.map((c, i) => `<span><b>${i + 1}</b> ${c}</span>`).join('')}</div>
+</body></html>`;
+
+await shoot('in-action.png', frame(shot, {
+  chip: 'Claude · Flight search', tabTitle: 'Find a flight',
+  caption: ['The orange group chip is named after Claude\'s task', 'The glow means Claude is working in this tab', 'The pointer and label show each action'],
+}), 1352);
+
+// 3b. "Claude needs you": the banner with Done, and the red chip that blinks in the tab strip
+await demo.reload();
+await sw.evaluate(async ({ site }) => {
+  const tab = (await chrome.tabs.query({})).find((t) => (t.url || '').startsWith(site));
+  await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
+  await chrome.scripting.executeScript({
+    target: { tabId: tab.id }, func: (a) => window.__chromeBridge.call('attention', a),
+    args: [{ on: true, message: 'Log in to Skyway so I can see your saved trips, then press Done.' }],
+  });
+}, { site: SITE });
+await demo.waitForTimeout(200);
+const askShot = (await demo.screenshot()).toString('base64');
+await shoot('needs-you.png', frame(askShot, {
+  chip: '🟠 Claude needs you', chipColor: '#dc2626', tabTitle: '🟠 Claude needs you',
+  caption: ['The chip blinks red and yellow, whichever tab you are in', 'The tab title flashes too', 'Do the step, press Done, and Claude carries on'],
+}), 1352);
 
 // 4. the popup with demo activity
 const now = Date.now();
 await sw.evaluate(async (now) => {
-  await chrome.storage.local.set({ browserName: 'Chrome on Mac', paused: false, popupTab: 'activity' });
+  await chrome.storage.local.set({ browserName: 'Jade Otter', paused: false, popupTab: 'activity' });
   await chrome.storage.session.set({
     status: { state: 'connected', detail: '', at: now },
-    sessions: ['a', 'b'],
+    sessions: ['a', 'b', 'c'],
+    using: ['a', 'b'],
     activity: [
       { at: now - 4000, tool: 'computer', action: 'left_click', summary: 'Clicks "Search flights"', host: 'skyway.example', session: 'Flight search' },
       { at: now - 9000, tool: 'form_input', summary: 'Sets the return date', host: 'skyway.example', session: 'Flight search' },
@@ -227,7 +252,7 @@ await sw.evaluate(async (now) => {
   });
 }, now);
 const pop = await ctx.newPage();
-await pop.setViewportSize({ width: 340, height: 600 });
+await pop.setViewportSize({ width: 340, height: 660 });
 await pop.goto(`chrome-extension://${EXT_ID}/popup.html`);
 await pop.waitForTimeout(300);
 await pop.screenshot({ path: path.join(OUT, 'popup.png'), fullPage: true });
