@@ -33,81 +33,37 @@ async function shoot(name, html, width) {
   console.log('docs/images/' + name);
 }
 
-// ------------------------------------------------------------------ 0. banner (top of the README)
-const POINTER = `<svg width="30" height="36" viewBox="0 0 26 32"><defs><linearGradient id="pg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbbf24"/><stop offset=".6" stop-color="#f97316"/><stop offset="1" stop-color="#c2410c"/></linearGradient></defs><path d="M3 2 L3 25 L9 19.5 L13.5 29 L18 27 L13.5 17.5 L21.5 17.5 Z" fill="url(#pg)" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>`;
-await shoot('banner.png', `<html><head><style>${BASE_CSS}
-  body { width: 1280px; height: 420px; overflow: hidden; }
-  .b { position: relative; width: 1280px; height: 420px; overflow: hidden;
-    background: radial-gradient(60% 90% at 82% 40%, #f9731638, transparent 70%), radial-gradient(40% 60% at 0% 100%, #fbbf2414, transparent 70%), #0b0b0d; }
-  .dots { position: absolute; inset: 0; background-image: radial-gradient(#ffffff12 1px, transparent 1.2px); background-size: 22px 22px;
-    -webkit-mask-image: linear-gradient(90deg, #000 0%, transparent 55%); }
-  .left { position: absolute; left: 64px; top: 0; bottom: 0; width: 540px; display: flex; flex-direction: column; justify-content: center; }
-  .brand { display: flex; align-items: center; gap: 18px; }
-  .brand h1 { font-size: 58px; font-weight: 800; letter-spacing: -.035em; line-height: 1; }
-  .brand h1 span { background: linear-gradient(135deg, #fde68a, #fbbf24 30%, #f97316 75%); -webkit-background-clip: text; color: transparent; }
-  .tag { margin-top: 20px; font-size: 20px; line-height: 1.4; color: #d4d4d8; font-weight: 450; letter-spacing: -.01em; }
-  .tag b { color: #fff; font-weight: 650; }
-  .pills { display: flex; gap: 8px; margin-top: 26px; flex-wrap: wrap; }
-  .pill { font-size: 13.5px; font-weight: 600; color: #fdba74; padding: 6px 12px; border-radius: 999px; background: #f9731614; border: 1px solid #f9731640; }
-
-  .win { position: absolute; right: 52px; top: 44px; width: 600px; height: 332px; border-radius: 16px; overflow: hidden;
-    background: #f6f7fb; box-shadow: 0 30px 80px #000c, 0 0 0 1px #ffffff1a; transform: perspective(1800px) rotateY(-8deg) rotateX(2deg); transform-origin: right center; }
-  .bar { height: 42px; background: #dfe1e7; display: flex; align-items: center; gap: 8px; padding: 0 14px; font-size: 12.5px; color: #3f3f46; }
-  .lights { display: flex; gap: 6px; margin-right: 8px; } .lights i { width: 11px; height: 11px; border-radius: 50%; background: #ff5f57; } .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
-  .t { padding: 5px 11px; border-radius: 8px; }
-  .t.own { background: #ffffffd0; font-weight: 550; box-shadow: 0 1px 2px #0002; }
-  .chip { padding: 4px 10px; border-radius: 7px; background: #f97316; color: #fff; font-weight: 700; }
-  .t.c { border-bottom: 2px solid #f97316; border-radius: 8px 8px 0 0; }
-  .url { height: 34px; display: flex; align-items: center; padding: 0 14px; background: #fff; border-bottom: 1px solid #e4e4e7; font-size: 12.5px; color: #52525b; }
-  .url span { background: #f1f2f5; border-radius: 999px; padding: 4px 14px; width: 100%; }
-  .page { position: relative; height: 256px; padding: 20px 24px; display: flex; gap: 22px; background: #fbf8f3; box-shadow: inset 0 0 0 3px #f9731699, inset 0 0 42px #f9731655; }
-  .shot { flex: none; width: 170px; height: 170px; border-radius: 16px; background: radial-gradient(80% 80% at 50% 35%, #f6e7d3, #e9d3b6); display: grid; place-items: center; position: relative; }
-  .bag { width: 84px; height: 116px; border-radius: 10px 10px 14px 14px; background: linear-gradient(160deg, #3f6b4f, #234033); box-shadow: 0 14px 22px #3b2a1a40; position: relative; }
-  .bag::before { content: ""; position: absolute; left: 8px; right: 8px; top: -9px; height: 14px; border-radius: 4px; background: #2b4a3a; }
-  .bag i { position: absolute; left: 10px; right: 10px; top: 36px; padding: 7px 0; border-radius: 6px; background: #f8f1e5; color: #234033; font: 800 13px ${FONT}; letter-spacing: .12em; text-align: center; font-style: normal; }
-  .bag b { position: absolute; left: 0; right: 0; top: 70px; text-align: center; color: #d9c9a8; font: 600 9px ${FONT}; letter-spacing: .16em; }
-  .info { flex: 1; min-width: 0; color: #2a1f16; }
-  .info .shop { font-size: 11.5px; font-weight: 700; letter-spacing: .14em; color: #a16207; }
-  .info h2 { font-size: 26px; font-weight: 800; letter-spacing: -.025em; margin-top: 2px; }
-  .info .notes { font-size: 13px; color: #78665a; margin-top: 3px; }
-  .row1 { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
-  .price { font-size: 22px; font-weight: 800; }
-  .stars { color: #f59e0b; font-size: 13px; letter-spacing: 1px; } .stars span { color: #78665a; letter-spacing: 0; margin-left: 4px; }
-  .sizes { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
-  .sizes span { font-size: 12.5px; font-weight: 600; padding: 6px 11px; border-radius: 9px; border: 1.5px solid #e7dccd; color: #5b4a3d; background: #fff; }
-  .sizes span.on { border-color: #2a1f16; color: #2a1f16; }
-  .cart { position: relative; display: inline-block; margin-left: 8px; background: #2a1f16; color: #fff; font-weight: 700; font-size: 13.5px; border-radius: 11px; padding: 11px 20px; }
-  .ring { position: absolute; right: 6px; top: 8px; width: 34px; height: 34px; border-radius: 50%; border: 3px solid #f97316; opacity: .75; }
-  .ptr { position: absolute; right: -4px; top: 18px; filter: drop-shadow(0 3px 5px #0005); }
-  .label { position: absolute; right: 22px; bottom: 10px; background: #18181b; color: #fff; font-size: 13px; font-weight: 550; padding: 7px 13px; border-radius: 999px; white-space: nowrap; }
-  .label b { color: #fbbf24; margin-right: 6px; }
-
-  .ask { position: absolute; right: 440px; top: 336px; display: flex; align-items: center; gap: 14px; padding: 12px 12px 12px 16px; border-radius: 16px;
-    background: #18181b; box-shadow: 0 0 0 2px #f97316, 0 0 0 7px #f9731633, 0 18px 40px #000a; font-size: 13.5px; color: #e4e4e7; }
-  .ask b { display: block; color: #fbbf24; font-size: 13px; margin-bottom: 2px; }
-  .ask .done { background: linear-gradient(135deg, #fbbf24, #f97316); color: #1c0a00; font-weight: 700; padding: 8px 12px; border-radius: 10px; white-space: nowrap; }
-</style></head><body><div class="b"><div class="dots"></div>
-  <div class="left">
-    <div class="brand">${icon(64)}<h1>Chrome <span>Bridge</span></h1></div>
-    <div class="tag"><b>Claude Code drives your real Chrome.</b> Your own logins, a tab in the background, and a nudge when it needs you.</div>
-    <div class="pills"><span class="pill">Runs on your Mac</span><span class="pill">Never switches your tab</span><span class="pill">No API key</span></div>
-  </div>
-  <div class="win">
-    <div class="bar"><div class="lights"><i></i><i></i><i></i></div><span class="t own">Your work</span><span class="t">Inbox (3)</span><span class="chip">Claude · Coffee order</span><span class="t c">Guji · Hillside</span></div>
-    <div class="url"><span>hillside.example/coffee/guji</span></div>
-    <div class="page">
-      <div class="shot"><div class="bag"><i>GUJI</i><b>HILLSIDE</b></div></div>
-      <div class="info">
-        <div class="shop">HILLSIDE ROASTERS</div>
-        <h2>Ethiopia Guji</h2>
-        <div class="notes">Peach, jasmine, honey · light roast</div>
-        <div class="row1"><span class="price">$18</span><span class="stars">★★★★★<span>412 reviews</span></span></div>
-        <div class="sizes"><span class="on">250 g</span><span>500 g</span><span>1 kg</span><div class="cart">Add to cart<div class="ring"></div><div class="ptr">${POINTER}</div></div></div>
-      </div>
-      <div class="label"><b>Claude</b>Adds "Ethiopia Guji" to the cart</div>
-    </div>
-  </div>
-  <div class="ask"><div><b>🟠 Claude needs you</b>Sign in to pay, then press Done.</div><span class="done">Done</span></div>
+// ------------------------------------------------------------------ 0. banner (top of the README): an orange poster
+const POINTER = `<svg width="46" height="56" viewBox="0 0 26 32"><defs><linearGradient id="pg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbbf24"/><stop offset=".6" stop-color="#f97316"/><stop offset="1" stop-color="#c2410c"/></linearGradient></defs><path d="M3 2 L3 25 L9 19.5 L13.5 29 L18 27 L13.5 17.5 L21.5 17.5 Z" fill="url(#pg)" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>`;
+await shoot('banner.png', `<html><head><style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1280px; height: 420px; overflow: hidden; background: #ea580c; }
+  .poster { position: relative; width: 1280px; height: 420px; overflow: hidden; font-family: ${FONT}; -webkit-font-smoothing: antialiased;
+    background: linear-gradient(120deg, #fbbf24 0%, #f97316 45%, #ea580c 100%); color: #1c0a00; }
+  .noise { position: absolute; inset: 0; background-image: radial-gradient(#ffffff26 1px, transparent 1.3px); background-size: 6px 6px; opacity: .5; }
+  .ring { position: absolute; right: -90px; top: -70px; width: 560px; height: 560px; border-radius: 50%; border: 70px solid #ffffff1f; }
+  .wm { position: absolute; left: 70px; top: 92px; }
+  .wm .row { display: flex; align-items: center; gap: 20px; }
+  .wm .ic { width: 84px; height: 84px; border-radius: 22px; background: #1c0a00; display: grid; place-items: center; box-shadow: 0 12px 30px #7c2d1255; }
+  .wm h1 { font: 900 92px/0.95 ${FONT}; letter-spacing: -.05em; }
+  .wm p { margin-top: 22px; font: 600 22px ${FONT}; letter-spacing: -.01em; color: #431407; max-width: 560px; }
+  .f { position: absolute; box-shadow: 0 18px 40px #7c2d1240; }
+  .chip { right: 150px; top: 56px; background: #fff; font-weight: 700; font-size: 15px; padding: 9px 14px; border-radius: 12px; transform: rotate(-4deg); display: flex; gap: 8px; align-items: center; }
+  .chip i { width: 12px; height: 12px; border-radius: 4px; background: #f97316; }
+  .lbl { right: 90px; top: 160px; background: #18181b; color: #fff; font-weight: 600; font-size: 16px; padding: 11px 18px; border-radius: 999px; transform: rotate(3deg); }
+  .lbl b { color: #fbbf24; margin-right: 7px; }
+  .ptr { right: 250px; top: 186px; box-shadow: none; filter: drop-shadow(0 8px 10px #7c2d1255); transform: rotate(-8deg); }
+  .ask { right: 160px; top: 278px; background: #18181b; color: #e4e4e7; font-size: 15px; padding: 14px 14px 14px 18px; border-radius: 18px; display: flex; align-items: center; gap: 16px;
+    transform: rotate(-2deg); box-shadow: 0 0 0 3px #fff, 0 20px 40px #7c2d1255; }
+  .ask b { display: block; color: #fbbf24; font-size: 14px; margin-bottom: 2px; }
+  .ask .d { background: linear-gradient(135deg, #fbbf24, #f97316); color: #1c0a00; font-weight: 800; padding: 9px 14px; border-radius: 11px; }
+</style></head><body><div class="poster"><div class="noise"></div><div class="ring"></div>
+  <div class="wm"><div class="row"><div class="ic">${icon(56)}</div><h1>Chrome Bridge</h1></div>
+    <p>Claude Code drives your real Chrome, in the background, and taps you when it needs a hand.</p></div>
+  <div class="f chip"><i></i>Claude · Coffee order</div>
+  <div class="f lbl"><b>Claude</b>Clicks "Add to cart"</div>
+  <div class="f ptr">${POINTER}</div>
+  <div class="f ask"><div><b>🟠 Claude needs you</b>Sign in to pay, then press Done.</div><span class="d">Done</span></div>
 </div></body></html>`, 1280);
 
 // ------------------------------------------------------------------ 1. architecture
