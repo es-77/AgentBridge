@@ -15,11 +15,11 @@ extension plus a small local MCP server.
 - **Each session keeps to its own tabs.** Every Claude session gets its own named tab group and can't touch
   your other tabs.
 
-![Claude clicking "Search flights" in a demo page, with the orange tab group, glow, pointer and label](docs/images/in-action.png)
+![Claude clicking "Search flights" in a demo page, with the orange tab group, glow, pointer and label](docs/images/in-action.webp)
 
 ## How it works
 
-![Architecture: Claude Code sessions → chrome-bridge server (hub) → extension → your Chrome tab groups](docs/images/architecture.png)
+![Architecture: Claude Code sessions → chrome-bridge server (hub) → extension → your Chrome tab groups](docs/images/architecture.webp)
 
 - **Claude Code** talks to the **chrome-bridge server** over MCP (stdio). Each Claude Code session starts its
   own copy of the server.
@@ -31,7 +31,7 @@ extension plus a small local MCP server.
   - clicks, keys and screenshots through Chrome's debugger (CDP), so they behave like a real user;
   - page reading, finding elements and form filling through a script it injects into the page.
 
-![The loop: Claude picks a step → the extension acts → waits for the page to settle → a screenshot comes back](docs/images/loop.png)
+![The loop: Claude picks a step → the extension acts → waits for the page to settle → a screenshot comes back](docs/images/loop.webp)
 
 - **Claude picks a step**, preferably by element ref (`ref_4` from `read_page` / `find`) rather than by guessed
   coordinates.
@@ -90,7 +90,7 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
 
 ## When Claude needs you
 
-![Claude's tab asking for a login: red "Claude needs you" chip, flashing tab title, and a banner with a Done button](docs/images/needs-you.png)
+![Claude's tab asking for a login: red "Claude needs you" chip, flashing tab title, and a banner with a Done button](docs/images/needs-you.webp)
 
 - Claude never pulls you to its tab. When it reaches something only you can do (a login, a CAPTCHA, a 2FA code,
   a payment, a choice), it calls `wait_for_user` with a short message.
@@ -110,7 +110,7 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
 
 ## What you see while it works
 
-<img src="docs/images/popup.png" width="300" align="right" alt="The extension popup: connected, 2 Claude sessions, pause switch and activity log">
+<img src="docs/images/popup.webp" width="300" align="right" alt="The extension popup: connected, 2 Claude sessions, pause switch and activity log">
 
 - **A named orange tab group** in the window you're using, opened in the background:
   - the task name Claude gives, e.g. **Claude · Flight search**;
@@ -133,7 +133,7 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
 
 ## Settings
 
-<img src="docs/images/popup-settings.png" width="300" align="right" alt="Settings inside the popup, on the Uploads tab, with the auto-save status">
+<img src="docs/images/popup-settings.webp" width="300" align="right" alt="Settings inside the popup, on the Uploads tab, with the auto-save status">
 
 - **Click the ⚙️ gear in the popup.** Every setting opens right there, one short tab per topic (General, Uploads,
   Speed, Alerts, Look, Safety), sized to fit the popup. The pencil next to the name jumps straight to renaming.
@@ -144,7 +144,7 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
 
 <br clear="right">
 
-![The full settings page on its Uploads tab: size limit, allowed folders and the four file rules](docs/images/settings.png)
+![The full settings page on its Uploads tab: size limit, allowed folders and the four file rules](docs/images/settings.webp)
 
 
 - **General**: this Chrome's name, pause everything, port.
@@ -221,7 +221,7 @@ rules:
 ```bash
 cd server && npm test             # 56 end-to-end checks in Playwright's Chromium, with timings per tool
 npm run smoke                     # a short live run against your own Chrome (opens and closes one tab)
-npm run readme-images             # rebuilds the PNGs in docs/images/
+npm run readme-images             # rebuilds the images in docs/images/ (WebP, ~40 KB each)
 ```
 
 - The e2e test loads the real extension, starts two MCP servers (a hub and a client) and drives a local test

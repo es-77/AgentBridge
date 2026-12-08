@@ -279,6 +279,30 @@ await opt.screenshot({ path: path.join(OUT, 'settings.png'), fullPage: true });
 console.log('docs/images/settings.png');
 if (process.env.LOOK_PREVIEW) { await opt.goto(`chrome-extension://${EXT_ID}/options.html?tab=look`); await opt.waitForTimeout(300); await opt.screenshot({ path: process.env.LOOK_PREVIEW, fullPage: true }); }
 
+// The README shows images at most ~830 px wide, so 2x-scale PNGs are far bigger than needed and load slowly on
+// GitHub. Re-encode each as WebP at most 1660 px wide (still sharp on Retina), using Chromium's own encoder.
+const conv = await ctx.newPage();
+for (const f of fs.readdirSync(OUT).filter((f) => f.endsWith('.png'))) {
+  const file = path.join(OUT, f);
+  const png = fs.readFileSync(file).toString('base64');
+  const webp = await conv.evaluate(async ({ png, maxW }) => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + png;
+    await img.decode();
+    const k = Math.min(1, maxW / img.naturalWidth);
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * k);
+    c.height = Math.round(img.naturalHeight * k);
+    const g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/webp', 0.82).split(',')[1];
+  }, { png, maxW: 1660 });
+  fs.writeFileSync(file.replace(/\.png$/, '.webp'), Buffer.from(webp, 'base64'));
+  fs.rmSync(file);
+  console.log(`${f} -> ${f.replace(/\.png$/, '.webp')} (${Math.round(Buffer.byteLength(webp, 'base64') / 1024)} KB)`);
+}
+
 await ctx.close();
 await browser.close();
 web.close();
