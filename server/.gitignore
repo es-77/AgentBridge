@@ -1,2 +1,3 @@
 node_modules/
 .bridge-token
+.browser-choice.json

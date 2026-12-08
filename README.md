@@ -120,7 +120,9 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
   - otherwise the project folder (override with `BRIDGE_SESSION_NAME`);
   - two sessions with the same name get "… 2".
   - **One group per Claude session**, with all of that session's tabs inside it. If Claude Code restarts the
-    bridge server mid-session, Claude goes back to the same group (the id comes from `CLAUDE_CODE_SESSION_ID`).
+    bridge server mid-session, Claude goes back to the same group (the id comes from `CLAUDE_CODE_SESSION_ID`)
+    and keeps using the Chrome you picked (saved in the git-ignored `server/.browser-choice.json` for a week).
+    The group survives reloading the extension too, until Chrome quits.
 - **A live status in front of each group's name**:
   - **◐** spinning while Claude is acting in that group;
   - **💤** when it has done nothing in the browser for 30 s (Advanced → Look);

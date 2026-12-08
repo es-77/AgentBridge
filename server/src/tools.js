@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { PROJECT_DIR } from './config.js';
+import { PROJECT_DIR, CHOICE_FILE } from './config.js';
 import { encodeGif } from './gif.js';
 import { MultipleBrowsersError } from './bridge.js';
 
@@ -268,11 +268,24 @@ function checkUploadPath(p, cfg) {
   return { real, size: st.size };
 }
 
+// The Chrome each Claude session picked, kept for a week so a server Claude Code restarts mid-session keeps
+// using the same Chrome instead of asking the user again.
+const WEEK = 7 * 24 * 3600 * 1000;
+function readChoices() {
+  try { return JSON.parse(fs.readFileSync(CHOICE_FILE, 'utf8')); } catch { return {}; }
+}
+function saveChoice(sessionId, deviceId) {
+  const all = readChoices();
+  for (const [k, v] of Object.entries(all)) if (!(Date.now() - v.at < WEEK)) delete all[k];
+  all[sessionId] = { deviceId, at: Date.now() };
+  try { fs.writeFileSync(CHOICE_FILE, JSON.stringify(all), { mode: 0o600 }); } catch {}
+}
+
 export class Tools {
   constructor(bridge, log = () => {}) {
     this.bridge = bridge;
     this.log = log;
-    this.selectedBrowser = process.env.BRIDGE_BROWSER || null;
+    this.selectedBrowser = process.env.BRIDGE_BROWSER || readChoices()[bridge.sessionId]?.deviceId || null;
     this.screenshots = new Map(); // id -> { data, mime, at }
     this.shotSeq = 0;
     this.gif = { recording: false, frames: [] };
@@ -511,6 +524,7 @@ export class Tools {
     }
     if (!b) throw new Error(`No connected browser is called ${name ? `"${name}"` : deviceId}. Connected: ${names}.`);
     this.selectedBrowser = b.deviceId;
+    saveChoice(this.bridge.sessionId, b.deviceId);
     this.cfgCache = null; // settings belong to the browser
     return [{ type: 'text', text: `This session now uses the Chrome called "${b.name}". Its tabs will open there.` }];
   }

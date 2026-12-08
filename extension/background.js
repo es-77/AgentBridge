@@ -154,18 +154,19 @@ ensureName().then(connect);
 // ---------------------------------------------------------------- tab groups (one per Claude session)
 
 // sessionId -> groupId, and sessionId -> { label, name, host } for the group's title. Kept in memory and
-// mirrored to storage.session so a restarted service worker still knows each session's group.
+// mirrored to storage.local, so a restarted service worker or a reloaded/updated extension still knows each
+// session's group (group ids last until Chrome quits; entries for groups that are gone are pruned).
 let groupsCache = null;
 let namesCache = null;
 async function loadGroups() {
   if (!groupsCache) {
-    const s = await chrome.storage.session.get({ groups: {}, groupNames: {} });
+    const s = await chrome.storage.local.get({ groups: {}, groupNames: {} });
     groupsCache = s.groups;
     namesCache = s.groupNames;
   }
   return groupsCache;
 }
-const saveGroups = () => chrome.storage.session.set({ groups: groupsCache, groupNames: namesCache }).catch(() => {});
+const saveGroups = () => chrome.storage.local.set({ groups: groupsCache, groupNames: namesCache }).catch(() => {});
 async function getGroups() { return loadGroups(); }
 
 // The chip shows the task name Claude gave, else the site it is on, else the project folder.
@@ -235,7 +236,7 @@ function paintStatus() {
       const s = await getSettings();
       let working = false;
       for (const [sid, gid] of Object.entries(groupsCache)) {
-        if (!(await chrome.tabGroups.get(gid).catch(() => null))) { delete groupsCache[sid]; saveGroups(); continue; }
+        if (!(await chrome.tabGroups.get(gid).catch(() => null))) { delete groupsCache[sid]; delete namesCache[sid]; saveGroups(); continue; }
         if (s.statusIcons && sessionState(sid, s) === 'working') working = true;
         await titleGroup(sid, gid).catch(() => {});
       }

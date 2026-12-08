@@ -10,6 +10,8 @@ export const PORT = Number(process.env.BRIDGE_PORT) || 8765;
 // The extension's ID is fixed by the "key" in extension/manifest.json, so the hub can trust it without a login.
 export const EXTENSION_IDS = ['dmehgchfmkfakmcdiadkakfifmmjojjc', ...(process.env.BRIDGE_EXTENSION_IDS || '').split(',').map((s) => s.trim()).filter(Boolean)];
 export const TOKEN_FILE = path.join(SERVER_DIR, '.bridge-token');
+// Which Chrome each Claude session chose, so a restarted server keeps using it (git-ignored).
+export const CHOICE_FILE = path.join(SERVER_DIR, '.browser-choice.json');
 
 export function getToken() {
   if (process.env.BRIDGE_TOKEN) return process.env.BRIDGE_TOKEN.trim();
