@@ -33,6 +33,71 @@ async function shoot(name, html, width) {
   console.log('docs/images/' + name);
 }
 
+// ------------------------------------------------------------------ 0. banner (top of the README)
+const POINTER = `<svg width="30" height="36" viewBox="0 0 26 32"><defs><linearGradient id="pg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbbf24"/><stop offset=".6" stop-color="#f97316"/><stop offset="1" stop-color="#c2410c"/></linearGradient></defs><path d="M3 2 L3 25 L9 19.5 L13.5 29 L18 27 L13.5 17.5 L21.5 17.5 Z" fill="url(#pg)" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>`;
+await shoot('banner.png', `<html><head><style>${BASE_CSS}
+  body { width: 1280px; height: 420px; overflow: hidden; }
+  .b { position: relative; width: 1280px; height: 420px; overflow: hidden;
+    background: radial-gradient(60% 90% at 82% 40%, #f9731638, transparent 70%), radial-gradient(40% 60% at 0% 100%, #fbbf2414, transparent 70%), #0b0b0d; }
+  .dots { position: absolute; inset: 0; background-image: radial-gradient(#ffffff12 1px, transparent 1.2px); background-size: 22px 22px;
+    -webkit-mask-image: linear-gradient(90deg, #000 0%, transparent 55%); }
+  .left { position: absolute; left: 64px; top: 0; bottom: 0; width: 540px; display: flex; flex-direction: column; justify-content: center; }
+  .brand { display: flex; align-items: center; gap: 18px; }
+  .brand h1 { font-size: 58px; font-weight: 800; letter-spacing: -.035em; line-height: 1; }
+  .brand h1 span { background: linear-gradient(135deg, #fde68a, #fbbf24 30%, #f97316 75%); -webkit-background-clip: text; color: transparent; }
+  .tag { margin-top: 20px; font-size: 20px; line-height: 1.4; color: #d4d4d8; font-weight: 450; letter-spacing: -.01em; }
+  .tag b { color: #fff; font-weight: 650; }
+  .pills { display: flex; gap: 8px; margin-top: 26px; flex-wrap: wrap; }
+  .pill { font-size: 13.5px; font-weight: 600; color: #fdba74; padding: 6px 12px; border-radius: 999px; background: #f9731614; border: 1px solid #f9731640; }
+
+  .win { position: absolute; right: 52px; top: 44px; width: 600px; height: 332px; border-radius: 16px; overflow: hidden;
+    background: #f6f7fb; box-shadow: 0 30px 80px #000c, 0 0 0 1px #ffffff1a; transform: perspective(1800px) rotateY(-8deg) rotateX(2deg); transform-origin: right center; }
+  .bar { height: 42px; background: #dfe1e7; display: flex; align-items: center; gap: 8px; padding: 0 14px; font-size: 12.5px; color: #3f3f46; }
+  .lights { display: flex; gap: 6px; margin-right: 8px; } .lights i { width: 11px; height: 11px; border-radius: 50%; background: #ff5f57; } .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+  .t { padding: 5px 11px; border-radius: 8px; }
+  .t.own { background: #ffffffd0; font-weight: 550; box-shadow: 0 1px 2px #0002; }
+  .chip { padding: 4px 10px; border-radius: 7px; background: #f97316; color: #fff; font-weight: 700; }
+  .t.c { border-bottom: 2px solid #f97316; border-radius: 8px 8px 0 0; }
+  .url { height: 34px; display: flex; align-items: center; padding: 0 14px; background: #fff; border-bottom: 1px solid #e4e4e7; font-size: 12.5px; color: #52525b; }
+  .url span { background: #f1f2f5; border-radius: 999px; padding: 4px 14px; width: 100%; }
+  .page { position: relative; height: 256px; padding: 22px 26px; background: linear-gradient(180deg, #eaf3ff, #f8fafc 70%); box-shadow: inset 0 0 0 3px #f9731699, inset 0 0 42px #f9731655; }
+  .page h2 { font-size: 30px; font-weight: 800; letter-spacing: -.03em; color: #0f172a; }
+  .page .s { color: #475569; font-size: 14px; margin-top: 4px; }
+  .form { display: flex; gap: 8px; margin-top: 18px; padding: 14px; border-radius: 14px; background: #fff; box-shadow: 0 4px 18px #0f172a12; }
+  .f { flex: 1; border: 1.5px solid #7dd3fc; border-radius: 9px; padding: 9px 10px; font-size: 13px; color: #0f172a; }
+  .go { flex: none; position: relative; background: #0284c7; color: #fff; font-weight: 700; font-size: 13px; border-radius: 9px; padding: 10px 14px; }
+  .ring { position: absolute; right: 2px; top: 6px; width: 34px; height: 34px; border-radius: 50%; border: 3px solid #f97316; opacity: .75; }
+  .ptr { position: absolute; right: -8px; top: 16px; filter: drop-shadow(0 3px 5px #0005); }
+  .label { position: absolute; right: 26px; bottom: 22px; background: #18181b; color: #fff; font-size: 13px; font-weight: 550; padding: 7px 13px; border-radius: 999px; white-space: nowrap; }
+  .label b { color: #fbbf24; margin-right: 6px; }
+  .cards { display: flex; gap: 10px; margin-top: 16px; }
+  .cards div { flex: 1; background: #fff; border-radius: 12px; padding: 12px; font-size: 13px; font-weight: 700; color: #0f172a; box-shadow: 0 4px 18px #0f172a10; }
+  .cards div span { float: right; color: #0369a1; }
+  .cards div small { display: block; color: #64748b; font-weight: 450; margin-top: 3px; font-size: 11.5px; }
+
+  .ask { position: absolute; right: 430px; top: 318px; display: flex; align-items: center; gap: 14px; padding: 12px 12px 12px 16px; border-radius: 16px;
+    background: #18181b; box-shadow: 0 0 0 2px #f97316, 0 0 0 7px #f9731633, 0 18px 40px #000a; font-size: 13.5px; color: #e4e4e7; }
+  .ask b { display: block; color: #fbbf24; font-size: 13px; margin-bottom: 2px; }
+  .ask .done { background: linear-gradient(135deg, #fbbf24, #f97316); color: #1c0a00; font-weight: 700; padding: 8px 12px; border-radius: 10px; white-space: nowrap; }
+</style></head><body><div class="b"><div class="dots"></div>
+  <div class="left">
+    <div class="brand">${icon(64)}<h1>Chrome <span>Bridge</span></h1></div>
+    <div class="tag"><b>Claude Code drives your real Chrome.</b> Your own logins, a tab in the background, and a nudge when it needs you.</div>
+    <div class="pills"><span class="pill">Runs on your Mac</span><span class="pill">Never switches your tab</span><span class="pill">No API key</span></div>
+  </div>
+  <div class="win">
+    <div class="bar"><div class="lights"><i></i><i></i><i></i></div><span class="t own">Your work</span><span class="t">Inbox (3)</span><span class="chip">Claude · Flight search</span><span class="t c">Find a flight</span></div>
+    <div class="url"><span>skyway.example/flights</span></div>
+    <div class="page">
+      <h2>Find a flight</h2><div class="s">Compare fares from 400 airlines.</div>
+      <div class="form"><div class="f">Lahore (LHE)</div><div class="f">Dubai (DXB)</div><div class="f">Fri 18 Dec</div>
+        <div class="go">Search flights<div class="ring"></div><div class="ptr">${POINTER}</div></div></div>
+      <div class="label"><b>Claude</b>Clicks "Search flights"</div>
+    </div>
+  </div>
+  <div class="ask"><div><b>🟠 Claude needs you</b>Log in, then press Done.</div><span class="done">Done</span></div>
+</div></body></html>`, 1280);
+
 // ------------------------------------------------------------------ 1. architecture
 await shoot('architecture.png', `<html><head><style>${BASE_CSS}
   .wrap { padding: 44px 48px 40px; background: radial-gradient(80% 120% at 100% 0%, #f9731622, transparent 60%), #0c0c0e; }

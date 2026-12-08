@@ -1,3 +1,5 @@
+![Chrome Bridge: Claude Code drives your real Chrome, in a background tab, and asks you when it needs you](docs/images/banner.webp)
+
 # Chrome Bridge
 
 **Let Claude Code drive your real, signed-in Chrome.** It is your own version of Claude in Chrome: a Chrome
