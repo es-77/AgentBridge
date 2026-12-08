@@ -1,0 +1,58 @@
+# How Chrome Bridge works
+
+[← Back to the README](../README.md)
+
+## How it works
+
+![Architecture: agent sessions → chrome-bridge server (hub) → extension → your Chrome tab groups](images/architecture.webp)
+
+- **Your agent** talks to the **chrome-bridge server** over MCP (stdio). Each agent session starts its own copy
+  of the server.
+- **The first server becomes the hub.** It listens on `ws://127.0.0.1:8765` (your machine only). Servers
+  started later, from any agent, connect through it. If the hub exits, another one takes over. A newer server
+  that finds an older hub asks it to hand over (once it has no call running), so an update reaches every
+  session without restarting the others.
+- **The extension connects to the hub by itself** when Chrome starts. The hub trusts it because of its fixed
+  extension ID, so there is nothing to log into.
+- **The extension does the work in your tab:**
+  - clicks, keys and screenshots through Chrome's debugger (CDP), so they behave like a real user;
+  - page reading, finding elements and form filling through a script it injects into every frame.
+
+![The loop: the agent picks a step → the extension acts → waits for the page to settle → a screenshot comes back](images/loop.webp)
+
+- **The agent picks a step**, preferably by element ref (`ref_4` from `read_page` / `find`) rather than by
+  guessed coordinates.
+- **The extension acts**, then **waits only as long as the page needs**: until the requests the action started
+  have finished, or a new page has loaded (capped at 1.5 s, or 5 s while a page loads).
+- **A half-size screenshot comes back** with the result (about 400 tokens). Errors send one too, so the agent
+  sees what went wrong.
+- **A click takes about 0.3 s** from start to finish, screenshot included.
+
+## Files
+
+| Path | What it is |
+|---|---|
+| `extension/manifest.json` | MV3 manifest: debugger, tabs, tabGroups, scripting, storage, notifications, downloads |
+| `extension/background.js` | Service worker: hub connection, tab groups and their status, notifications, CDP input, screenshots, page-settle wait, tools |
+| `extension/content.js` | Injected into each frame: accessibility tree and refs (incl. shadow DOM), find, form_input, page text, extract, files, frame positions, overlay, the Done banner |
+| `extension/popup.*` | Status, session list, pause switch, activity log, and every setting behind the gear |
+| `extension/settings.js` | Every setting with its default and limits |
+| `extension/settings-ui.js`, `autosave.js` | Draw the settings controls and the auto-save status, for both the popup and the full page |
+| `extension/options.*` | The full-page settings |
+| `extension/icons/agents/` | The agents' logos, shown next to their name on the page and in the popup |
+| `commands/bridge.md` | The `/bridge <task>` command for Claude Code |
+| `server/src/index.js` | MCP stdio entry point; works out the agent and the session id |
+| `server/src/agent.js` | Agent names and how sessions of agents other than Claude Code are identified |
+| `server/src/bridge.js` | Hub/client election, hand-over, WebSocket routing, the hooks' endpoint |
+| `server/src/tools.js` | Tool schemas, auto screenshots, uploads, GIF recording, batching, PDFs |
+| `server/src/hook.js`, `scripts/hooks.mjs` | The hook for Claude Code, Codex, Gemini CLI and Cursor, and its installer |
+| `server/src/gif.js` | GIF encoder with click and drag overlays |
+| `server/test/` | End-to-end test and live smoke test |
+| `server/scripts/` | Builds the extension icons and the README images |
+| `docs/images/` | README images |
+| `replica/` | The clean-room research: recon map and feature-by-feature comparison |
+
+Built clean-room from public documentation and the tool interface; no code from Claude in Chrome was used.
+
+The agent logos in `extension/icons/agents/` come from [Simple Icons](https://simpleicons.org) (CC0) and, for
+Qoder, from qoder.com. They are the trademarks of their owners and are used only to show which agent a session is.
