@@ -3,7 +3,7 @@
 // the hub trusts this extension by its fixed ID), runs the tool calls it receives in tabs inside each Claude
 // session's own tab group, and sends the results back.
 
-const DEFAULTS = { port: 8765, paused: false, blockedSites: [], browserName: '' };
+import { DEFAULTS, SERVER_KEYS } from './settings.js';
 const BLOCKED_SCHEMES = /^(chrome|chrome-extension|chrome-untrusted|devtools|edge|brave|javascript|view-source):/i;
 const MAX_SIDE = 1568;
 
@@ -96,7 +96,7 @@ function send(sock, msg) {
 async function onHubMessage(sock, raw) {
   let msg;
   try { msg = JSON.parse(raw); } catch { return; }
-  if (msg.type === 'welcome') return setStatus('connected', `hub on port ${(await getSettings()).port}`);
+  if (msg.type === 'welcome') { sendConfig(); return setStatus('connected', `hub on port ${(await getSettings()).port}`); }
   if (msg.type === 'error') return setStatus('error', msg.error);
   if (msg.type === 'sessions') return chrome.storage.session.set({ sessions: msg.sessions, using: msg.using || [] });
   if (msg.type === 'call') {
@@ -115,9 +115,18 @@ chrome.alarms.create('reconnect', { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'reconnect') connect(); });
 chrome.runtime.onStartup.addListener(() => ensureName().then(connect));
 chrome.runtime.onInstalled.addListener(() => ensureName().then(connect));
+// The MCP server enforces uploads, screenshots and wait times, so it gets those settings from here.
+async function sendConfig() {
+  if (!ws) return;
+  const s = await getSettings();
+  send(ws, { type: 'config', config: Object.fromEntries(SERVER_KEYS.map((k) => [k, s[k]])) });
+}
+
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   settingsCache = null;
+  if (SERVER_KEYS.some((k) => changes[k])) sendConfig();
+  if (changes.groupColor || changes.groupPrefix) restyleGroups();
   if (changes.port || changes.browserName) { try { ws?.close(); } catch {} ws = null; connect(); }
   if (changes.paused) chrome.storage.session.get('status').then(({ status }) => setStatus(status?.state || 'disconnected', status?.detail));
 });
@@ -162,7 +171,7 @@ async function noteSession(sessionId, patch) {
 }
 
 async function titleGroup(sessionId, gid) {
-  const base = `Claude · ${sessionName(sessionId)}`.slice(0, 40);
+  const base = `${(await getSettings()).groupPrefix || 'Claude'} · ${sessionName(sessionId)}`.slice(0, 40);
   // Two sessions on the same task or site would get identical chips; number the later one.
   const others = new Set((await chrome.tabGroups.query({})).filter((g) => g.id !== gid).map((g) => g.title));
   let title = base;
@@ -195,7 +204,7 @@ async function createGroup(sessionId) {
     windowId = w.id;
   }
   const gid = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId } });
-  await chrome.tabGroups.update(gid, { color: 'orange', collapsed: false });
+  await chrome.tabGroups.update(gid, { color: (await getSettings()).groupColor, collapsed: false });
   await loadGroups();
   groupsCache[sessionId] = gid;
   saveGroups();
@@ -217,36 +226,51 @@ function finishWait(tabId, how) {
   clearInterval(w.pulse);
   if (how !== 'closed') page(tabId, 'attention', { on: false }).catch(() => {});
   const gid = groupsCache?.[w.sessionId];
-  if (gid != null) chrome.tabGroups.update(gid, { color: 'orange' }).then(() => titleGroup(w.sessionId, gid)).catch(() => {});
+  if (gid != null) getSettings().then((s) => chrome.tabGroups.update(gid, { color: s.groupColor })).then(() => titleGroup(w.sessionId, gid)).catch(() => {});
   if (!waits.size) chrome.storage.session.get('status').then(({ status }) => setStatus(status?.state || 'disconnected', status?.detail));
   w.resolve(how);
 }
 
 chrome.tabs.onUpdated.addListener((tabId, info) => {
   const w = waits.get(tabId);
-  if (w && info.status === 'complete') page(tabId, 'attention', { on: true, message: w.message }).catch(() => {});
+  if (w && info.status === 'complete') page(tabId, 'attention', { on: true, message: w.message, flash: w.flash }).catch(() => {});
 });
 chrome.tabs.onRemoved.addListener((tabId) => finishWait(tabId, 'closed'));
 
 async function waitForUser(sessionId, tabId, message, seconds) {
   finishWait(tabId, 'replaced');
-  await page(tabId, 'attention', { on: true, message }).catch(() => {});
-  chrome.action.setBadgeText({ text: '!' });
-  chrome.action.setBadgeBackgroundColor({ color: '#ef4444' });
+  const s = await getSettings();
+  const flash = s.flashTitle;
+  await page(tabId, 'attention', { on: true, message, flash }).catch(() => {});
+  if (s.attentionBadge) {
+    chrome.action.setBadgeText({ text: '!' });
+    chrome.action.setBadgeBackgroundColor({ color: '#ef4444' });
+  }
   const gid = await groupFor(sessionId);
   let tick = false;
   const pulse = setInterval(async () => {
     if (gid == null) return;
     tick = !tick;
     const t = await chrome.tabs.get(tabId).catch(() => null);
-    // Blink while the user is elsewhere; hold steady red once they are on the tab.
-    const color = t?.active ? 'red' : tick ? 'red' : 'yellow';
+    // Blink while the user is elsewhere; hold steady red once they are on the tab (or when blinking is off).
+    const color = t?.active || !s.blinkChip ? 'red' : tick ? 'red' : 'yellow';
     chrome.tabGroups.update(gid, { color, title: '🟠 Claude needs you' }).catch(() => {});
   }, 700);
   return new Promise((resolve) => {
     const timer = setTimeout(() => finishWait(tabId, 'timeout'), seconds * 1000);
-    waits.set(tabId, { sessionId, message, resolve, timer, pulse });
+    waits.set(tabId, { sessionId, message, flash, resolve, timer, pulse });
   });
+}
+
+// The tab-group colour or label changed in the settings: restyle every session's group now.
+async function restyleGroups() {
+  await loadGroups();
+  const s = await getSettings();
+  for (const [sessionId, gid] of Object.entries(groupsCache)) {
+    if ([...waits.values()].some((w) => w.sessionId === sessionId)) continue;
+    await chrome.tabGroups.update(gid, { color: s.groupColor }).catch(() => {});
+    await titleGroup(sessionId, gid).catch(() => {});
+  }
 }
 
 const tabInfo = (t) => ({ tabId: t.id, title: t.title, url: t.url || t.pendingUrl, active: t.active });
@@ -358,6 +382,8 @@ const LONG_LIVED = new Set(['WebSocket', 'EventSource']);
 // Wait until the page has reacted to an action: no requests the action started are still open, the network has
 // been quiet for a moment and any navigation it caused has finished loading. Capped, so long-polling or a
 // slow page never hangs a call (the auto screenshot shows the state at that point).
+const settleOpts = (s) => ({ quiet: s.settleQuietMs, max: s.settleMaxMs, navMax: Math.max(s.pageLoadMaxMs, s.settleMaxMs) });
+
 async function settle(tabId, t0, { min = 40, quiet = 100, max = 1500, navMax = 5000 } = {}) {
   const b = buf(tabId);
   await sleep(min);
@@ -470,7 +496,10 @@ async function page(tabId, fn, args) {
 // Calls that don't wait for it are tracked, so a screenshot can let it finish before hiding the overlay.
 const showing = new Map();
 const show = (tabId, args) => {
-  const p = page(tabId, 'overlay', args).catch(() => {});
+  const p = getSettings().then((s) => {
+    if (!s.showOverlay) return null;
+    return page(tabId, 'overlay', { ...args, glideMs: s.cursorGlideMs, fadeSec: s.overlayFadeSec });
+  }).catch(() => {});
   showing.set(tabId, p);
   p.finally(() => { if (showing.get(tabId) === p) showing.delete(tabId); });
   return p;
@@ -811,7 +840,7 @@ const TOOLS = {
         await mouse(tabId, 'mouseWheel', x, y, {
           modifiers: mods, deltaX: dir === 'left' ? -delta : dir === 'right' ? delta : 0, deltaY: dir === 'up' ? -delta : dir === 'down' ? delta : 0,
         });
-        await settle(tabId, t0, { min: 220 }); // let smooth scrolling finish
+        await settle(tabId, t0, { ...settleOpts(s), min: 220 }); // let smooth scrolling finish
         text = `Scrolled ${dir} ${delta / 100} ticks at (${x}, ${y})`;
         break;
       }
@@ -833,13 +862,14 @@ const TOOLS = {
       default:
         throw new Error(`Unknown computer action "${action}"`);
     }
-    if (action !== 'scroll') await settle(tabId, t0);
+    if (action !== 'scroll') await settle(tabId, t0, settleOpts(s));
     return { text };
   },
 
   async wait_for_user({ sessionId, tabId, message, timeout_s }) {
     await ownTab(sessionId, tabId);
-    const secs = Math.min(1800, Math.max(1, Math.round(timeout_s ?? 600)));
+    const st = await getSettings();
+    const secs = Math.min(st.waitMaxMin * 60, Math.max(1, Math.round(timeout_s ?? st.waitDefaultMin * 60)));
     logActivity({ session: sessionName(sessionId), tool: 'wait_for_user', summary: `Waiting for you: ${message || ''}`.trim() });
     const how = await waitForUser(sessionId, tabId, message, secs);
     const text = {
@@ -953,7 +983,8 @@ const TOOLS = {
     const gid = await groupFor(sessionId);
     if (gid == null) return { text: 'no group' };
     const tabs = await chrome.tabs.query({ groupId: gid });
-    const blank = tabs.filter((t) => /^(about:blank|chrome:\/\/newtab)/.test(t.url || t.pendingUrl || 'about:blank'));
+    const keep = !(await getSettings()).closeBlankTabs;
+    const blank = keep ? [] : tabs.filter((t) => /^(about:blank|chrome:\/\/newtab)/.test(t.url || t.pendingUrl || 'about:blank'));
     if (blank.length) await chrome.tabs.remove(blank.map((t) => t.id));
     await loadGroups();
     delete groupsCache[sessionId];

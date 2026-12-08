@@ -128,6 +128,32 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
 
 <br clear="right">
 
+## Settings
+
+![The settings page on its Uploads tab: size limit, allowed folders and the four file rules](docs/images/settings.png)
+
+Open it from the gear in the popup, or right-click the toolbar icon → **Options**. Changes save as you make them
+and apply to the next action. Each tab has **Reset this tab**.
+
+- **General**: this Chrome's name, pause everything, port.
+- **Uploads**:
+  - largest upload per call (default 10 MB);
+  - only allow uploads from certain folders;
+  - switch each file rule on or off: hidden files and folders, key and certificate files, `~/Library`,
+    hard-linked files.
+- **Screenshots & speed**:
+  - automatic screenshots after every action, only on errors, or never, and their size;
+  - how long to wait for a page to settle after an action, and after a page load.
+- **Claude needs you**: how long Claude waits for your **Done**, the longest wait it may ask for, and whether
+  the chip blinks, the title flashes and the icon shows a **!**.
+- **Tabs & look**: the group label ("Claude"), the group colour (with a live preview), the glow, pointer and
+  label, how fast the pointer glides, when the cues fade, and whether empty tabs close when a session ends.
+- **Safety**: blocked sites.
+- The server enforces the upload rules, screenshots and wait times, so the extension sends it these settings
+  whenever they change. `BRIDGE_AUTO_SCREENSHOT` and `BRIDGE_AUTO_SCREENSHOT_SCALE`, if set when adding the
+  server, override the two screenshot settings.
+- Password field values are always hidden from Claude; that one is not a setting.
+
 ## Tools
 
 | Tool | What it does |
@@ -147,9 +173,7 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
 | `resize_window` | Resize the window that holds the tab |
 
 - Screenshots saved with `save_to_disk` go to `screenshots/`, and GIFs go to `recordings/` (both git-ignored).
-- Auto screenshots can be tuned when adding the server with `-e`:
-  - `BRIDGE_AUTO_SCREENSHOT=on` (default), `errors` or `off`;
-  - `BRIDGE_AUTO_SCREENSHOT_SCALE=0.5` (0.2–1).
+- Automatic screenshots are set in the settings page (Screenshots & speed).
 
 ## Safety
 
@@ -159,11 +183,13 @@ rules:
 - **Tab isolation**: each session acts only inside its own tab group. Your tabs and other sessions' tabs are
   refused.
 - **Pause switch**: one click in the popup makes every call fail until you turn it back on.
-- **Blocked sites**: domains you list in the popup (and their subdomains) can't be opened or acted on.
+- **Blocked sites**: domains you list in the popup or the settings page (and their subdomains) can't be opened or acted on.
   `chrome://`, extension and `javascript:` URLs are always refused.
 - **Activity log**: every action is listed in the popup with Claude's own one-line summary.
-- **Uploads**: 10 MB cap, absolute paths only. Hidden paths (`.env`, `.ssh`, …), key and certificate files,
-  `~/Library` and hard-linked files are refused.
+- **Uploads**: absolute paths only, up to a size you choose (10 MB by default). By default, hidden paths
+  (`.env`, `.ssh`, …), key and certificate files, `~/Library` and hard-linked files are refused. Each rule can
+  be switched off, and uploads can be limited to chosen folders, in the settings page. Claude is told never
+  to copy a refused file elsewhere to get around a rule.
 - **Passwords**: `read_page` never shows password values. `javascript_tool` can still read the page, so keep
   Claude Code's permission prompt on for that tool on sensitive sites.
 - **Connection**:
@@ -181,7 +207,7 @@ rules:
 ## Test
 
 ```bash
-cd server && npm test             # 48 end-to-end checks in Playwright's Chromium, with timings per tool
+cd server && npm test             # 52 end-to-end checks in Playwright's Chromium, with timings per tool
 npm run smoke                     # a short live run against your own Chrome (opens and closes one tab)
 npm run readme-images             # rebuilds the PNGs in docs/images/
 ```
@@ -189,12 +215,12 @@ npm run readme-images             # rebuilds the PNGs in docs/images/
 - The e2e test loads the real extension, starts two MCP servers (a hub and a client) and drives a local test
   page through every tool.
 - It also checks the safety rules, the group naming, that Claude never switches the user's tab, the
-  `wait_for_user` → Done round trip, choosing between two Chromes by name, and the hand-over to a new hub when the first session exits.
+  `wait_for_user` → Done round trip, choosing between two Chromes by name, the settings page and each upload and screenshot setting, and the hand-over to a new hub when the first session exits.
 - It uses its own port, so it never touches a Chrome Bridge you have running.
 
 ## Results
 
-**Tests:** 48 of 48 end-to-end checks pass (2026-12-08). The test drives a local page in Playwright's Chromium
+**Tests:** 52 of 52 end-to-end checks pass (2026-12-08). The test drives a local page in Playwright's Chromium
 through every tool, from two Claude sessions at once.
 
 **Speed** (median time per call, including the screenshot that comes back after each action; local test page,
@@ -237,7 +263,7 @@ the feature-by-feature list in [replica/features.csv](replica/features.csv).
 | Page tree with refs, page text, form filling | Yes | Yes |
 | `find` elements by description | Yes, uses a model | Partly: keyword and role matching |
 | JavaScript, console and network logs | Yes | Yes |
-| File and image uploads | Yes | Yes, with the same 10 MB cap |
+| File and image uploads | Yes | Yes: 10 MB by default; the limit, allowed folders and file rules are settings |
 | GIF recording | Yes, with text labels and watermark | Yes, with click circles and a progress bar; no labels |
 | Batching several steps | Yes | Yes |
 | Content inside iframes | Yes | No, top frame only |
@@ -252,6 +278,7 @@ the feature-by-feature list in [replica/features.csv](replica/features.csv).
 | Blocked sites | Yes, plus blocked categories | Yes, your own list |
 | Pause everything | Yes | Yes, one switch in the popup |
 | Activity log | Yes | Yes |
+| Settings page | Yes | Yes: uploads, screenshots, speed, waits, tab group look, blocked sites |
 | Hides passwords from Claude | Yes, also cards and one-time codes | Password fields only |
 | **Not included** | | |
 | Side-panel chat, shortcuts, scheduled tasks, workflow recording, 1Password | Yes | No: use Claude Code itself (`/loop`, `/schedule`) |
@@ -277,7 +304,9 @@ the feature-by-feature list in [replica/features.csv](replica/features.csv).
 | `extension/manifest.json` | MV3 manifest: debugger, tabs, tabGroups, scripting, storage, alarms |
 | `extension/background.js` | Service worker: hub connection, tab groups, CDP input, screenshots, page-settle wait, tools |
 | `extension/content.js` | Injected into pages: accessibility tree and refs, find, form_input, page text, files, overlay |
-| `extension/popup.*` | Status, pause switch, activity log, settings |
+| `extension/popup.*` | Status, pause switch, activity log, quick settings |
+| `extension/settings.js` | Every setting with its default and limits; the settings page is drawn from it |
+| `extension/options.*` | The settings page |
 | `commands/bridge.md` | The `/bridge <task>` command for Claude Code |
 | `server/src/index.js` | MCP stdio entry point |
 | `server/src/bridge.js` | Hub/client election and WebSocket routing |

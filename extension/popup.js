@@ -116,6 +116,7 @@ document.querySelectorAll('.tabs button').forEach((b) => {
   b.onclick = () => { setTab(b.dataset.tab); chrome.storage.local.set({ popupTab: b.dataset.tab }); };
 });
 $('rename').onclick = () => { setTab('settings'); chrome.storage.local.set({ popupTab: 'settings' }); $('name').focus(); $('name').select(); };
+$('gear').onclick = $('allSettings').onclick = () => chrome.runtime.openOptionsPage();
 $('saveSettings').onclick = async () => {
   const s0 = await chrome.storage.local.get(DEFAULTS); // an empty name keeps the current one
   const blockedSites = $('blocked').value.split(/\s+/).map((d) => d.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')).filter(Boolean);

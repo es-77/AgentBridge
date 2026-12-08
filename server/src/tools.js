@@ -149,7 +149,7 @@ export const TOOL_DEFS = [
       properties: {
         tabId: TAB,
         message: { type: 'string', description: 'What the user should do, in a few words, e.g. "Log in to your Google account, then press Done".' },
-        timeout_s: { type: 'number', description: 'How long to wait, in seconds (default 600, max 1800).' },
+        timeout_s: { type: 'number', description: 'How long to wait, in seconds. Leave it out to use the user\'s setting (10 minutes unless they changed it).' },
       },
       required: ['tabId', 'message'],
     },
@@ -161,7 +161,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'file_upload',
-    description: 'Attach local files to a file input (by ref from read_page/find). Never click the file input itself (that opens a native picker). Max 10 MB per call. Refuses hidden paths (.env, .ssh, ...), key/certificate files, ~/Library and hard-linked files.',
+    description: 'Attach local files to a file input (by ref from read_page/find). Never click the file input itself (that opens a native picker). The user sets the size limit and which files are refused in the Chrome Bridge settings (by default: 10 MB per call; hidden paths such as .env and .ssh, key/certificate files, ~/Library and hard-linked files are refused). If a file is refused, tell the user and let them decide; never copy it somewhere else to get around a rule.',
     inputSchema: {
       type: 'object',
       properties: { tabId: TAB, ref: { type: 'string' }, paths: { type: 'array', items: { type: 'string' }, description: 'Absolute file paths.' } },
@@ -230,8 +230,13 @@ export const TOOL_DEFS = [
 // Autonomous feedback: after every action that changes the page (and after any error on a tab), a small
 // screenshot is attached so Claude sees the result and decides the next step without asking for one.
 // BRIDGE_AUTO_SCREENSHOT=on (default) | errors | off; BRIDGE_AUTO_SCREENSHOT_SCALE (default 0.5).
-const AUTO = (process.env.BRIDGE_AUTO_SCREENSHOT || 'on').toLowerCase();
-const AUTO_SCALE = Math.min(1, Math.max(0.2, Number(process.env.BRIDGE_AUTO_SCREENSHOT_SCALE) || 0.5));
+// The user's choices come from the extension's settings page; environment variables, when set, win.
+const ENV_AUTO = process.env.BRIDGE_AUTO_SCREENSHOT ? process.env.BRIDGE_AUTO_SCREENSHOT.toLowerCase() : null;
+const ENV_SCALE = Number(process.env.BRIDGE_AUTO_SCREENSHOT_SCALE) || null;
+export const CONFIG_DEFAULTS = {
+  uploadMaxMB: 10, uploadAllowedFolders: [], uploadRefuseHidden: true, uploadRefuseKeys: true, uploadRefuseLibrary: true,
+  uploadRefuseHardLinks: true, autoScreenshot: 'on', autoScreenshotScale: 50, waitDefaultMin: 10, waitMaxMin: 30,
+};
 const ACTING = new Set(['left_click', 'right_click', 'double_click', 'triple_click', 'type', 'key', 'scroll', 'scroll_to', 'left_click_drag', 'hover']);
 const changesPage = (name, args) => ['navigate', 'form_input', 'file_upload', 'upload_image', 'wait_for_user'].includes(name) || (name === 'computer' && ACTING.has(args.action));
 
@@ -244,18 +249,22 @@ const MIME = {
   '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.mp4': 'video/mp4', '.mov': 'video/quicktime',
 };
 const CREDENTIAL_EXT = /\.(pem|key|p12|pfx|keystore|jks|kdbx|ovpn|ppk)$/i;
-const MAX_UPLOAD = 10 * 1024 * 1024;
+const SETTINGS_HINT = 'The user can change this in the Chrome Bridge settings (Uploads).';
 
-function checkUploadPath(p) {
+function checkUploadPath(p, cfg) {
   if (!path.isAbsolute(p)) throw new Error(`Use an absolute path: ${p}`);
   const real = fs.realpathSync(p);
   const st = fs.statSync(real);
   if (!st.isFile()) throw new Error(`Not a file: ${p}`);
-  if (st.nlink > 1) throw new Error(`${p} has several hard links (package-manager stores do this). Copy it and upload the copy.`);
+  const folders = (cfg.uploadAllowedFolders || []).map((f) => { try { return fs.realpathSync(f); } catch { return path.resolve(f); } });
+  if (folders.length && !folders.some((f) => real === f || real.startsWith(f.endsWith(path.sep) ? f : f + path.sep))) {
+    throw new Error(`Refusing ${p}: uploads are limited to ${folders.join(', ')}. ${SETTINGS_HINT}`);
+  }
+  if (cfg.uploadRefuseHardLinks && st.nlink > 1) throw new Error(`Refusing ${p}: it has several hard links (package-manager stores do this). Upload a copy. ${SETTINGS_HINT}`);
   const segs = real.split(path.sep).filter(Boolean);
-  if (segs.some((s) => s.startsWith('.'))) throw new Error(`Refusing ${p}: hidden files and folders (.env, .ssh, .aws, ...) are not uploaded.`);
-  if (CREDENTIAL_EXT.test(real) || /^id_(rsa|ed25519|ecdsa|dsa)/.test(path.basename(real))) throw new Error(`Refusing ${p}: it looks like a key or credential file.`);
-  if (real.startsWith(path.join(os.homedir(), 'Library') + path.sep)) throw new Error(`Refusing ${p}: files under ~/Library are not uploaded.`);
+  if (cfg.uploadRefuseHidden && segs.some((s) => s.startsWith('.'))) throw new Error(`Refusing ${p}: hidden files and folders (.env, .ssh, .aws, ...) are not uploaded. ${SETTINGS_HINT}`);
+  if (cfg.uploadRefuseKeys && (CREDENTIAL_EXT.test(real) || /^id_(rsa|ed25519|ecdsa|dsa)/.test(path.basename(real)))) throw new Error(`Refusing ${p}: it looks like a key or credential file. ${SETTINGS_HINT}`);
+  if (cfg.uploadRefuseLibrary && real.startsWith(path.join(os.homedir(), 'Library') + path.sep)) throw new Error(`Refusing ${p}: files under ~/Library are not uploaded. ${SETTINGS_HINT}`);
   return { real, size: st.size };
 }
 
@@ -282,10 +291,13 @@ export class Tools {
     const content = error ? [{ type: 'text', text: error.message || String(error) }] : Array.isArray(res) ? res : res.content;
     const acted = name === 'browser_batch' ? this.batchActed : changesPage(name, args);
     const tabId = args.tabId ?? this.lastTabId;
-    const want = AUTO === 'on' ? acted || failed : AUTO === 'errors' ? failed : false;
+    const cfg = await this.config();
+    const auto = ENV_AUTO || cfg.autoScreenshot;
+    const scale = Math.min(1, Math.max(0.2, ENV_SCALE || cfg.autoScreenshotScale / 100));
+    const want = auto === 'on' ? acted || failed : auto === 'errors' ? failed : false;
     if (want && tabId != null && !(error && /paused by the user|blocked-sites|not in this session|does not exist/.test(error.message))) {
       try {
-        const { image } = await this.ext('capture', { tabId, scale: AUTO_SCALE, format: 'jpeg' }, 15000);
+        const { image } = await this.ext('capture', { tabId, scale, format: 'jpeg' }, 15000);
         const [img, note] = this.imageContent(image, {});
         content.push(img, { type: 'text', text: (failed ? 'Page at the time of the error. ' : 'Page after this action. ') + note.text });
       } catch (e) {
@@ -293,6 +305,22 @@ export class Tools {
       }
     }
     return { content, ...(failed ? { isError: true } : {}) };
+  }
+
+  // The user's settings for the browser this session uses, cached for a second (a call needs them twice).
+  async config() {
+    if (this.cfgCache && Date.now() - this.cfgCache.at < this.cfgCache.ttl) return this.cfgCache.value;
+    let value = { ...CONFIG_DEFAULTS };
+    let ttl = 1000;
+    try {
+      value = { ...value, ...(await this.bridge.browserConfig(this.selectedBrowser)) };
+    } catch (e) {
+      // No browser yet, or several and none chosen: use the defaults and ask again next time. A hub from an
+      // older version never answers, so don't keep waiting on it for every call.
+      ttl = /No answer from the hub/.test(e.message) ? 30000 : 0;
+    }
+    this.cfgCache = { value, ttl, at: Date.now() };
+    return value;
   }
 
   async call(name, args = {}) {
@@ -311,7 +339,11 @@ export class Tools {
   }
 
   async forward(name, args) {
-    const timeout = name === 'navigate' ? 45000 : name === 'wait_for_user' ? (Math.min(1800, args.timeout_s ?? 600) + 15) * 1000 : 60000;
+    let timeout = name === 'navigate' ? 45000 : 60000;
+    if (name === 'wait_for_user') {
+      const cfg = await this.config();
+      timeout = (Math.min(cfg.waitMaxMin * 60, args.timeout_s ?? cfg.waitDefaultMin * 60) + 15) * 1000;
+    }
     const res = await this.ext(name, args, timeout);
     if (res.tabId != null) this.lastTabId = res.tabId;
     const content = [];
@@ -364,11 +396,13 @@ export class Tools {
 
   async t_file_upload({ tabId, ref, paths }) {
     if (!Array.isArray(paths) || !paths.length) throw new Error('paths must be a non-empty array of absolute paths');
+    const cfg = await this.config();
+    const max = cfg.uploadMaxMB * 1024 * 1024;
     let total = 0;
     const files = paths.map((p) => {
-      const { real, size } = checkUploadPath(p);
+      const { real, size } = checkUploadPath(p, cfg);
       total += size;
-      if (total > MAX_UPLOAD) throw new Error('The files add up to more than 10 MB. Upload fewer at a time.');
+      if (total > max) throw new Error(`The files add up to more than ${cfg.uploadMaxMB} MB. Upload fewer at a time. ${SETTINGS_HINT}`);
       return { name: path.basename(real), mime: MIME[path.extname(real).toLowerCase()] || 'application/octet-stream', b64: fs.readFileSync(real).toString('base64') };
     });
     const res = await this.ext('set_files', { tabId, ref, files });
@@ -456,6 +490,7 @@ export class Tools {
     }
     if (!b) throw new Error(`No connected browser is called ${name ? `"${name}"` : deviceId}. Connected: ${names}.`);
     this.selectedBrowser = b.deviceId;
+    this.cfgCache = null; // settings belong to the browser
     return [{ type: 'text', text: `This session now uses the Chrome called "${b.name}". Its tabs will open there.` }];
   }
 

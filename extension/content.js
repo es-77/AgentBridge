@@ -392,7 +392,7 @@
     return ov;
   }
 
-  async function overlay({ x, y, label, click, hidden, noWait } = {}) {
+  async function overlay({ x, y, label, click, hidden, noWait, glideMs = 170, fadeSec = 5 } = {}) {
     if (hidden !== undefined) {
       if (ov && ov.host.isConnected) ov.host.style.visibility = hidden ? 'hidden' : 'visible';
       return true;
@@ -403,13 +403,15 @@
     if (label) { o.text.textContent = label; o.label.style.opacity = '1'; }
     if (x != null && y != null) {
       const first = o.cur.style.opacity !== '1';
-      if (first) { o.cur.style.transition = 'none'; o.cur.style.left = x + 'px'; o.cur.style.top = y + 'px'; o.cur.offsetWidth; o.cur.style.transition = ''; }
+      const glide = `left ${glideMs}ms ease-out,top ${glideMs}ms ease-out,opacity .15s`;
+      if (first) { o.cur.style.transition = 'none'; o.cur.style.left = x + 'px'; o.cur.style.top = y + 'px'; o.cur.offsetWidth; }
+      o.cur.style.transition = glide;
       o.cur.style.opacity = '1';
       o.cur.style.left = x + 'px';
       o.cur.style.top = y + 'px';
       const far = !first && Math.hypot(x - (parseFloat(o.cur.dataset.x) || 0), y - (parseFloat(o.cur.dataset.y) || 0)) > 3;
       o.cur.dataset.x = x; o.cur.dataset.y = y;
-      if (far && !noWait) await new Promise((r) => setTimeout(r, 170));
+      if (far && !noWait && glideMs > 0) await new Promise((r) => setTimeout(r, glideMs));
       if (click) {
         o.ring.style.left = x + 'px';
         o.ring.style.top = y + 'px';
@@ -423,7 +425,7 @@
       o.glow.style.opacity = '0';
       o.label.style.opacity = '0';
       o.cur.style.opacity = '0';
-    }, 5000);
+    }, fadeSec * 1000);
     return true;
   }
 
@@ -433,7 +435,7 @@
   let flashTimer = null;
   let realTitle = '';
   const FLAG = '🟠 Claude needs you';
-  function attention({ on, message }) {
+  function attention({ on, message, flash = true }) {
     const o = overlayRoot();
     if (ask) { ask.remove(); ask = null; }
     clearInterval(flashTimer);
@@ -451,6 +453,7 @@
     });
     o.root.appendChild(ask);
     realTitle = document.title;
+    if (!flash) return true;
     let flag = false;
     flashTimer = setInterval(() => {
       if (document.title !== FLAG) realTitle = document.title;

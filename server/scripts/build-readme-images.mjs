@@ -258,6 +258,16 @@ await pop.waitForTimeout(300);
 await pop.screenshot({ path: path.join(OUT, 'popup.png'), fullPage: true });
 console.log('docs/images/popup.png');
 
+// 5. the settings page, on its Uploads tab
+await sw.evaluate(() => chrome.storage.local.set({ uploadAllowedFolders: ['/Users/you/Documents/to-upload'] }));
+const opt = await ctx.newPage();
+await opt.setViewportSize({ width: 1000, height: 900 });
+await opt.goto(`chrome-extension://${EXT_ID}/options.html?tab=uploads`);
+await opt.waitForTimeout(400);
+await opt.screenshot({ path: path.join(OUT, 'settings.png'), fullPage: true });
+console.log('docs/images/settings.png');
+if (process.env.LOOK_PREVIEW) { await opt.goto(`chrome-extension://${EXT_ID}/options.html?tab=look`); await opt.waitForTimeout(300); await opt.screenshot({ path: process.env.LOOK_PREVIEW, fullPage: true }); }
+
 await ctx.close();
 await browser.close();
 web.close();

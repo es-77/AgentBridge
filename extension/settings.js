@@ -1,0 +1,98 @@
+// Every setting the user can change, in one place. The settings page is drawn from this list, the service
+// worker reads its defaults from it, and the values that matter to the MCP server (uploads, screenshots, waits)
+// are sent to it over the bridge. Stored flat in chrome.storage.local under these keys.
+
+export const SECTIONS = [
+  { id: 'general', title: 'General', blurb: 'What this Chrome is called and how it connects to Claude Code.' },
+  { id: 'uploads', title: 'Uploads', blurb: 'Which local files Claude may attach to a page with file_upload.' },
+  { id: 'speed', title: 'Screenshots & speed', blurb: 'What Claude sees after each action, and how long it waits for a page to settle.' },
+  { id: 'attention', title: 'Claude needs you', blurb: 'How Claude gets your attention when it needs a login, a CAPTCHA or a decision.' },
+  { id: 'look', title: 'Tabs & look', blurb: 'The tab group Claude works in, and the cues it draws on the page.' },
+  { id: 'safety', title: 'Safety', blurb: 'Sites Claude must never open or act on.' },
+];
+
+export const GROUP_COLORS = ['orange', 'grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan'];
+
+export const FIELDS = [
+  // General
+  { key: 'browserName', section: 'general', type: 'text', default: '', label: 'This Chrome\'s name', max: 40,
+    help: 'Claude asks you which Chrome to use when several are connected. Answer with this name.' },
+  { key: 'paused', section: 'general', type: 'bool', default: false, label: 'Pause every action',
+    help: 'While on, every Claude call fails until you turn it off. Same as the switch in the popup.' },
+  { key: 'port', section: 'general', type: 'number', default: 8765, min: 1024, max: 65535, label: 'Port',
+    help: 'Local port of the chrome-bridge hub. Change it only if you also set BRIDGE_PORT for the server.' },
+
+  // Uploads
+  { key: 'uploadMaxMB', section: 'uploads', type: 'number', default: 10, min: 1, max: 200, unit: 'MB', label: 'Largest upload per call',
+    help: 'Total size of the files in one file_upload call.' },
+  { key: 'uploadAllowedFolders', section: 'uploads', type: 'list', default: [], label: 'Only allow uploads from these folders',
+    placeholder: '/Users/you/Documents/to-upload', help: 'One absolute folder per line. Leave empty to allow any folder; the rules below still apply.' },
+  { key: 'uploadRefuseHidden', section: 'uploads', type: 'bool', default: true, label: 'Refuse hidden files and folders',
+    help: '.env, .ssh, .aws, and anything inside a folder whose name starts with a dot.' },
+  { key: 'uploadRefuseKeys', section: 'uploads', type: 'bool', default: true, label: 'Refuse key and certificate files',
+    help: '.pem, .key, .p12, .pfx, .ppk, .kdbx, .ovpn, .jks and SSH keys such as id_rsa.' },
+  { key: 'uploadRefuseLibrary', section: 'uploads', type: 'bool', default: true, label: 'Refuse files under ~/Library',
+    help: 'App data, browser profiles and keychains live there.' },
+  { key: 'uploadRefuseHardLinks', section: 'uploads', type: 'bool', default: true, label: 'Refuse hard-linked files',
+    help: 'Package-manager stores share files this way; uploading a copy is safer.' },
+
+  // Screenshots & speed
+  { key: 'autoScreenshot', section: 'speed', type: 'select', default: 'on', label: 'Automatic screenshots',
+    options: [['on', 'After every action, and on errors'], ['errors', 'Only when something fails'], ['off', 'Never']],
+    help: 'Claude decides its next step from these. "Never" saves tokens but Claude works blind unless it asks for one.' },
+  { key: 'autoScreenshotScale', section: 'speed', type: 'number', default: 50, min: 20, max: 100, step: 10, unit: '%', label: 'Size of automatic screenshots',
+    help: '50% costs about 400 image tokens per action on a 1280-wide window.' },
+  { key: 'settleQuietMs', section: 'speed', type: 'number', default: 100, min: 0, max: 2000, step: 50, unit: 'ms', label: 'Quiet time before the next step',
+    help: 'After an action, wait until the network has been quiet this long.' },
+  { key: 'settleMaxMs', section: 'speed', type: 'number', default: 1500, min: 200, max: 10000, step: 100, unit: 'ms', label: 'Longest wait after an action',
+    help: 'Never wait longer than this, even if the page keeps loading things in the background.' },
+  { key: 'pageLoadMaxMs', section: 'speed', type: 'number', default: 5000, min: 1000, max: 30000, step: 500, unit: 'ms', label: 'Longest wait when a click opens a new page' },
+
+  // Claude needs you
+  { key: 'waitDefaultMin', section: 'attention', type: 'number', default: 10, min: 1, max: 240, unit: 'min', label: 'How long Claude waits for you',
+    help: 'If you don\'t press Done in time, Claude asks you in chat instead.' },
+  { key: 'waitMaxMin', section: 'attention', type: 'number', default: 30, min: 1, max: 240, unit: 'min', label: 'Longest wait Claude may ask for' },
+  { key: 'blinkChip', section: 'attention', type: 'bool', default: true, label: 'Blink the tab group', help: 'Red and yellow, about every 0.7 s, while you are in another tab.' },
+  { key: 'flashTitle', section: 'attention', type: 'bool', default: true, label: 'Flash the tab title', help: '"🟠 Claude needs you" alternates with the page title.' },
+  { key: 'attentionBadge', section: 'attention', type: 'bool', default: true, label: 'Show a red ! on the toolbar icon' },
+
+  // Tabs & look
+  { key: 'groupPrefix', section: 'look', type: 'text', default: 'Claude', max: 16, label: 'Tab group label',
+    help: 'Shown before the task name, e.g. "Claude · Flight search".' },
+  { key: 'groupColor', section: 'look', type: 'color', default: 'orange', label: 'Tab group colour', options: GROUP_COLORS },
+  { key: 'showOverlay', section: 'look', type: 'bool', default: true, label: 'Show the glow, pointer and label on Claude\'s page',
+    help: 'Visible only when you open Claude\'s tab. Never in Claude\'s screenshots.' },
+  { key: 'cursorGlideMs', section: 'look', type: 'number', default: 170, min: 0, max: 1000, step: 10, unit: 'ms', label: 'Pointer glide time',
+    help: '0 jumps straight to the target. Skipped anyway when nobody is looking at the tab.' },
+  { key: 'overlayFadeSec', section: 'look', type: 'number', default: 5, min: 1, max: 120, unit: 's', label: 'Hide the cues after' },
+  { key: 'closeBlankTabs', section: 'look', type: 'bool', default: true, label: 'Close empty tabs when a Claude session ends' },
+
+  // Safety
+  { key: 'blockedSites', section: 'safety', type: 'list', default: [], label: 'Blocked sites', placeholder: 'mybank.com',
+    help: 'One domain per line. Subdomains are blocked too. chrome://, extension and javascript: URLs are always refused.' },
+];
+
+export const DEFAULTS = Object.fromEntries(FIELDS.map((f) => [f.key, f.default]));
+
+// Keep a stored value inside its field's limits.
+export function clean(field, value) {
+  switch (field.type) {
+    case 'bool': return !!value;
+    case 'number': {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return field.default;
+      return Math.min(field.max ?? Infinity, Math.max(field.min ?? -Infinity, n));
+    }
+    case 'select': return field.options.some(([v]) => v === value) ? value : field.default;
+    case 'color': return field.options.includes(value) ? value : field.default;
+    case 'list': {
+      const items = Array.isArray(value) ? value : String(value || '').split(/\n+/);
+      return items.map((s) => String(s).trim()).filter(Boolean);
+    }
+    default: return String(value ?? '').trim().slice(0, field.max || 200);
+  }
+}
+
+// The settings the MCP server needs (it enforces uploads, screenshots and wait times).
+export const SERVER_KEYS = ['uploadMaxMB', 'uploadAllowedFolders', 'uploadRefuseHidden', 'uploadRefuseKeys', 'uploadRefuseLibrary',
+  'uploadRefuseHardLinks', 'autoScreenshot', 'autoScreenshotScale', 'waitDefaultMin', 'waitMaxMin'];

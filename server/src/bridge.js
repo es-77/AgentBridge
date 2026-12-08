@@ -124,6 +124,10 @@ export class Bridge {
       }
       if (role === 'extension') {
         if (msg.type === 'result') this.settle(msg);
+        else if (msg.type === 'config') {
+          // The user's settings from the extension's settings page (upload rules, screenshots, wait times).
+          for (const e of this.extensions.values()) if (e.ws === ws) e.config = msg.config || {};
+        }
       } else if (role === 'client') {
         if (msg.type === 'call') {
           try {
@@ -134,6 +138,12 @@ export class Bridge {
           }
         } else if (msg.type === 'list') {
           ws.send(JSON.stringify({ type: 'result', id: msg.id, ok: true, result: this.browserList() }));
+        } else if (msg.type === 'config') {
+          try {
+            ws.send(JSON.stringify({ type: 'result', id: msg.id, ok: true, result: this.pickBrowser(msg.browserId).config || {} }));
+          } catch (e) {
+            ws.send(JSON.stringify({ type: 'result', id: msg.id, ok: false, error: e.message, multiple: e instanceof MultipleBrowsersError }));
+          }
         }
       }
     });
@@ -247,6 +257,13 @@ export class Bridge {
     await this.ready;
     if (this.mode === 'hub') return this.hubCall(this.sessionId, browserId, tool, args, timeoutMs, this.sessionLabel);
     return this.clientRequest({ type: 'call', sessionId: this.sessionId, label: this.sessionLabel, browserId, tool, args, timeoutMs }, timeoutMs);
+  }
+
+  // Settings the user chose in the browser's settings page; {} until the extension has sent them.
+  async browserConfig(browserId) {
+    await this.ready;
+    if (this.mode === 'hub') return this.pickBrowser(browserId).config || {};
+    return this.clientRequest({ type: 'config', browserId }, 1500);
   }
 
   async listBrowsers() {

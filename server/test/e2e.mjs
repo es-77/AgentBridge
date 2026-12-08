@@ -62,8 +62,10 @@ const SITE = `http://127.0.0.1:${web.address().port}/`;
 // (it would, briefly, before the port setting below lands). Same manifest key, so the same extension ID.
 const EXT = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-ext-'));
 fs.cpSync(SRC_EXT, EXT, { recursive: true });
-const bg = path.join(EXT, 'background.js');
-fs.writeFileSync(bg, fs.readFileSync(bg, 'utf8').replace('port: 8765,', `port: ${PORT},`));
+const settingsFile = path.join(EXT, 'settings.js');
+const patched = fs.readFileSync(settingsFile, 'utf8').replace("type: 'number', default: 8765,", `type: 'number', default: ${PORT},`);
+if (!patched.includes(`default: ${PORT},`)) throw new Error('could not set the test port in the extension copy');
+fs.writeFileSync(settingsFile, patched);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-profile-'));
 const ctx = await chromium.launchPersistentContext(profile, {
   channel: 'chromium', headless: true, viewport: null,
@@ -310,6 +312,57 @@ await check('file_upload refuses credential-looking paths', async () => {
   fs.writeFileSync(f, 'x');
   const r = await call(A, 'file_upload', { tabId, ref: refOf(tree, /button "Upload file"/), paths: [f] });
   assert(r.isError && /credential|key/.test(text(r)), text(r));
+});
+
+// Settings from the extension's settings page reach the server (it re-reads them at most once a second).
+const setSettings = async (obj) => { await sw.evaluate((o) => chrome.storage.local.set(o), obj); await new Promise((r) => setTimeout(r, 1300)); };
+
+await check('settings page opens with its tabs, and ?tab= picks the tab', async () => {
+  const id = new URL(sw.url()).host;
+  const pg = await ctx.newPage();
+  const errors = [];
+  pg.on('pageerror', (e) => errors.push(e.message));
+  await pg.goto(`chrome-extension://${id}/options.html?tab=uploads`);
+  await pg.waitForSelector('nav button');
+  const tabs = await pg.$$eval('nav button', (b) => b.map((x) => x.textContent));
+  const active = await pg.$eval('.panel.active', (p) => p.id);
+  const limit = await pg.$eval('#stUpload', (e) => e.textContent);
+  await pg.close();
+  assert(tabs.length === 6 && tabs.includes('Uploads'), `tabs: ${tabs}`);
+  assert(active === 'panel-uploads', `active panel: ${active}`);
+  assert(limit === '10 MB', `upload stat: ${limit}`);
+  assert(!errors.length, errors.join('; '));
+});
+
+await check('upload size limit comes from the settings', async () => {
+  const f = path.join(OUT, 'big.bin');
+  fs.writeFileSync(f, Buffer.alloc(1.5 * 1024 * 1024));
+  await setSettings({ uploadMaxMB: 1 });
+  const r = await call(A, 'file_upload', { tabId, ref: refOf(tree, /button "Upload file"/), paths: [f] });
+  await setSettings({ uploadMaxMB: 10 });
+  assert(r.isError && text(r).includes('more than 1 MB') && text(r).includes('settings'), text(r));
+  const ok = await call(A, 'file_upload', { tabId, ref: refOf(tree, /button "Upload file"/), paths: [f] });
+  assert(!ok.isError, text(ok));
+});
+
+await check('upload rules can be turned off, and folders can be limited', async () => {
+  const pem = path.join(OUT, 'server.pem');
+  await setSettings({ uploadRefuseKeys: false });
+  const r = await call(A, 'file_upload', { tabId, ref: refOf(tree, /button "Upload file"/), paths: [pem] });
+  await setSettings({ uploadRefuseKeys: true, uploadAllowedFolders: [os.tmpdir()] });
+  const r2 = await call(A, 'file_upload', { tabId, ref: refOf(tree, /button "Upload file"/), paths: [path.join(OUT, 'hello.txt')] });
+  await setSettings({ uploadAllowedFolders: [] });
+  assert(!r.isError, `key rule off, still refused: ${text(r)}`);
+  assert(r2.isError && text(r2).includes('limited to'), text(r2));
+});
+
+await check('automatic screenshots can be switched off in the settings', async () => {
+  await setSettings({ autoScreenshot: 'off' });
+  const r = await call(A, 'computer', { tabId, action: 'hover', coordinate: [20, 20] });
+  await setSettings({ autoScreenshot: 'on' });
+  assert(!r.content.some((c) => c.type === 'image'), 'got a screenshot with screenshots off');
+  const r2 = await call(A, 'computer', { tabId, action: 'hover', coordinate: [22, 22] });
+  assert(r2.content.some((c) => c.type === 'image'), 'no screenshot after turning them back on');
 });
 
 await check('upload_image by drop at coordinate', async () => {
