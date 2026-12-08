@@ -234,6 +234,13 @@ await check('find returns matching refs', async () => {
   assert(t.split('\n')[0].includes('Load data'), t);
 });
 
+await check('find with no keyword match sends a screenshot so Claude can pick the element itself', async () => {
+  const r = await call(A, 'find', { tabId, query: 'zebra unicorn telescope' });
+  assert(!r.isError && text(r).includes('No elements matched'), text(r));
+  assert(r.content.some((c) => c.type === 'image'), 'no screenshot with the empty find');
+  assert(text(r).includes('pick the element yourself'), text(r));
+});
+
 let shotId;
 await check('screenshot returns an image at viewport size', async () => {
   const r = await call(A, 'computer', { tabId, action: 'screenshot' });

@@ -249,7 +249,7 @@
       if (top.some((t) => t.el.contains(s.el) || s.el.contains(t.el)) && s.role === 'generic') continue;
       top.push(s);
     }
-    if (!top.length) return `No elements matched "${query}". Try read_page with filter "interactive".`;
+    if (!top.length) return `No elements matched "${query}" by keyword. Look at the page and pick the element yourself: the screenshot below, or read_page with filter "interactive".`;
     const more = scored.length > 20 ? `\n(${scored.length} matches; showing the best 20. Use a more specific query.)` : '';
     return top.map((s) => describe(s.el, s.role, 0, s.name)).join('\n') + more;
   }

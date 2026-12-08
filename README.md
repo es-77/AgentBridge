@@ -219,7 +219,7 @@ rules:
 ## Test
 
 ```bash
-cd server && npm test             # 56 end-to-end checks in Playwright's Chromium, with timings per tool
+cd server && npm test             # 57 end-to-end checks in Playwright's Chromium, with timings per tool
 npm run smoke                     # a short live run against your own Chrome (opens and closes one tab)
 npm run readme-images             # rebuilds the images in docs/images/ (WebP, ~40 KB each)
 ```
@@ -232,7 +232,7 @@ npm run readme-images             # rebuilds the images in docs/images/ (WebP, ~
 
 ## Results
 
-**Tests:** 56 of 56 end-to-end checks pass (2026-12-08). The test drives a local page in Playwright's Chromium
+**Tests:** 57 of 57 end-to-end checks pass (2026-12-08). The test drives a local page in Playwright's Chromium
 through every tool, from two Claude sessions at once.
 
 **Speed** (median time per call, including the screenshot that comes back after each action; local test page,
@@ -273,7 +273,7 @@ the feature-by-feature list in [replica/features.csv](replica/features.csv).
 | Tabs, navigate, click / type / keys / scroll / drag / hover | Yes | Yes, same tool names |
 | Screenshots and zoom | Yes | Yes, plus an automatic screenshot after every action |
 | Page tree with refs, page text, form filling | Yes | Yes |
-| `find` elements by description | Yes, uses a model | Partly: keyword and role matching |
+| `find` elements by description | Yes, a second model picks them | Instant keyword matching; when it misses, it sends a screenshot and the Claude session doing the task picks the element itself (no second model, no API key) |
 | JavaScript, console and network logs | Yes | Yes |
 | File and image uploads | Yes | Yes: 10 MB by default; the limit, allowed folders and file rules are settings |
 | GIF recording | Yes, with text labels and watermark | Yes, with click circles and a progress bar; no labels |
@@ -302,7 +302,8 @@ the feature-by-feature list in [replica/features.csv](replica/features.csv).
 
 ## Known gaps
 
-- `find` uses keyword and role matching, not a model, so use words that appear on the page.
+- `find` uses keyword and role matching, so it needs words that appear on the page. When it finds nothing it
+  returns a screenshot, and the Claude session you are already running reads the page and decides where to click.
 - Only the top frame is read: content inside iframes isn't visible to `read_page` or `find`.
 - No per-site "allow once / always" prompt inside the extension; Claude Code's permission prompts do that job.
 - Local machine only. Driving a browser on another computer would need a relay.

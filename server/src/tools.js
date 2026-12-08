@@ -86,7 +86,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'find',
-    description: 'Find up to 20 elements by description or text, e.g. "search bar", "Add to cart button", "email field". Keyword and role matching (not a model), so use words that appear on the page or the element type. Returns refs.',
+    description: 'Find up to 20 elements by words that appear on them or their type, e.g. "search bar", "Add to cart button", "email field". Instant keyword and role matching, no model. Returns refs. If nothing matches, the result includes a screenshot: look at it (or read_page with filter "interactive") and pick the element yourself; you are the model that understands the page.',
     inputSchema: { type: 'object', properties: { tabId: TAB, query: { type: 'string' } }, required: ['tabId', 'query'] },
   },
   {
@@ -393,6 +393,27 @@ export class Tools {
   }
 
   // ---------------------------------------------------------------- server-side tools
+
+  // find: instant keyword matching in the page. When it misses, the Claude session itself is the model that
+  // understands the page, so send it a screenshot to look at instead of calling another model.
+  async t_find({ tabId, query }) {
+    const res = await this.ext('find', { tabId, query });
+    const content = [{ type: 'text', text: res.text }];
+    const cfg = await this.config();
+    const auto = ENV_AUTO || cfg.autoScreenshot;
+    if (/^No elements matched/.test(res.text) && auto !== 'off') {
+      try {
+        const scale = Math.min(1, Math.max(0.2, ENV_SCALE || cfg.autoScreenshotScale / 100));
+        const { image } = await this.ext('capture', { tabId, scale, format: 'jpeg' }, 15000);
+        const [img, note] = this.imageContent(image, {});
+        content.push(img, { type: 'text', text: `The page now, so you can pick the element yourself (click by ref from read_page, or by coordinates). ${note.text}` });
+      } catch (e) {
+        this.log(`find: screenshot failed: ${e.message}`);
+      }
+    }
+    return content;
+  }
+
 
   async t_file_upload({ tabId, ref, paths }) {
     if (!Array.isArray(paths) || !paths.length) throw new Error('paths must be a non-empty array of absolute paths');
