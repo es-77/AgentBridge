@@ -514,6 +514,53 @@ await check('wait_for_user times out with a clear message', async () => {
   assert(text(r).includes('No answer after 1 s'), text(r));
 });
 
+// Helpers for the "Claude needs you" checks.
+const groupTitle = (id) => sw.evaluate(async (id) => (await chrome.tabGroups.get((await chrome.tabs.get(id)).groupId)).title, id);
+const inPage = (id, fn, args) => sw.evaluate(async ([id, fn, args]) => {
+  const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: id }, func: (fn, args) => window.__chromeBridge?.call(fn, args), args: [fn, args ?? {}] });
+  return result?.value;
+}, [id, fn, args]);
+const clickDone = (id) => sw.evaluate(async (id) => {
+  const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: id }, func: () => window.__chromeBridge.call('attentionRect') });
+  const [x, y] = result.value;
+  for (const type of ['mousePressed', 'mouseReleased']) {
+    await chrome.debugger.sendCommand({ tabId: id }, 'Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+  }
+}, id);
+const until = async (fn, ms = 4000) => { for (let t = 0; t < ms; t += 150) { if (await fn()) return true; await new Promise((r) => setTimeout(r, 150)); } return false; };
+
+await check('wait_for_user: the banner comes back after the page reloads, and Done still reaches Claude', async () => {
+  const pending = call(A, 'wait_for_user', { tabId, message: 'Reload test', timeout_s: 30 });
+  assert(await until(async () => (await groupTitle(tabId)).includes('needs you')), 'chip never showed');
+  await sw.evaluate((id) => chrome.tabs.reload(id), tabId);
+  await new Promise((r) => setTimeout(r, 400));
+  assert(await until(async () => ((await inPage(tabId, 'askTexts')) || []).some((t) => t.includes('Reload test'))), 'banner not shown again after the reload');
+  await clickDone(tabId);
+  const r = await pending;
+  assert(text(r).includes('pressed Done'), text(r));
+  assert(!(await groupTitle(tabId)).includes('needs you'), 'chip not restored');
+});
+
+await check('wait_for_user: Done pressed after Claude stopped waiting says it was not sent', async () => {
+  await inPage(tabId, 'attention', { on: true, message: 'Stale banner' }); // a banner with no wait behind it
+  await clickDone(tabId);
+  assert(await until(async () => ((await inPage(tabId, 'askTexts')) || []).some((t) => t.includes('Not sent to Claude'))), 'no "not sent" notice');
+});
+
+await check('wait_for_user: a Claude session killed mid-wait leaves no chip or banner behind', async () => {
+  const C = await mcp('session-C');
+  const ctxC = JSON.parse(text(await call(C, 'tabs_context', { createIfEmpty: true, name: 'Gone session' })));
+  const cTab = ctxC.tabs[0].tabId;
+  await call(C, 'navigate', { tabId: cTab, url: SITE });
+  call(C, 'wait_for_user', { tabId: cTab, message: 'Killed while waiting', timeout_s: 60 }).catch(() => {});
+  assert(await until(async () => (await groupTitle(cTab)).includes('needs you')), 'chip never showed');
+  C.transport._process.kill('SIGKILL'); // the session's server dies without saying goodbye
+  assert(await until(async () => !(await groupTitle(cTab).catch(() => 'gone')).includes('needs you')), 'chip still says Claude needs you');
+  const left = (await inPage(cTab, 'askTexts').catch(() => [])) || [];
+  assert(!left.length, `banner still shown: ${left}`);
+  await sw.evaluate((id) => chrome.tabs.remove(id).catch(() => {}), cTab);
+});
+
 await check('several Chromes: each has a name, Claude must ask, then select_browser by name', async () => {
   const realName = await sw.evaluate(async () => (await chrome.storage.local.get('browserName')).browserName);
   assert(/^[A-Z][a-z]+ [A-Z][a-z]+$/.test(realName || ''), `no generated name: ${realName}`);

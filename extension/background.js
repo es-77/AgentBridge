@@ -63,9 +63,23 @@ function logActivity(entry) {
 
 // ---------------------------------------------------------------- connection to the hub
 
+let probing = false;
+let retryTimer = null;
 async function connect() {
-  if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) return;
+  if (probing || (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN))) return;
   const s = await getSettings();
+  // Check that a hub is listening before opening the WebSocket: a WebSocket to a closed port is logged on the
+  // chrome://extensions Errors page every retry, a failed fetch is not. The hub answers plain HTTP with 426.
+  probing = true;
+  const up = await fetch(`http://127.0.0.1:${s.port}/`, { cache: 'no-store' }).then(() => true, () => false);
+  probing = false;
+  if (!up) {
+    setStatus('disconnected', 'waiting for Claude Code (no chrome-bridge server running)');
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(connect, 3000);
+    return;
+  }
+  if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) return;
   let sock;
   try {
     sock = new WebSocket(`ws://127.0.0.1:${s.port}`);
@@ -131,7 +145,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes.paused) chrome.storage.session.get('status').then(({ status }) => setStatus(status?.state || 'disconnected', status?.detail));
 });
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
-  if (m?.type === 'user-done' && sender.tab) { finishWait(sender.tab.id, 'done'); return; }
+  if (m?.type === 'user-done' && sender.tab) { reply({ ok: finishWait(sender.tab.id, 'done') }); return; }
   if (m?.type === 'reconnect') { try { ws?.close(); } catch {} ws = null; connect().then(() => reply(true)); return true; }
 });
 ensureName().then(connect);
@@ -216,26 +230,62 @@ async function createGroup(sessionId) {
 // ---------------------------------------------------------------- "Claude needs you" (wait_for_user)
 // The session's tab stays in the background; its group chip blinks, the tab title flashes and the page shows a
 // banner with a Done button. The tool call waits until the user presses Done, closes the tab, or time runs out.
-const waits = new Map(); // tabId -> { sessionId, message, resolve, timer, pulse }
+const waits = new Map(); // tabId -> { sessionId, gid, prevTitle, message, flash, resolve, timer, pulse }
+const FLAG = '🟠 Claude needs you';
 
+// Groups showing "Claude needs you", with the title to put back, kept in session storage so a restarted service
+// worker can undo a chip and banner whose wait it no longer knows about.
+async function markAttention(gid, prevTitle) {
+  const { attention = {} } = await chrome.storage.session.get('attention');
+  if (prevTitle == null) delete attention[gid]; else attention[gid] = prevTitle;
+  await chrome.storage.session.set({ attention });
+}
+
+async function restoreGroup(sessionId, gid, prevTitle) {
+  if (gid == null) return;
+  const s = await getSettings();
+  await chrome.tabGroups.update(gid, { color: s.groupColor }).catch(() => {});
+  const known = (await getGroups())[sessionId] === gid;
+  if (known) await titleGroup(sessionId, gid).catch(() => {});
+  else await chrome.tabGroups.update(gid, { title: prevTitle && prevTitle !== FLAG ? prevTitle : s.groupPrefix || 'Claude' }).catch(() => {});
+  await markAttention(gid, null);
+}
+
+// Returns true if a wait was finished, false if there was none for this tab.
 function finishWait(tabId, how) {
   const w = waits.get(tabId);
-  if (!w) return;
+  if (!w) return false;
   waits.delete(tabId);
   clearTimeout(w.timer);
   clearInterval(w.pulse);
   if (how !== 'closed') page(tabId, 'attention', { on: false }).catch(() => {});
-  const gid = groupsCache?.[w.sessionId];
-  if (gid != null) getSettings().then((s) => chrome.tabGroups.update(gid, { color: s.groupColor })).then(() => titleGroup(w.sessionId, gid)).catch(() => {});
+  restoreGroup(w.sessionId, w.gid, w.prevTitle).catch(() => {});
   if (!waits.size) chrome.storage.session.get('status').then(({ status }) => setStatus(status?.state || 'disconnected', status?.detail));
   w.resolve(how);
+  return true;
 }
 
+// The banner lives in the page, so a reload or a new page drops it: show it again once the page has loaded.
 chrome.tabs.onUpdated.addListener((tabId, info) => {
   const w = waits.get(tabId);
   if (w && info.status === 'complete') page(tabId, 'attention', { on: true, message: w.message, flash: w.flash }).catch(() => {});
 });
 chrome.tabs.onRemoved.addListener((tabId) => finishWait(tabId, 'closed'));
+
+// After a service-worker restart no wait is running: undo any chip or banner left from before.
+async function cleanupStaleAttention() {
+  const { attention = {} } = await chrome.storage.session.get('attention');
+  const groups = await chrome.tabGroups.query({}).catch(() => []);
+  for (const g of groups) {
+    if (g.title !== FLAG && !(g.id in attention)) continue;
+    if ([...waits.values()].some((w) => w.gid === g.id)) continue;
+    const sessionId = Object.entries(await getGroups()).find(([, id]) => id === g.id)?.[0];
+    await restoreGroup(sessionId, g.id, attention[g.id]);
+    for (const t of await chrome.tabs.query({ groupId: g.id })) page(t.id, 'attention', { on: false }).catch(() => {});
+  }
+  for (const gid of Object.keys(attention)) if (!groups.some((g) => String(g.id) === gid)) await markAttention(gid, null);
+}
+cleanupStaleAttention().catch(() => {});
 
 async function waitForUser(sessionId, tabId, message, seconds) {
   finishWait(tabId, 'replaced');
@@ -247,6 +297,8 @@ async function waitForUser(sessionId, tabId, message, seconds) {
     chrome.action.setBadgeBackgroundColor({ color: '#ef4444' });
   }
   const gid = await groupFor(sessionId);
+  const prevTitle = gid != null ? (await chrome.tabGroups.get(gid).catch(() => null))?.title : null;
+  if (gid != null) await markAttention(gid, prevTitle || '');
   let tick = false;
   const pulse = setInterval(async () => {
     if (gid == null) return;
@@ -254,11 +306,11 @@ async function waitForUser(sessionId, tabId, message, seconds) {
     const t = await chrome.tabs.get(tabId).catch(() => null);
     // Blink while the user is elsewhere; hold steady red once they are on the tab (or when blinking is off).
     const color = t?.active || !s.blinkChip ? 'red' : tick ? 'red' : 'yellow';
-    chrome.tabGroups.update(gid, { color, title: '🟠 Claude needs you' }).catch(() => {});
+    chrome.tabGroups.update(gid, { color, title: FLAG }).catch(() => {});
   }, 700);
   return new Promise((resolve) => {
     const timer = setTimeout(() => finishWait(tabId, 'timeout'), seconds * 1000);
-    waits.set(tabId, { sessionId, message, flash, resolve, timer, pulse });
+    waits.set(tabId, { sessionId, gid, prevTitle, message, flash, resolve, timer, pulse });
   });
 }
 
@@ -876,6 +928,7 @@ const TOOLS = {
       done: 'The user pressed Done. Continue the task in this tab.',
       closed: 'The user closed the tab. Stop and ask them in chat how to continue.',
       replaced: 'A newer wait_for_user call replaced this one.',
+      ended: 'This Claude session ended while waiting.',
       timeout: `No answer after ${secs} s. The user may be away; ask them in chat, or call wait_for_user again.`,
     }[how];
     return { text, tabId: how === 'closed' ? undefined : tabId };
@@ -980,6 +1033,7 @@ const TOOLS = {
 
   // Session ended: close the blank tabs Claude opened; keep pages the user may still be reading.
   async end_session({ sessionId }) {
+    for (const [tabId, w] of [...waits]) if (w.sessionId === sessionId) finishWait(tabId, 'ended');
     const gid = await groupFor(sessionId);
     if (gid == null) return { text: 'no group' };
     const tabs = await chrome.tabs.query({ groupId: gid });

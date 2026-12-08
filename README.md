@@ -104,6 +104,9 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
 - The banner stays through page reloads and redirects (a login usually redirects). Only a real click counts, so
   the page itself can't press Done.
 - If you don't answer within the wait time (10 minutes by default, at most 30), Claude asks you in chat instead.
+- **Nothing is left behind.** If Claude stops waiting (time ran out, or its session closed or crashed), the chip,
+  title and banner go back to normal. If you still press **Done** on an old banner, it says *Not sent to Claude*,
+  so you know to tell Claude in chat.
 
 ## What you see while it works
 
@@ -216,7 +219,7 @@ rules:
 ## Test
 
 ```bash
-cd server && npm test             # 53 end-to-end checks in Playwright's Chromium, with timings per tool
+cd server && npm test             # 56 end-to-end checks in Playwright's Chromium, with timings per tool
 npm run smoke                     # a short live run against your own Chrome (opens and closes one tab)
 npm run readme-images             # rebuilds the PNGs in docs/images/
 ```
@@ -224,12 +227,12 @@ npm run readme-images             # rebuilds the PNGs in docs/images/
 - The e2e test loads the real extension, starts two MCP servers (a hub and a client) and drives a local test
   page through every tool.
 - It also checks the safety rules, the group naming, that Claude never switches the user's tab, the
-  `wait_for_user` → Done round trip, choosing between two Chromes by name, the settings page, the settings inside the popup and each upload and screenshot setting, and the hand-over to a new hub when the first session exits.
+  `wait_for_user` → Done round trip (also across a page reload, after Claude stopped waiting, and when a session is killed mid-wait), choosing between two Chromes by name, the settings page, the settings inside the popup and each upload and screenshot setting, and the hand-over to a new hub when the first session exits.
 - It uses its own port, so it never touches a Chrome Bridge you have running.
 
 ## Results
 
-**Tests:** 53 of 53 end-to-end checks pass (2026-12-08). The test drives a local page in Playwright's Chromium
+**Tests:** 56 of 56 end-to-end checks pass (2026-12-08). The test drives a local page in Playwright's Chromium
 through every tool, from two Claude sessions at once.
 
 **Speed** (median time per call, including the screenshot that comes back after each action; local test page,

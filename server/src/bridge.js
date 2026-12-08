@@ -159,9 +159,24 @@ export class Bridge {
           }
         }
       }
-      if (role === 'client') { this.sessionBrowser.delete(this.clients.get(ws)); this.clients.delete(ws); this.broadcastSessions(); }
+      if (role === 'client') {
+        const sid = this.clients.get(ws);
+        this.endSessionInBrowsers(sid);
+        this.sessionBrowser.delete(sid);
+        this.clients.delete(ws);
+        this.broadcastSessions();
+      }
     });
     ws.on('error', () => {});
+  }
+
+  // A Claude session went away (exited or was killed): let each browser stop any wait_for_user banner it shows for
+  // that session and tidy its group. Nobody waits for the answer.
+  endSessionInBrowsers(sessionId) {
+    if (!sessionId) return;
+    for (const { ws } of this.extensions.values()) {
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'call', id: `end${++this.seq}`, sessionId, tool: 'end_session', args: {} }));
+    }
   }
 
   broadcastSessions() {

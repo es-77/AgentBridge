@@ -449,7 +449,10 @@
     ask.querySelector('button').addEventListener('click', (e) => {
       if (!e.isTrusted) return; // only a real click by the user
       attention({ on: false });
-      chrome.runtime.sendMessage({ type: 'user-done' });
+      // The worker answers whether Claude was still waiting; if not, say so rather than pretend it was heard.
+      chrome.runtime.sendMessage({ type: 'user-done' }).then((r) => {
+        if (!r?.ok) notice('Claude had already stopped waiting here, so it did not get this. Tell it in chat that you are done.');
+      }, () => notice('Chrome Bridge was restarted, so Claude did not get this. Tell it in chat that you are done.'));
     });
     o.root.appendChild(ask);
     realTitle = document.title;
@@ -462,9 +465,23 @@
     }, 900);
     return true;
   }
+  function notice(text) {
+    const o = overlayRoot();
+    o.host.style.visibility = 'visible';
+    const n = document.createElement('div');
+    n.className = 'ask';
+    n.style.animation = 'none';
+    n.innerHTML = '<div><b>Not sent to Claude</b><span></span></div><button>OK</button>';
+    n.querySelector('span').textContent = text;
+    n.querySelector('button').addEventListener('click', () => n.remove());
+    o.root.appendChild(n);
+    setTimeout(() => n.remove(), 12000);
+  }
   const attentionRect = () => { const r = ask?.querySelector('button').getBoundingClientRect(); return r ? [r.x + r.width / 2, r.y + r.height / 2] : null; };
 
-  const fns = { readPage, find, formInput, pageText, refPoint, scrollToRef, setFiles, dropFiles, overlay, attention, attentionRect };
+  const askTexts = () => (ov ? [...ov.root.querySelectorAll('.ask')].map((n) => n.textContent) : []); // for the tests
+
+  const fns = { readPage, find, formInput, pageText, refPoint, scrollToRef, setFiles, dropFiles, overlay, attention, attentionRect, askTexts };
 
   window.__chromeBridge = {
     async call(fn, args) {
