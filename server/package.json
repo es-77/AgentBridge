@@ -12,7 +12,8 @@
     "token": "node src/token.js",
     "test": "node test/e2e.mjs",
     "smoke": "node test/smoke.mjs",
-    "icons": "node scripts/build-icons.mjs"
+    "icons": "node scripts/build-icons.mjs",
+    "readme-images": "node scripts/build-readme-images.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

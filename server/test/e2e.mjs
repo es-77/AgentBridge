@@ -12,7 +12,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = path.resolve(HERE, '../src/index.js');
-const EXT = path.resolve(HERE, '../../extension');
+const SRC_EXT = path.resolve(HERE, '../../extension');
 const OUT = path.join(HERE, 'out');
 const PORT = 18765;
 const TOKEN = 'e2e-token-' + Math.random().toString(36).slice(2);
@@ -58,6 +58,12 @@ await new Promise((r) => web.listen(0, '127.0.0.1', r));
 const SITE = `http://127.0.0.1:${web.address().port}/`;
 
 // ------------------------------------------------------------------ browser with the extension
+// Load a copy whose default port is the test port, so the test browser never joins a real hub on 8765
+// (it would, briefly, before the port setting below lands). Same manifest key, so the same extension ID.
+const EXT = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-ext-'));
+fs.cpSync(SRC_EXT, EXT, { recursive: true });
+const bg = path.join(EXT, 'background.js');
+fs.writeFileSync(bg, fs.readFileSync(bg, 'utf8').replace('port: 8765,', `port: ${PORT},`));
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-profile-'));
 const ctx = await chromium.launchPersistentContext(profile, {
   channel: 'chromium', headless: true, viewport: null,
