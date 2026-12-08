@@ -738,7 +738,7 @@ async function refPointAbs(tabId, ref) {
   f = frames.find((x2) => x2.frameId === frameId) || f;
   return [Math.round(f.x + x), Math.round(f.y + y)];
 }
-// One header format for a child frame's part of read_page / find output (export_flow parses it).
+// One header format for a child frame's part of read_page / find output.
 const frameHead = (f) => `--- inside iframe ${f.ownerRef}${f.title ? ` "${f.title.replace(/"/g, "'")}"` : ''} (frame f${f.frameId}, ${f.url}) ---`;
 const afterHead = (t) => { const i = String(t).indexOf('\n\n'); return i < 0 ? t : t.slice(i + 2); };
 
