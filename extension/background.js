@@ -74,7 +74,7 @@ async function connect() {
   const up = await fetch(`http://127.0.0.1:${s.port}/`, { cache: 'no-store' }).then(() => true, () => false);
   probing = false;
   if (!up) {
-    setStatus('disconnected', 'waiting for Claude Code (no chrome-bridge server running)');
+    setStatus('disconnected', 'waiting for a coding agent (no chrome-bridge server running)');
     clearTimeout(retryTimer);
     retryTimer = setTimeout(connect, 3000);
     return;
@@ -97,7 +97,7 @@ async function connect() {
   sock.onmessage = (ev) => onHubMessage(sock, ev.data);
   sock.onclose = (ev) => {
     if (ws === sock) ws = null;
-    setStatus('disconnected', ev.reason || 'waiting for Claude Code (no chrome-bridge server running)');
+    setStatus('disconnected', ev.reason || 'waiting for a coding agent (no chrome-bridge server running)');
     setTimeout(connect, 3000);
   };
   sock.onerror = () => {};
@@ -180,7 +180,10 @@ async function loadGroups() {
 const saveGroups = () => chrome.storage.local.set({ groups: groupsCache, groupNames: namesCache }).catch(() => {});
 async function getGroups() { return loadGroups(); }
 
-// The chip shows the task name Claude gave, else the site it is on, else the project folder.
+// Which coding agent a session is (Claude, Cursor, Codex, Gemini, ...), as its MCP server reported it.
+const agentOf = (sessionId) => namesCache?.[sessionId]?.agent || 'AI agent';
+
+// The chip shows the task name the agent gave, else the site it is on, else the project folder.
 function sessionName(sessionId) {
   const n = namesCache?.[sessionId] || {};
   return n.name || n.host || n.label || sessionId.slice(0, 4);
@@ -200,7 +203,7 @@ async function noteSession(sessionId, patch) {
 async function titleGroup(sessionId, gid) {
   if ([...waits.values()].some((w) => w.gid === gid)) return; // a wait_for_user owns the chip until it ends
   const s = await getSettings();
-  const base = `${s.groupPrefix || 'Claude'} · ${sessionName(sessionId)}`.slice(0, 40);
+  const base = `${s.groupPrefix || agentOf(sessionId)} · ${sessionName(sessionId)}`.slice(0, 40);
   // Two sessions on the same task or site would get identical chips; number the later one.
   const others = new Set((await chrome.tabGroups.query({})).filter((g) => g.id !== gid).map((g) => bareTitle(g.title)));
   let title = base;
@@ -256,7 +259,8 @@ let lastPublished = '';
 async function publishSessions(s) {
   const list = Object.entries(groupsCache).map(([sid, gid]) => ({
     sessionId: sid, gid, name: sessionName(sid), state: sessionState(sid, s), last: busy.get(sid)?.last || namesCache[sid]?.last || 0,
-    hooked: hookState.has(sid), // with the hooks, idle means Claude finished and is waiting for your reply
+    agent: agentOf(sid),
+    hooked: hookState.has(sid), // with the hooks, idle means the agent finished and is waiting for your reply
   }));
   const rank = (x) => ({ waiting: 0, asking: 1, idle: x.hooked ? 2 : 4, working: 3, stopped: 5 })[x.state] ?? 4;
   list.sort((a, b) => rank(a) - rank(b) || b.last - a.last);
@@ -346,7 +350,8 @@ async function createGroup(sessionId) {
 // The session's tab stays in the background; its group chip blinks, the tab title flashes and the page shows a
 // banner with a Done button. The tool call waits until the user presses Done, closes the tab, or time runs out.
 const waits = new Map(); // tabId -> { sessionId, gid, prevTitle, message, flash, resolve, timer, pulse }
-const FLAG = '🟠 Claude needs you';
+const flagFor = (sessionId) => `🟠 ${agentOf(sessionId)} needs you`.slice(0, 40);
+const isFlag = (t = '') => /^🟠 .* needs you$/u.test(t);
 
 // Groups showing "Claude needs you", with the title to put back, kept in session storage so a restarted service
 // worker can undo a chip and banner whose wait it no longer knows about.
@@ -362,7 +367,7 @@ async function restoreGroup(sessionId, gid, prevTitle) {
   await chrome.tabGroups.update(gid, { color: s.groupColor }).catch(() => {});
   const known = (await getGroups())[sessionId] === gid;
   if (known) await titleGroup(sessionId, gid).catch(() => {});
-  else await chrome.tabGroups.update(gid, { title: prevTitle && prevTitle !== FLAG ? prevTitle : s.groupPrefix || 'Claude' }).catch(() => {});
+  else await chrome.tabGroups.update(gid, { title: prevTitle && !isFlag(prevTitle) ? prevTitle : s.groupPrefix || agentOf(sessionId) }).catch(() => {});
   await markAttention(gid, null);
 }
 
@@ -396,7 +401,7 @@ chrome.notifications?.onButtonClicked.addListener(onNotifButton);
 chrome.notifications?.onClicked.addListener((id) => {
   const m = /^cb-wait-(\d+)$/.exec(id);
   if (m) showTab(Number(m[1]));
-  else if (id.startsWith('cb-sess-')) chrome.notifications.clear(id); // the reply happens in Claude Code, not here
+  else if (id.startsWith('cb-sess-')) chrome.notifications.clear(id); // the reply happens in the agent, not here
 });
 
 // A desktop notification when a session that used this Chrome finishes its turn (your reply is needed) or stops
@@ -414,8 +419,8 @@ async function sessionAlert(sessionId, prev, state, message) {
   await chrome.notifications.clear(id);
   await chrome.notifications.create(id, {
     type: 'basic', iconUrl: 'icons/icon-128.png',
-    title: ask ? 'Claude is asking for permission' : 'Claude finished: your turn',
-    message: message || (ask ? 'Allow or deny it in Claude Code.' : 'Reply in Claude Code.'),
+    title: ask ? `${agentOf(sessionId)} is asking for permission` : `${agentOf(sessionId)} finished: your turn`,
+    message: message || (ask ? 'Allow or deny it where you run it.' : 'Reply where you run it.'),
     contextMessage: `Chrome Bridge · ${sessionName(sessionId)}`,
     requireInteraction: ask, priority: ask ? 2 : 1,
   });
@@ -425,7 +430,7 @@ self.__bridgeTest = { onNotifButton }; // lets the e2e test press the notificati
 // The banner lives in the page, so a reload or a new page drops it: show it again once the page has loaded.
 chrome.tabs.onUpdated.addListener((tabId, info) => {
   const w = waits.get(tabId);
-  if (w && info.status === 'complete') page(tabId, 'attention', { on: true, message: w.message, flash: w.flash }).catch(() => {});
+  if (w && info.status === 'complete') page(tabId, 'attention', { on: true, message: w.message, flash: w.flash, agent: agentOf(w.sessionId) }).catch(() => {});
 });
 chrome.tabs.onRemoved.addListener((tabId) => finishWait(tabId, 'closed'));
 
@@ -434,7 +439,7 @@ async function cleanupStaleAttention() {
   const { attention = {} } = await chrome.storage.session.get('attention');
   const groups = await chrome.tabGroups.query({}).catch(() => []);
   for (const g of groups) {
-    if (g.title !== FLAG && !(g.id in attention)) continue;
+    if (!isFlag(g.title) && !(g.id in attention)) continue;
     if ([...waits.values()].some((w) => w.gid === g.id)) continue;
     const sessionId = Object.entries(await getGroups()).find(([, id]) => id === g.id)?.[0];
     await restoreGroup(sessionId, g.id, attention[g.id]);
@@ -450,15 +455,15 @@ async function waitForUser(sessionId, tabId, message, seconds) {
   finishWait(tabId, 'replaced');
   const s = await getSettings();
   const flash = s.flashTitle;
-  await page(tabId, 'attention', { on: true, message, flash }).catch(() => {});
+  await page(tabId, 'attention', { on: true, message, flash, agent: agentOf(sessionId) }).catch(() => {});
   if (s.attentionBadge) {
     chrome.action.setBadgeText({ text: '!' });
     chrome.action.setBadgeBackgroundColor({ color: '#ef4444' });
   }
   if (s.notifyDesktop && chrome.notifications) {
     chrome.notifications.create(`cb-wait-${tabId}`, {
-      type: 'basic', iconUrl: 'icons/icon-128.png', title: 'Claude needs you', message: message || 'Please take over in this tab.',
-      contextMessage: `Chrome Bridge · ${sessionName(sessionId)}`, buttons: [{ title: 'Done, hand back to Claude' }, { title: 'Show the tab' }],
+      type: 'basic', iconUrl: 'icons/icon-128.png', title: `${agentOf(sessionId)} needs you`, message: message || 'Please take over in this tab.',
+      contextMessage: `Chrome Bridge · ${sessionName(sessionId)}`, buttons: [{ title: `Done, hand back to ${agentOf(sessionId)}` }, { title: 'Show the tab' }],
       requireInteraction: true, priority: 2,
     }).catch(() => {});
   }
@@ -472,7 +477,7 @@ async function waitForUser(sessionId, tabId, message, seconds) {
     const t = await chrome.tabs.get(tabId).catch(() => null);
     // Blink while the user is elsewhere; hold steady red once they are on the tab (or when blinking is off).
     const color = t?.active || !s.blinkChip ? 'red' : tick ? 'red' : 'yellow';
-    chrome.tabGroups.update(gid, { color, title: FLAG }).catch(() => {});
+    chrome.tabGroups.update(gid, { color, title: flagFor(sessionId) }).catch(() => {});
   }, 700);
   return new Promise((resolve) => {
     const timer = setTimeout(() => finishWait(tabId, 'timeout'), seconds * 1000);
@@ -1174,8 +1179,8 @@ const TOOLS = {
       done: 'The user pressed Done. Continue the task in this tab.',
       closed: 'The user closed the tab. Stop and ask them in chat how to continue.',
       replaced: 'A newer wait_for_user call replaced this one.',
-      ended: 'This Claude session ended while waiting.',
-      stopped: 'The user stopped this Claude session from the Chrome Bridge popup. Stop using the browser and ask them in chat.',
+      ended: 'This session ended while waiting.',
+      stopped: 'The user stopped this session from the Chrome Bridge popup. Stop using the browser and ask them in chat.',
       timeout: `No answer after ${secs} s. The user may be away; ask them in chat, or call wait_for_user again.`,
     }[how];
     return { text, tabId: how === 'closed' ? undefined : tabId };
@@ -1439,12 +1444,12 @@ const TOOLS = {
 
 const QUIET = new Set(['capture', 'end_session', 'wait_for_user', 'wait_for', 'downloads']); // wait_for_user logs itself when it starts
 
-async function handleCall({ sessionId, label, tool, args = {} }) {
+async function handleCall({ sessionId, label, agent, tool, args = {} }) {
   const s = await getSettings();
-  if (label) await noteSession(sessionId, { label });
+  if (label || agent) await noteSession(sessionId, { label, agent: String(agent || '').slice(0, 16) });
   if (s.paused) throw new Error('Chrome Bridge is paused by the user (extension popup). Ask the user to resume it.');
   if (tool !== 'end_session' && (await loadStopped())[sessionId]) {
-    throw new Error('The user stopped this Claude session from the Chrome Bridge popup. Stop using the browser and ask the user in chat before doing anything else.');
+    throw new Error('The user stopped this session from the Chrome Bridge popup. Stop using the browser and ask the user in chat before doing anything else.');
   }
   if (tool !== 'end_session') {
     await loadGroups();

@@ -20,7 +20,7 @@ async function render() {
   ui.render(s);
   const state = s.paused ? 'paused' : status.state === 'connected' ? 'connected' : 'waiting';
   $('pill').className = 'pill ' + state;
-  $('pillText').textContent = { paused: 'Paused', connected: 'Connected', waiting: 'Waiting for Claude Code' }[state];
+  $('pillText').textContent = { paused: 'Paused', connected: 'Connected', waiting: 'Waiting for a coding agent' }[state];
 }
 
 $('ver').textContent = 'v' + chrome.runtime.getManifest().version;

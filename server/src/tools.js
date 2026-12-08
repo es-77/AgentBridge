@@ -143,7 +143,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'wait_for_user',
-    description: 'Hand a step to the user without switching their tab: for a login, CAPTCHA, 2FA code, payment, or a choice only they can make. Claude\'s tab stays in the background; its tab group chip blinks, the tab title flashes and the page shows your message with a Done button. Waits until the user presses Done (then continue), closes the tab, or timeout_s passes. Use it instead of asking the user to switch tabs.',
+    description: 'Hand a step to the user without switching their tab: for a login, CAPTCHA, 2FA code, payment, or a choice only they can make. Your tab stays in the background; its tab group chip blinks, the tab title flashes and the page shows your message with a Done button. Waits until the user presses Done (then continue), closes the tab, or timeout_s passes. Use it instead of asking the user to switch tabs.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -233,7 +233,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'downloads',
-    description: 'List files this Chrome downloaded during this Claude session (newest first) with their full paths on disk, so you can read them. Click the download link first; pass wait_s to wait for downloads still in progress.',
+    description: 'List files this Chrome downloaded during this session (newest first) with their full paths on disk, so you can read them. Click the download link first; pass wait_s to wait for downloads still in progress.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -386,7 +386,7 @@ export class Tools {
     const auto = ENV_AUTO || cfg.autoScreenshot;
     const scale = Math.min(1, Math.max(0.2, ENV_SCALE || cfg.autoScreenshotScale / 100));
     const want = auto === 'on' ? acted || failed : auto === 'errors' ? failed : false;
-    if (want && tabId != null && !(error && /paused by the user|stopped this Claude session|blocked-sites|not in this session|does not exist/.test(error.message))) {
+    if (want && tabId != null && !(error && /paused by the user|stopped this session|blocked-sites|not in this session|does not exist/.test(error.message))) {
       try {
         const { image } = await this.ext('capture', { tabId, scale, format: 'jpeg' }, 15000);
         const [img, note] = this.imageContent(image, {});

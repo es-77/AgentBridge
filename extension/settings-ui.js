@@ -140,7 +140,7 @@ export function createSettingsUI({ container, onStatus = () => {}, advancedOpen 
     await chrome.storage.local.set(Object.fromEntries(keys.map((k) => [k, DEFAULTS[k]])));
     onStatus('saved');
   };
-  adv.append(el('div', { className: 's-foot' }, el('span', { className: 's-note', textContent: 'Password fields are never shown to Claude.' }), reset));
+  adv.append(el('div', { className: 's-foot' }, el('span', { className: 's-note', textContent: 'Password fields are never shown to the agent.' }), reset));
   adv.addEventListener('toggle', () => onAdvancedToggle(adv.open));
 
   container.append(basic, adv);
