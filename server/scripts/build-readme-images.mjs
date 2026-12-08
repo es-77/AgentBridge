@@ -59,11 +59,11 @@ await shoot('banner.png', `<html><head><style>
   .ask .d { background: linear-gradient(135deg, #fbbf24, #f97316); color: #1c0a00; font-weight: 800; padding: 9px 14px; border-radius: 11px; }
 </style></head><body><div class="poster"><div class="noise"></div><div class="ring"></div>
   <div class="wm"><div class="row"><div class="ic">${icon(56)}</div><h1>Chrome Bridge</h1></div>
-    <p>Claude Code drives your real Chrome, in the background, and taps you when it needs a hand.</p></div>
-  <div class="f chip"><i></i>Claude · Coffee order</div>
-  <div class="f lbl"><b>Claude</b>Clicks "Add to cart"</div>
+    <p>Claude Code, Cursor, Codex or Gemini drives your real Chrome, in the background, and taps you when it needs a hand.</p></div>
+  <div class="f chip"><i></i>Cursor · Coffee order</div>
+  <div class="f lbl"><b>Cursor</b>Clicks "Add to cart"</div>
   <div class="f ptr">${POINTER}</div>
-  <div class="f ask"><div><b>🟠 Claude needs you</b>Sign in to pay, then press Done.</div><span class="d">Done</span></div>
+  <div class="f ask"><div><b>🟠 Cursor needs you</b>Sign in to pay, then press Done.</div><span class="d">Done</span></div>
 </div></body></html>`, 1280);
 
 // ------------------------------------------------------------------ 1. architecture
@@ -90,11 +90,11 @@ await shoot('architecture.png', `<html><head><style>${BASE_CSS}
   .chrome .body b { color: #f4f4f5; font-weight: 600; }
 </style></head><body><div class="wrap">
   <h1>${icon(34)} How Chrome Bridge is wired</h1>
-  <div class="sub">Everything runs on your own machine. No cloud relay and no claude.ai login.</div>
+  <div class="sub">Everything runs on your own machine. No cloud relay, no login, any MCP coding agent.</div>
   <div class="row">
     <div class="col">
-      <div class="card"><h3>Claude Code · session 1</h3><p>Your terminal or VS Code. Calls tools like <code>navigate</code>, <code>computer</code>, <code>read_page</code>.</p></div>
-      <div class="card"><h3>Claude Code · session 2</h3><p>Another project or window. Gets its <b style="color:#f4f4f5">own</b> tabs; it can't touch session 1's.</p></div>
+      <div class="card"><h3>Claude Code · Cursor · Codex</h3><p>Any MCP agent, in a terminal or an editor. Calls tools like <code>navigate</code>, <code>computer</code>, <code>read_page</code>.</p></div>
+      <div class="card"><h3>Gemini CLI · Qoder · …</h3><p>Another agent, project or window. Gets its <b style="color:#f4f4f5">own</b> tabs; it can't touch the others'.</p></div>
     </div>
     ${ARROW('stdio MCP')}
     <div class="col"><div class="card hot"><h3>chrome-bridge server <span class="tag">Node</span></h3>
@@ -104,8 +104,8 @@ await shoot('architecture.png', `<html><head><style>${BASE_CSS}
       <ul><li>Trusted by its fixed extension ID, so there is no login</li><li>Clicks, keys and screenshots through Chrome's debugger (CDP)</li><li>Reads pages, finds elements, fills forms</li></ul></div></div>
     ${ARROW('acts in')}
     <div class="chrome">
-      <div class="strip"><span class="tab own">Your Gmail</span><span class="chip">Claude · Flight search</span><span class="tab">Find a flight</span><span class="chip">Claude · wikipedia.org</span><span class="tab">Lahore</span><span class="tab own">Your docs</span></div>
-      <div class="body"><b>Your real Chrome</b>, with your logins. Each session works only inside its own orange tab group, named after its task. Your own tabs are never touched.</div>
+      <div class="strip"><span class="tab own">Your Gmail</span><span class="chip">Cursor · Flight search</span><span class="tab">Find a flight</span><span class="chip">Codex · wikipedia.org</span><span class="tab">Lahore</span><span class="tab own">Your docs</span></div>
+      <div class="body"><b>Your real Chrome</b>, with your logins. Each session works only inside its own orange tab group, named after its agent and task. Your own tabs are never touched.</div>
     </div>
   </div>
 </div></body></html>`, 1560);
@@ -131,16 +131,16 @@ await shoot('loop.png', `<html><head><style>${BASE_CSS}
     font-style: normal; font-size: 13.5px; color: #fdba74; white-space: nowrap; }
   .note { margin-top: 30px; text-align: center; color: #8b8b94; font-size: 13px; }
 </style></head><body><div class="wrap">
-  <h1>Claude sees every step, so it runs on its own</h1>
+  <h1>The agent sees every step, so it runs on its own</h1>
   <div class="sub">One tool call, start to finish. A click on a typical page takes about 0.3 s.</div>
   <div class="row">
-    ${step(1, 'Claude picks the next step', 'e.g. <code>left_click ref_4</code> with a short summary such as "Clicks Search flights". It prefers element refs over guessed coordinates.')}
+    ${step(1, 'The agent picks the next step', 'e.g. <code>left_click ref_4</code> with a short summary such as "Clicks Search flights". It prefers element refs over guessed coordinates.')}
     ${ARROW()}
     ${step(2, 'The extension acts in your tab', 'The orange pointer glides to the target and the click, key press or scroll is sent through Chrome\'s debugger, like a real user.')}
     ${ARROW()}
     ${step(3, 'It waits for the page to settle', 'Until the requests the action started have finished, or a new page has loaded. Capped at 1.5 s (5 s for a page load).')}
     ${ARROW()}
-    ${step(4, 'A screenshot comes back', 'A half-size picture of the result, about 400 tokens. Errors send one too, so Claude can see what went wrong.')}
+    ${step(4, 'A screenshot comes back', 'A half-size picture of the result, about 400 tokens. Errors send one too, so the agent can see what went wrong.')}
   </div>
   <div class="back"><em>repeat until the task is done</em></div>
   <div class="note">It stops and asks you before logins, payments, sending messages, or deleting anything.</div>
@@ -210,7 +210,7 @@ await sw.evaluate(async ({ site, x, y }) => {
   const tab = (await chrome.tabs.query({})).find((t) => (t.url || '').startsWith(site));
   await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
   await chrome.scripting.executeScript({
-    target: { tabId: tab.id }, func: (a) => window.__chromeBridge.call('overlay', a), args: [{ x, y, click: true, label: 'Clicks "Search flights"' }],
+    target: { tabId: tab.id }, func: (a) => window.__chromeBridge.call('overlay', a), args: [{ x, y, click: true, agent: 'Cursor', label: 'Clicks "Search flights"' }],
   });
 }, { site: SITE, x, y });
 await demo.waitForTimeout(140); // mid-ripple
@@ -244,8 +244,8 @@ const frame = (img, { chip, chipColor = '#f97316', tabTitle, caption }) => `<htm
 </body></html>`;
 
 await shoot('in-action.png', frame(shot, {
-  chip: 'Claude · Flight search', tabTitle: 'Find a flight',
-  caption: ['The orange group chip is named after Claude\'s task', 'The glow means Claude is working in this tab', 'The pointer and label show each action'],
+  chip: 'Cursor · Flight search', tabTitle: 'Find a flight',
+  caption: ['The orange chip names the agent and its task', 'The glow means the agent is working in this tab', 'The pointer and label show each action'],
 }), 1352);
 
 // 3b. "Claude needs you": the banner with Done, and the red chip that blinks in the tab strip
@@ -255,14 +255,14 @@ await sw.evaluate(async ({ site }) => {
   await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
   await chrome.scripting.executeScript({
     target: { tabId: tab.id }, func: (a) => window.__chromeBridge.call('attention', a),
-    args: [{ on: true, message: 'Log in to Skyway so I can see your saved trips, then press Done.' }],
+    args: [{ on: true, agent: 'Cursor', message: 'Log in to Skyway so I can see your saved trips, then press Done.' }],
   });
 }, { site: SITE });
 await demo.waitForTimeout(200);
 const askShot = (await demo.screenshot()).toString('base64');
 await shoot('needs-you.png', frame(askShot, {
-  chip: '🟠 Claude needs you', chipColor: '#dc2626', tabTitle: '🟠 Claude needs you',
-  caption: ['The chip blinks red and yellow, whichever tab you are in', 'The tab title flashes too', 'Do the step, press Done, and Claude carries on'],
+  chip: '🟠 Cursor needs you', chipColor: '#dc2626', tabTitle: '🟠 Cursor needs you',
+  caption: ['The chip blinks red and yellow, whichever tab you are in', 'The tab title flashes too', 'Do the step, press Done, and the agent carries on'],
 }), 1352);
 
 // 4. the popup with demo activity
@@ -272,7 +272,12 @@ await sw.evaluate(async (now) => {
   await chrome.storage.session.set({
     status: { state: 'connected', detail: '', at: now },
     sessions: ['a', 'b', 'c'],
-    using: ['a', 'b'],
+    using: ['a', 'b', 'c'],
+    liveSessions: [
+      { sessionId: 'b', gid: 2, agent: 'Codex', name: 'wikipedia.org', state: 'idle', hooked: true, last: now - 50000 },
+      { sessionId: 'a', gid: 1, agent: 'Cursor', name: 'Flight search', state: 'working', hooked: true, last: now - 4000 },
+      { sessionId: 'c', gid: 3, agent: 'Claude', name: 'Invoices', state: 'stopped', last: now - 600000 },
+    ],
     activity: [
       { at: now - 4000, tool: 'computer', action: 'left_click', summary: 'Clicks "Search flights"', host: 'skyway.example', session: 'Flight search' },
       { at: now - 9000, tool: 'form_input', summary: 'Sets the return date', host: 'skyway.example', session: 'Flight search' },

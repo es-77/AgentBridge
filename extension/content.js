@@ -413,13 +413,13 @@
       .ask span{display:block;color:#e4e4e7}
       .ask button{flex:none;border:0;border-radius:11px;padding:9px 14px;font:650 13.5px -apple-system,system-ui,sans-serif;cursor:pointer;
         color:#1c0a00;background:linear-gradient(135deg,#fbbf24,#f97316)}
-    </style><div class="glow"></div><div class="ring"></div><div class="cur"><svg viewBox="0 0 26 32"><defs><linearGradient id="cbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbbf24"/><stop offset=".6" stop-color="#f97316"/><stop offset="1" stop-color="#c2410c"/></linearGradient></defs><path d="M3 2 L3 25 L9 19.5 L13.5 29 L18 27 L13.5 17.5 L21.5 17.5 Z" fill="url(#cbg)" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg></div><div class="label"><b>Claude</b><span></span></div>`;
+    </style><div class="glow"></div><div class="ring"></div><div class="cur"><svg viewBox="0 0 26 32"><defs><linearGradient id="cbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbbf24"/><stop offset=".6" stop-color="#f97316"/><stop offset="1" stop-color="#c2410c"/></linearGradient></defs><path d="M3 2 L3 25 L9 19.5 L13.5 29 L18 27 L13.5 17.5 L21.5 17.5 Z" fill="url(#cbg)" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg></div><div class="label"><b>Agent</b><span></span></div>`;
     (document.body || document.documentElement).appendChild(host);
     ov = { host, root, glow: root.querySelector('.glow'), cur: root.querySelector('.cur'), ring: root.querySelector('.ring'), label: root.querySelector('.label'), text: root.querySelector('.label span') };
     return ov;
   }
 
-  async function overlay({ x, y, label, click, hidden, noWait, glideMs = 170, fadeSec = 5 } = {}) {
+  async function overlay({ x, y, label, agent, click, hidden, noWait, glideMs = 170, fadeSec = 5 } = {}) {
     if (hidden !== undefined) {
       if (ov && ov.host.isConnected) ov.host.style.visibility = hidden ? 'hidden' : 'visible';
       return true;
@@ -427,6 +427,7 @@
     const o = overlayRoot();
     o.host.style.visibility = 'visible';
     o.glow.style.opacity = '1';
+    if (agent) o.label.querySelector('b').textContent = agent;
     if (label) { o.text.textContent = label; o.label.style.opacity = '1'; }
     if (x != null && y != null) {
       const first = o.cur.style.opacity !== '1';
