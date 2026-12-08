@@ -235,7 +235,7 @@ await shoot('needs-you.png', frame(askShot, {
 // 4. the popup with demo activity
 const now = Date.now();
 await sw.evaluate(async (now) => {
-  await chrome.storage.local.set({ browserName: 'Jade Otter', paused: false, popupTab: 'activity' });
+  await chrome.storage.local.set({ browserName: 'Jade Otter', paused: false, popupView: 'main' });
   await chrome.storage.session.set({
     status: { state: 'connected', detail: '', at: now },
     sessions: ['a', 'b', 'c'],
@@ -252,11 +252,22 @@ await sw.evaluate(async (now) => {
   });
 }, now);
 const pop = await ctx.newPage();
-await pop.setViewportSize({ width: 340, height: 660 });
+await pop.setViewportSize({ width: 360, height: 300 }); // fullPage grows it to the popup's real height
 await pop.goto(`chrome-extension://${EXT_ID}/popup.html`);
 await pop.waitForTimeout(300);
 await pop.screenshot({ path: path.join(OUT, 'popup.png'), fullPage: true });
 console.log('docs/images/popup.png');
+
+// 4b. the settings inside the popup, on Uploads, just after a change was saved
+await pop.setViewportSize({ width: 360, height: 600 }); // Chrome's popup limit
+await pop.click('#gear');
+await pop.click('#snav button[data-tab=uploads]');
+await pop.fill('#panel-uploads input[type=number]', '25');
+for (let i = 0; i < 30 && (await pop.textContent('#autosave')) !== 'Saved'; i++) await pop.waitForTimeout(100);
+await pop.waitForTimeout(300); // let the colour change finish
+await pop.screenshot({ path: path.join(OUT, 'popup-settings.png') });
+console.log('docs/images/popup-settings.png');
+await sw.evaluate(() => chrome.storage.local.set({ uploadMaxMB: 10, popupView: 'main' }));
 
 // 5. the settings page, on its Uploads tab
 await sw.evaluate(() => chrome.storage.local.set({ uploadAllowedFolders: ['/Users/you/Documents/to-upload'] }));

@@ -8,7 +8,7 @@
     --accent: #f97316; --accent2: #fbbf24; --ok: #22c55e; --warn: #f59e0b; --bad: #ef4444;
   }
   * { box-sizing: border-box; margin: 0; }
-  body { width: 340px; background: var(--bg); color: var(--text); font: 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  body { width: 360px; background: var(--bg); color: var(--text); font: 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
   svg { display: block; }
 
   header { display: flex; align-items: center; gap: 10px; padding: 14px 16px 12px; }
@@ -48,11 +48,6 @@
   .iconbtn:hover { color: var(--text); }
   .iconbtn.spin { transform: rotate(360deg); }
 
-  .tabs { display: flex; gap: 2px; margin: 14px 12px 0; padding: 3px; background: var(--card); border-radius: 11px; }
-  .tabs button { flex: 1; padding: 6px 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-weight: 550; cursor: pointer; }
-  .tabs button.active { background: var(--card2); color: var(--text); box-shadow: 0 1px 2px #0008; }
-  .panel { display: none; padding: 10px 12px 12px; }
-  .panel.active { display: block; }
 
   ul { list-style: none; padding: 0; max-height: 250px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #3f3f46 transparent; }
   li { display: flex; align-items: center; gap: 10px; padding: 8px 6px; border-radius: 10px; }
@@ -66,16 +61,68 @@
   .empty { text-align: center; padding: 26px 0 18px; color: var(--muted); }
   .empty svg { margin: 0 auto 10px; opacity: .55; }
 
-  label { display: block; color: var(--muted); font-size: 11.5px; font-weight: 550; margin: 10px 2px 5px; }
-  input, textarea { width: 100%; font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; outline: none; transition: border-color .15s; }
-  input:focus, textarea:focus { border-color: #f9731688; }
-  textarea { height: 70px; resize: none; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; }
-  .row2 { display: grid; grid-template-columns: 1fr 92px; gap: 8px; }
-  .save { margin-top: 12px; width: 100%; padding: 9px; border: 0; border-radius: 10px; font: inherit; font-weight: 650; color: #1c0a00; cursor: pointer; background: linear-gradient(135deg, var(--accent2), var(--accent)); }
-  .save.done { background: var(--ok); color: #fff; }
-  .more { margin-top: 8px; width: 100%; padding: 9px; border: 1px solid var(--line); border-radius: 10px; font: inherit; font-weight: 600; color: var(--text); background: var(--card2); cursor: pointer; }
-  .more:hover { border-color: #f9731666; }
   .gear { margin-left: 8px; }
+  .gear.on { color: var(--accent); border-color: #f9731666; }
+  .sechead { display: flex; align-items: center; justify-content: space-between; margin: 14px 18px 0; color: var(--muted); font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+  #main .list { padding: 6px 12px 12px; }
+
+  /* settings view: fills the popup (Chrome caps popups at 600 px), only the panel scrolls */
+  #settings { display: none; flex-direction: column; height: 538px; }
+  body.settings #main, body.settings footer { display: none; }
+  body.settings #settings { display: flex; }
+  .sv-head { display: flex; align-items: center; gap: 8px; padding: 0 12px 10px; }
+  .sv-head .back { border: 0; background: var(--card); color: var(--text); width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; cursor: pointer; flex: none; }
+  .sv-head .back:hover { background: var(--card2); }
+  .sv-head b { font-size: 15px; font-weight: 650; }
+  .sv-head .full { margin-left: auto; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 4px; border-radius: 7px; }
+  .sv-head .full:hover { color: var(--text); }
+  .autosave { display: flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--muted); background: var(--card); white-space: nowrap; transition: color .2s; }
+  .autosave i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .autosave.saving { color: var(--warn); } .autosave.saving i { animation: blink .8s infinite; }
+  .autosave.saved { color: var(--ok); }
+  .autosave.error { color: var(--bad); }
+  #snav { display: flex; gap: 3px; padding: 0 12px 10px; overflow-x: auto; scrollbar-width: none; flex: none; }
+  #snav::-webkit-scrollbar { display: none; }
+  #snav button { flex: 1 0 auto; padding: 5px 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--muted); font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+  #snav button:hover { color: var(--text); }
+  #snav button.active { color: #1c0a00; background: linear-gradient(135deg, var(--accent2), var(--accent)); border-color: transparent; }
+  #spanels { flex: 1; overflow-y: auto; padding: 0 12px 14px; scrollbar-width: thin; scrollbar-color: #3f3f46 transparent; }
+
+  .s-panel { display: none; }
+  .s-panel.active { display: block; }
+  .s-blurb { color: var(--muted); font-size: 12px; margin: 0 2px 10px; }
+  .s-card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  .s-row { display: flex; gap: 12px; align-items: center; padding: 11px 13px; border-top: 1px solid var(--line); }
+  .s-card > .s-row:first-child, .s-preview + .s-row { border-top: 0; }
+  .s-row.t-text, .s-row.t-list, .s-row.t-select { flex-direction: column; align-items: stretch; gap: 8px; }
+  .s-row.t-color { flex-direction: column; align-items: stretch; gap: 8px; }
+  .s-txt { flex: 1; min-width: 0; }
+  .s-lbl { font-weight: 600; font-size: 12.5px; }
+  .s-help { color: var(--muted); font-size: 11px; margin-top: 2px; line-height: 1.35; }
+  .s-ctl { flex: none; display: flex; align-items: center; gap: 6px; }
+  .s-unit { color: var(--muted); font-size: 11.5px; min-width: 18px; }
+  #settings input, #settings textarea { width: 100%; font: inherit; color: var(--text); background: var(--card2); border: 1px solid var(--line); border-radius: 9px; padding: 7px 9px; outline: none; transition: border-color .15s; }
+  #settings input:focus, #settings textarea:focus { border-color: #f9731688; }
+  #settings input[type=number] { width: 78px; text-align: right; font-variant-numeric: tabular-nums; }
+  #settings textarea { height: 76px; resize: vertical; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11.5px; }
+  .s-switch { flex: none; width: 36px; height: 21px; border-radius: 999px; background: #3f3f46; position: relative; cursor: pointer; border: 0; transition: background .2s; }
+  .s-switch::after { content: ""; position: absolute; top: 2.5px; left: 2.5px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .2s; box-shadow: 0 1px 3px #0006; }
+  .s-switch.on { background: linear-gradient(135deg, var(--accent2), var(--accent)); }
+  .s-switch.on::after { transform: translateX(15px); }
+  .s-seg { display: flex; flex-direction: column; gap: 5px; }
+  .s-seg button { text-align: left; border: 1px solid var(--line); background: var(--card2); color: var(--muted); font: inherit; font-size: 12px; font-weight: 550; padding: 7px 10px; border-radius: 9px; cursor: pointer; }
+  .s-seg button.on { color: #1c0a00; background: linear-gradient(135deg, var(--accent2), var(--accent)); border-color: transparent; }
+  .s-swatches { display: flex; gap: 6px; flex-wrap: wrap; }
+  .s-swatches button { width: 22px; height: 22px; border-radius: 7px; border: 2px solid transparent; cursor: pointer; }
+  .s-swatches button.on { border-color: #fff; box-shadow: 0 0 0 2px #ffffff30; }
+  .s-preview { display: flex; align-items: center; gap: 6px; padding: 10px 13px; background: #24242b; border-bottom: 1px solid var(--line); font-size: 11.5px; color: #d4d4d8; }
+  .s-preview .chip { font-weight: 650; color: #fff; padding: 2px 8px; border-radius: 6px; white-space: nowrap; }
+  .s-preview .tab { padding: 2px 8px; border-radius: 6px; background: #33333b; }
+  .s-preview .m { display: none; }
+  .s-foot { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-top: 10px; padding: 0 2px; }
+  .s-note { color: var(--muted); font-size: 11px; }
+  .s-reset { flex: none; border: 1px solid var(--line); background: transparent; color: var(--muted); font: inherit; font-size: 11.5px; padding: 5px 9px; border-radius: 8px; cursor: pointer; }
+  .s-reset:hover { color: var(--text); }
 
   footer { display: flex; justify-content: space-between; padding: 10px 16px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
   footer span { display: flex; align-items: center; gap: 5px; }
@@ -86,9 +133,10 @@
     <img src="icons/icon-48.png" alt="">
     <h1>Chrome Bridge<span class="ver" id="ver"></span></h1>
     <div class="pill" id="pill"><i></i><span id="pillText">…</span></div>
-    <button class="iconbtn gear" id="gear" title="All settings"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+    <button class="iconbtn gear" id="gear" title="Settings"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   </header>
 
+  <div id="main">
   <section class="hero" id="hero">
     <div class="who">This Chrome is called</div>
     <div class="name"><b id="bname">…</b><button id="rename" title="Rename this Chrome"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/></svg></button></div>
@@ -104,29 +152,25 @@
       </button>
     </div>
   </section>
+    <div class="sechead"><span>Recent activity</span></div>
+    <div class="list"><ul id="log"></ul></div>
+  </div>
 
-  <nav class="tabs">
-    <button data-tab="activity" class="active">Activity</button>
-    <button data-tab="settings">Settings</button>
-  </nav>
-
-  <section class="panel active" id="panel-activity"><ul id="log"></ul></section>
-
-  <section class="panel" id="panel-settings">
-    <div class="row2">
-      <div><label for="name">This Chrome's name</label><input id="name" placeholder="e.g. Work Chrome" maxlength="40"></div>
-      <div><label for="port">Port</label><input id="port" type="number" min="1024" max="65535"></div>
+  <section id="settings">
+    <div class="sv-head">
+      <button class="back" id="back" title="Back"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <b>Settings</b>
+      <div class="autosave idle" id="autosave"><i></i><span></span></div>
+      <button class="full" id="full" title="Open as a full page"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-8 8M10 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5"/></svg></button>
     </div>
-    <label for="blocked">Blocked sites · one per line</label>
-    <textarea id="blocked" placeholder="mybank.com"></textarea>
-    <button class="save" id="saveSettings">Save</button>
-    <button class="more" id="allSettings">All settings: uploads, screenshots, speed, look…</button>
+    <nav id="snav"></nav>
+    <div id="spanels"></div>
   </section>
 
   <footer>
     <span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Local only · no login</span>
     <span id="foot"></span>
   </footer>
-<script src="popup.js"></script>
+<script type="module" src="popup.js"></script>
 </body>
 </html>

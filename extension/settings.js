@@ -3,12 +3,12 @@
 // are sent to it over the bridge. Stored flat in chrome.storage.local under these keys.
 
 export const SECTIONS = [
-  { id: 'general', title: 'General', blurb: 'What this Chrome is called and how it connects to Claude Code.' },
-  { id: 'uploads', title: 'Uploads', blurb: 'Which local files Claude may attach to a page with file_upload.' },
-  { id: 'speed', title: 'Screenshots & speed', blurb: 'What Claude sees after each action, and how long it waits for a page to settle.' },
-  { id: 'attention', title: 'Claude needs you', blurb: 'How Claude gets your attention when it needs a login, a CAPTCHA or a decision.' },
-  { id: 'look', title: 'Tabs & look', blurb: 'The tab group Claude works in, and the cues it draws on the page.' },
-  { id: 'safety', title: 'Safety', blurb: 'Sites Claude must never open or act on.' },
+  { id: 'general', short: 'General', title: 'General', blurb: 'What this Chrome is called and how it connects to Claude Code.' },
+  { id: 'uploads', short: 'Uploads', title: 'Uploads', blurb: 'Which local files Claude may attach to a page with file_upload.' },
+  { id: 'speed', short: 'Speed', title: 'Screenshots & speed', blurb: 'What Claude sees after each action, and how long it waits for a page to settle.' },
+  { id: 'attention', short: 'Alerts', title: 'Claude needs you', blurb: 'How Claude gets your attention when it needs a login, a CAPTCHA or a decision.' },
+  { id: 'look', short: 'Look', title: 'Tabs & look', blurb: 'The tab group Claude works in, and the cues it draws on the page.' },
+  { id: 'safety', short: 'Safety', title: 'Safety', blurb: 'Sites Claude must never open or act on.' },
 ];
 
 export const GROUP_COLORS = ['orange', 'grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan'];

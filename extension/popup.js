@@ -1,5 +1,9 @@
+import { DEFAULTS as SETTINGS } from './settings.js';
+import { createSettingsUI } from './settings-ui.js';
+import { autosaveStatus } from './autosave.js';
+
 const $ = (id) => document.getElementById(id);
-const DEFAULTS = { port: 8765, paused: false, blockedSites: [], browserName: '', popupTab: 'activity' };
+const DEFAULTS = { ...SETTINGS, popupView: 'main', popupSection: 'general' };
 
 const I = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const ICONS = {
@@ -54,11 +58,6 @@ function ago(t) {
   return `${Math.round(s / 3600)}h`;
 }
 
-function setTab(tab) {
-  document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-  document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === `panel-${tab}`));
-}
-
 async function render() {
   const s = await chrome.storage.local.get(DEFAULTS);
   const { status = { state: 'disconnected' }, activity = [], sessions = [], using = [] } = await chrome.storage.session.get(['status', 'activity', 'sessions', 'using']);
@@ -83,9 +82,7 @@ async function render() {
   $('swTxt').textContent = s.paused ? 'Claude is paused' : 'Claude can act';
   $('swSub').textContent = s.paused ? 'Every action is refused' : 'Turn off to stop every action';
 
-  if (document.activeElement !== $('port')) $('port').value = s.port;
-  if (document.activeElement !== $('name')) $('name').value = s.browserName;
-  if (document.activeElement !== $('blocked')) $('blocked').value = s.blockedSites.join('\n');
+  ui.render(s);
   $('foot').textContent = s.blockedSites.length ? `${s.blockedSites.length} blocked site${s.blockedSites.length === 1 ? '' : 's'}` : '';
 
   const log = $('log');
@@ -112,21 +109,34 @@ $('reconnect').onclick = () => {
   b.classList.remove('spin'); b.offsetWidth; b.classList.add('spin');
   chrome.runtime.sendMessage({ type: 'reconnect' });
 };
-document.querySelectorAll('.tabs button').forEach((b) => {
-  b.onclick = () => { setTab(b.dataset.tab); chrome.storage.local.set({ popupTab: b.dataset.tab }); };
+// ---------------------------------------------------------------- settings, inside the popup
+const ui = createSettingsUI({
+  nav: $('snav'),
+  panels: $('spanels'),
+  short: true,
+  onStatus: autosaveStatus($('autosave')),
+  onSelect: (id, user) => { if (user) chrome.storage.local.set({ popupSection: id }); $('spanels').scrollTop = 0; },
 });
-$('rename').onclick = () => { setTab('settings'); chrome.storage.local.set({ popupTab: 'settings' }); $('name').focus(); $('name').select(); };
-$('gear').onclick = $('allSettings').onclick = () => chrome.runtime.openOptionsPage();
-$('saveSettings').onclick = async () => {
-  const s0 = await chrome.storage.local.get(DEFAULTS); // an empty name keeps the current one
-  const blockedSites = $('blocked').value.split(/\s+/).map((d) => d.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')).filter(Boolean);
-  await chrome.storage.local.set({ port: Number($('port').value) || 8765, browserName: $('name').value.trim() || s0.browserName, blockedSites });
-  const btn = $('saveSettings');
-  btn.textContent = 'Saved'; btn.classList.add('done');
-  setTimeout(() => { btn.textContent = 'Save'; btn.classList.remove('done'); }, 1400);
-};
 
-chrome.storage.local.get(DEFAULTS).then((s) => setTab(s.popupTab));
+function showView(view, persist = true) {
+  document.body.classList.toggle('settings', view === 'settings');
+  $('gear').classList.toggle('on', view === 'settings');
+  $('gear').title = view === 'settings' ? 'Back' : 'Settings';
+  if (persist) chrome.storage.local.set({ popupView: view });
+}
+
+$('gear').onclick = () => showView(document.body.classList.contains('settings') ? 'main' : 'settings');
+$('back').onclick = () => { ui.flush(); showView('main'); };
+$('full').onclick = async () => {
+  ui.flush();
+  const { popupSection } = await chrome.storage.local.get(DEFAULTS);
+  chrome.tabs.create({ url: chrome.runtime.getURL(`options.html?tab=${popupSection}`) });
+};
+$('rename').onclick = () => { showView('settings'); ui.select('general', true); setTimeout(() => ui.focus('browserName'), 0); };
+addEventListener('pagehide', () => ui.flush()); // typed text still waiting is saved when the popup closes
+addEventListener('blur', () => ui.flush());
+
+chrome.storage.local.get(DEFAULTS).then((s) => { ui.select(s.popupSection, false); showView(s.popupView, false); });
 chrome.storage.onChanged.addListener(render);
 setInterval(render, 15000); // keep the "12s ago" times fresh
 render();

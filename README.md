@@ -123,17 +123,26 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
   - this Chrome's name (click the pencil to rename it);
   - the connection, and how many Claude sessions are using this Chrome;
   - a switch that **pauses every action** at once;
-  - **Activity**: what Claude did, on which site, for which task, how long ago;
-  - **Settings**: name, port, blocked sites.
+  - **Recent activity**: what Claude did, on which site, for which task, how long ago;
+  - the ⚙️ gear, which opens **every setting right inside the popup** (see Settings).
 
 <br clear="right">
 
 ## Settings
 
-![The settings page on its Uploads tab: size limit, allowed folders and the four file rules](docs/images/settings.png)
+<img src="docs/images/popup-settings.png" width="300" align="right" alt="Settings inside the popup, on the Uploads tab, with the auto-save status">
 
-Open it from the gear in the popup, or right-click the toolbar icon → **Options**. Changes save as you make them
-and apply to the next action. Each tab has **Reset this tab**.
+- **Click the ⚙️ gear in the popup.** Every setting opens right there, one short tab per topic (General, Uploads,
+  Speed, Alerts, Look, Safety), sized to fit the popup. The pencil next to the name jumps straight to renaming.
+- **Changes save themselves.** The status next to the title says *Saving…*, then *Saved*. Anything you typed is
+  saved even if you close the popup straight away, and it applies to Claude's next action.
+- **Want more room?** The ↗ button opens the same settings as a full page (also under right-click the toolbar
+  icon → **Options**). Each tab has **Reset this tab**.
+
+<br clear="right">
+
+![The full settings page on its Uploads tab: size limit, allowed folders and the four file rules](docs/images/settings.png)
+
 
 - **General**: this Chrome's name, pause everything, port.
 - **Uploads**:
@@ -144,7 +153,7 @@ and apply to the next action. Each tab has **Reset this tab**.
 - **Screenshots & speed**:
   - automatic screenshots after every action, only on errors, or never, and their size;
   - how long to wait for a page to settle after an action, and after a page load.
-- **Claude needs you**: how long Claude waits for your **Done**, the longest wait it may ask for, and whether
+- **Claude needs you** (*Alerts* in the popup): how long Claude waits for your **Done**, the longest wait it may ask for, and whether
   the chip blinks, the title flashes and the icon shows a **!**.
 - **Tabs & look**: the group label ("Claude"), the group colour (with a live preview), the glow, pointer and
   label, how fast the pointer glides, when the cues fade, and whether empty tabs close when a session ends.
@@ -207,7 +216,7 @@ rules:
 ## Test
 
 ```bash
-cd server && npm test             # 52 end-to-end checks in Playwright's Chromium, with timings per tool
+cd server && npm test             # 53 end-to-end checks in Playwright's Chromium, with timings per tool
 npm run smoke                     # a short live run against your own Chrome (opens and closes one tab)
 npm run readme-images             # rebuilds the PNGs in docs/images/
 ```
@@ -215,12 +224,12 @@ npm run readme-images             # rebuilds the PNGs in docs/images/
 - The e2e test loads the real extension, starts two MCP servers (a hub and a client) and drives a local test
   page through every tool.
 - It also checks the safety rules, the group naming, that Claude never switches the user's tab, the
-  `wait_for_user` → Done round trip, choosing between two Chromes by name, the settings page and each upload and screenshot setting, and the hand-over to a new hub when the first session exits.
+  `wait_for_user` → Done round trip, choosing between two Chromes by name, the settings page, the settings inside the popup and each upload and screenshot setting, and the hand-over to a new hub when the first session exits.
 - It uses its own port, so it never touches a Chrome Bridge you have running.
 
 ## Results
 
-**Tests:** 52 of 52 end-to-end checks pass (2026-12-08). The test drives a local page in Playwright's Chromium
+**Tests:** 53 of 53 end-to-end checks pass (2026-12-08). The test drives a local page in Playwright's Chromium
 through every tool, from two Claude sessions at once.
 
 **Speed** (median time per call, including the screenshot that comes back after each action; local test page,
@@ -304,9 +313,10 @@ the feature-by-feature list in [replica/features.csv](replica/features.csv).
 | `extension/manifest.json` | MV3 manifest: debugger, tabs, tabGroups, scripting, storage, alarms |
 | `extension/background.js` | Service worker: hub connection, tab groups, CDP input, screenshots, page-settle wait, tools |
 | `extension/content.js` | Injected into pages: accessibility tree and refs, find, form_input, page text, files, overlay |
-| `extension/popup.*` | Status, pause switch, activity log, quick settings |
-| `extension/settings.js` | Every setting with its default and limits; the settings page is drawn from it |
-| `extension/options.*` | The settings page |
+| `extension/popup.*` | Status, pause switch, activity log, and every setting behind the gear |
+| `extension/settings.js` | Every setting with its default and limits |
+| `extension/settings-ui.js`, `autosave.js` | Draw the settings controls and the auto-save status, for both the popup and the full page |
+| `extension/options.*` | The full-page settings |
 | `commands/bridge.md` | The `/bridge <task>` command for Claude Code |
 | `server/src/index.js` | MCP stdio entry point |
 | `server/src/bridge.js` | Hub/client election and WebSocket routing |

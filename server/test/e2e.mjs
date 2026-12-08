@@ -325,12 +325,40 @@ await check('settings page opens with its tabs, and ?tab= picks the tab', async 
   await pg.goto(`chrome-extension://${id}/options.html?tab=uploads`);
   await pg.waitForSelector('nav button');
   const tabs = await pg.$$eval('nav button', (b) => b.map((x) => x.textContent));
-  const active = await pg.$eval('.panel.active', (p) => p.id);
+  const active = await pg.$eval('.s-panel.active', (p) => p.id);
   const limit = await pg.$eval('#stUpload', (e) => e.textContent);
   await pg.close();
   assert(tabs.length === 6 && tabs.includes('Uploads'), `tabs: ${tabs}`);
   assert(active === 'panel-uploads', `active panel: ${active}`);
   assert(limit === '10 MB', `upload stat: ${limit}`);
+  assert(!errors.length, errors.join('; '));
+});
+
+await check('popup: the gear opens every setting inside the popup, and changes save themselves', async () => {
+  const id = new URL(sw.url()).host;
+  const pg = await ctx.newPage();
+  const errors = [];
+  pg.on('pageerror', (e) => errors.push(e.message));
+  await pg.setViewportSize({ width: 360, height: 600 });
+  await pg.goto(`chrome-extension://${id}/popup.html`);
+  await pg.click('#gear');
+  const pagesBefore = ctx.pages().length;
+  const chips = await pg.$$eval('#snav button', (b) => b.map((x) => x.textContent));
+  await pg.click('#snav button[data-tab=attention]');
+  await pg.fill('#panel-attention input[type=number]', '12');
+  const saving = await pg.textContent('#autosave');
+  // extension pages forbid eval, so poll instead of waitForFunction
+  for (let i = 0; i < 30 && (await pg.textContent('#autosave')) !== 'Saved'; i++) await new Promise((r) => setTimeout(r, 100));
+  const stored = await sw.evaluate(() => chrome.storage.local.get('waitDefaultMin'));
+  const fits = await pg.evaluate(() => { const n = document.getElementById('snav'); return n.scrollWidth <= n.clientWidth && document.documentElement.scrollWidth <= 360; });
+  const pagesAfter = ctx.pages().length;
+  await sw.evaluate(() => chrome.storage.local.set({ waitDefaultMin: 10, popupView: 'main' }));
+  await pg.close();
+  assert(chips.length === 6, `chips: ${chips}`);
+  assert(pagesAfter === pagesBefore, 'the gear opened a new tab');
+  assert(saving === 'Saving…', `status while typing: ${saving}`);
+  assert(stored.waitDefaultMin === 12, `stored: ${JSON.stringify(stored)}`);
+  assert(fits, 'settings do not fit the 360 px popup');
   assert(!errors.length, errors.join('; '));
 });
 
