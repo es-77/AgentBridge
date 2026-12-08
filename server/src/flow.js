@@ -8,6 +8,8 @@ const ROLES = new Set(['button', 'link', 'textbox', 'searchbox', 'checkbox', 'ra
   'spinbutton', 'switch', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'treeitem', 'heading', 'img', 'cell', 'row',
   'columnheader', 'dialog', 'navigation', 'region', 'list', 'listitem', 'table', 'form', 'article', 'banner', 'main']);
 
+const normalizeUrl = (u) => (/^[a-z][a-z0-9+.-]*:/i.test(u) ? u : /^(localhost|127\.|\[::1\])/.test(u) ? `http://${u}` : `https://${u}`);
+
 export class FlowRecorder {
   constructor() {
     this.steps = [];
@@ -34,7 +36,14 @@ export class FlowRecorder {
     const step = { name, args: { ...args }, at: Date.now() };
     if (name === 'navigate') {
       const m = /^Tab (\d+): (\S+)/.exec(text);
-      if (m) { step.tabId = Number(m[1]); step.url = m[2]; }
+      if (m) {
+        step.tabId = Number(m[1]);
+        // still loading: the tab still shows the old address, so keep the one Claude asked for
+        step.url = /\(still loading\)/.test(text) && !/^(back|forward)$/.test(args.url) ? normalizeUrl(args.url) : m[2];
+      }
+      if (/^about:blank/.test(step.url || args.url)) return;
+      const prev = this.steps.at(-1);
+      if (prev?.name === 'navigate' && prev.url === step.url && (prev.tabId ?? prev.args.tabId) === (step.tabId ?? args.tabId)) return;
     }
     if (name === 'tabs_create') { const m = /Created tab (\d+)/.exec(text); if (m) step.tabId = Number(m[1]); }
     if (args.ref) step.target = this.refs.get(args.ref) || null;

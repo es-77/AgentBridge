@@ -60,6 +60,7 @@ const EXTRA = (port) => `<!doctype html><html><head><title>Extra</title></head><
 <x-shadow></x-shadow>
 <div id="rr"><button onclick="window.rrc=(window.rrc||0)+1">Rerender me</button></div>
 <table id="people"><thead><tr><th>Name</th><th>Age</th></tr></thead><tbody><tr><td>Ada</td><td>36</td></tr><tr><td>Linus</td><td>28</td></tr></tbody></table>
+<table id="cities"><tr><th rowspan="2">City</th><th colspan="2">City proper</th></tr><tr><th>Population</th><th>Area</th></tr><tr><td>Tokyo</td><td>13,515,271</td><td>2,191</td></tr></table>
 <ul id="fruits"><li><a href="/apple">Apple</a></li><li>Banana</li></ul>
 <button id="later" onclick="document.getElementById('spin').remove();setTimeout(()=>{const p=document.createElement('p');p.textContent='Arrived late';document.body.appendChild(p)},800)">Load later</button>
 <span id="spin">Loading…</span>
@@ -103,9 +104,9 @@ await sw.evaluate((port) => chrome.storage.local.set({ port }), PORT);
 assert(new URL(sw.url()).host === 'dmehgchfmkfakmcdiadkakfifmmjojjc', `unexpected extension id ${sw.url()}`);
 
 // ------------------------------------------------------------------ two MCP sessions
-async function mcp(name, sessionId = `test-${name}-${process.pid}`) {
+async function mcp(name, sessionId = `test-${name}-${process.pid}`, extraEnv = {}) {
   const transport = new StdioClientTransport({
-    command: process.execPath, args: [SERVER], env: { ...process.env, BRIDGE_PORT: String(PORT), BRIDGE_TOKEN: TOKEN, BRIDGE_SESSION_ID: sessionId }, stderr: 'pipe',
+    command: process.execPath, args: [SERVER], env: { ...process.env, BRIDGE_PORT: String(PORT), BRIDGE_TOKEN: TOKEN, BRIDGE_SESSION_ID: sessionId, ...extraEnv }, stderr: 'pipe',
   });
   const client = new Client({ name, version: '1' });
   await client.connect(transport);
@@ -419,6 +420,8 @@ await check('extract: biggest table as JSON, a table as CSV, a list with links',
   assert(/2 rows/.test(auto) && /"Name": "Ada"/.test(auto) && /"Age": "36"/.test(auto), auto);
   const csv = text(await call(A, 'extract', { tabId: xTab, selector: '#people', format: 'csv' }));
   assert(csv.includes('Name,Age\nAda,36\nLinus,28'), csv);
+  const two = text(await call(A, 'extract', { tabId: xTab, selector: '#cities', format: 'csv' }));
+  assert(two.includes('City,City proper / Population,City proper / Area\nTokyo,"13,515,271","2,191"'), two);
   const list = text(await call(A, 'extract', { tabId: xTab, selector: '#fruits' }));
   assert(/"text": "Apple"/.test(list) && /\/apple"/.test(list), list);
 });
@@ -861,6 +864,22 @@ await check('hub hand-over: session B keeps working after session A exits', asyn
   assert(ok, 'session B did not recover');
 });
 
+let C = null;
+await check('a newer server takes the hub over from an older one, and both keep working', async () => {
+  const hubBanner = async () => { try { return await (await fetch(`http://127.0.0.1:${PORT}/`)).text(); } catch { return ''; } };
+  assert((await hubBanner()).includes('v2'), `hub before: ${await hubBanner()}`);
+  C = await mcp('session-C', `test-session-C-${process.pid}`, { BRIDGE_HUB_VERSION: '99' });
+  assert(await soon(async () => (await hubBanner()).includes('v99'), 15000), `hub never handed over: ${await hubBanner()}`);
+  let okB = false, okC = false;
+  for (let i = 0; i < 30 && !(okB && okC); i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    if (!okB) { const r = await call(B, 'tabs_context'); okB = !r.isError && text(r).includes('tabId'); }
+    if (!okC) { const r = await call(C, 'tabs_context', { createIfEmpty: true }); okC = !r.isError && text(r).includes('tabId'); }
+  }
+  assert(okB && okC, `after hand-over B ok=${okB}, C ok=${okC}`);
+});
+
+await C?.close();
 await B.close();
 await ctx.close();
 web.close();
