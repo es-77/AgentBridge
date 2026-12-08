@@ -10,6 +10,11 @@ const ROLES = new Set(['button', 'link', 'textbox', 'searchbox', 'checkbox', 'ra
 
 const normalizeUrl = (u) => (/^[a-z][a-z0-9+.-]*:/i.test(u) ? u : /^(localhost|127\.|\[::1\])/.test(u) ? `http://${u}` : `https://${u}`);
 
+function leadWords(text) {
+  const lead = String(text).replace(/…$/, '').split(/[^\p{L}\p{N}\s,.-]/u)[0];
+  return lead.trim().split(/\s+/).slice(0, 6).join(' ');
+}
+
 export class FlowRecorder {
   constructor() {
     this.steps = [];
@@ -53,6 +58,23 @@ export class FlowRecorder {
 
   clear() { this.steps = []; }
 
+  // A CSS selector for the <iframe> that holds frame `id`. Its title when no other known frame shares it; else
+  // the narrowest piece of its address (host, then path, then path + query) that tells it apart. MDN, for one,
+  // has seven iframes all titled "runner" with the same path, differing only by host.
+  frameSelector(id) {
+    const f = this.frames.get(id);
+    if (!f) return 'iframe';
+    const others = [...this.frames].filter(([k]) => k !== id).map(([, o]) => o);
+    if (f.title && !others.some((o) => o.title === f.title)) return `iframe[title="${f.title}"]`;
+    let u;
+    try { u = new URL(f.url); } catch { return f.title ? `iframe[title="${f.title}"]` : 'iframe'; }
+    const same = others.filter((o) => !f.title || o.title === f.title).map((o) => { try { return new URL(o.url); } catch { return null; } }).filter(Boolean);
+    const t = f.title ? `[title="${f.title}"]` : '';
+    if (!same.some((o) => o.host === u.host)) return `iframe${t}[src*="//${u.host}/"]`;
+    if (!same.some((o) => o.pathname === u.pathname)) return `iframe${t}[src*="${u.pathname}"]`;
+    return `iframe${t}[src*="${(u.pathname + u.search).replace(/"/g, '\\"')}"]`;
+  }
+
   toScript() {
     const out = [];
     const pages = new Map(); // tabId -> variable
@@ -71,16 +93,16 @@ export class FlowRecorder {
       let base = p;
       if (fr) {
         // by the iframe's title when it has one, else by the path of its address (src may be relative)
-        const f = this.frames.get(fr[1]);
-        let sel = 'iframe';
-        if (f?.title) sel = `iframe[title="${f.title}"]`;
-        else if (f?.url) { try { sel = `iframe[src*="${new URL(f.url).pathname}"]`; } catch {} }
-        base = `${p}.frameLocator(${js(sel)})`;
+        base = `${p}.frameLocator(${js(this.frameSelector(fr[1]))})`;
       }
       if (!t) return null;
-      if (ROLES.has(t.role) && t.name) return `${base}.getByRole(${js(t.role)}, { name: ${js(t.name)}, exact: true })`;
+      // find/read_page cut long names with "…", and their text drops inline code and changes quotes, so match
+      // only the opening words, up to the first quote or symbol (at most six words).
+      const cut = /…$/.test(t.name || '');
+      const name = cut ? leadWords(t.name) : t.name;
+      if (ROLES.has(t.role) && name) return cut ? `${base}.getByRole(${js(t.role)}, { name: ${js(name)} }).first()` : `${base}.getByRole(${js(t.role)}, { name: ${js(name)}, exact: true })`;
       if (ROLES.has(t.role)) return `${base}.getByRole(${js(t.role)}).first()`;
-      if (t.name) return `${base}.getByText(${js(t.name)}, { exact: true })`;
+      if (name) return cut ? `${base}.getByText(${js(name)}).first()` : `${base}.getByText(${js(name)}, { exact: true })`;
       return null;
     };
     const key = (combo) => combo.split('+').map((k) => ({ cmd: 'Meta', command: 'Meta', meta: 'Meta', ctrl: 'Control', control: 'Control', alt: 'Alt', option: 'Alt', shift: 'Shift', enter: 'Enter', return: 'Enter', esc: 'Escape', escape: 'Escape', tab: 'Tab', space: 'Space', backspace: 'Backspace', delete: 'Delete', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', pageup: 'PageUp', pagedown: 'PageDown', home: 'Home', end: 'End' }[k.toLowerCase()] || (k.length === 1 ? k : k[0].toUpperCase() + k.slice(1)))).join('+');
