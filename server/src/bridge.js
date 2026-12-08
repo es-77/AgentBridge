@@ -23,8 +23,8 @@ function sameToken(a, b) {
 export class MultipleBrowsersError extends Error {}
 
 export class Bridge {
-  constructor({ port, token, sessionId, sessionLabel = '', extensionIds = [], log = () => {} }) {
-    Object.assign(this, { port, token, sessionId, sessionLabel, log });
+  constructor({ port, token, sessionId, sessionLabel = '', agentName = 'AI agent', extensionIds = [], log = () => {} }) {
+    Object.assign(this, { port, token, sessionId, sessionLabel, agentName, log });
     this.extensionOrigins = new Set(extensionIds.map((id) => `chrome-extension://${id}`));
     this.mode = null; // 'hub' | 'client'
     this.seq = 0;
@@ -72,8 +72,9 @@ export class Bridge {
       req.on('data', (c) => { body += c; if (body.length > 4096) req.destroy(); });
       req.on('end', () => {
         try {
-          const { sessionId, state, message } = JSON.parse(body);
-          if (typeof sessionId !== 'string' || !['working', 'idle', 'asking'].includes(state)) throw new Error('bad');
+          const { sessionId: raw, state, message } = JSON.parse(body);
+          if (typeof raw !== 'string' || !['working', 'idle', 'asking'].includes(state)) throw new Error('bad');
+          const sessionId = this.hookSession(raw);
           const text = typeof message === 'string' ? message.slice(0, 300) : '';
           for (const { ws } of this.extensions.values()) {
             if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'session-status', sessionId, state, message: text }));
@@ -86,6 +87,16 @@ export class Bridge {
     }
     res.writeHead(426);
     res.end(`chrome-bridge hub v${HUB_VERSION}\n`);
+  }
+
+  // A hook names a non-Claude session "<agent>:<folder hash>". If the server saw a different folder (Cursor may
+  // start it in your home folder) or no agent name, match by folder, then by agent, among connected sessions.
+  hookSession(id) {
+    const known = new Set([...this.clients.values(), this.mode === 'hub' ? this.sessionId : null].filter(Boolean));
+    if (known.has(id) || !id.includes(':')) return id;
+    const [agent, ws] = id.split(':');
+    const ids = [...known];
+    return (ws && ids.find((k) => k.endsWith(`:${ws}`))) || ids.find((k) => k === `${agent}:`) || id;
   }
 
   listen() {
@@ -161,7 +172,7 @@ export class Bridge {
       } else if (role === 'client') {
         if (msg.type === 'call') {
           try {
-            const result = await this.hubCall(msg.sessionId, msg.browserId, msg.tool, msg.args, msg.timeoutMs, msg.label);
+            const result = await this.hubCall(msg.sessionId, msg.browserId, msg.tool, msg.args, msg.timeoutMs, msg.label, msg.agent);
             ws.send(JSON.stringify({ type: 'result', id: msg.id, ok: true, result }));
           } catch (e) {
             ws.send(JSON.stringify({ type: 'result', id: msg.id, ok: false, error: e.message, multiple: e instanceof MultipleBrowsersError }));
@@ -242,7 +253,7 @@ export class Bridge {
     return [...this.extensions.values()][0];
   }
 
-  hubCall(sessionId, browserId, tool, args, timeoutMs = 60000, label = '') {
+  hubCall(sessionId, browserId, tool, args, timeoutMs = 60000, label = '', agent = '') {
     const ext = this.pickBrowser(browserId);
     if (this.sessionBrowser.get(sessionId) !== ext.info.deviceId) {
       this.sessionBrowser.set(sessionId, ext.info.deviceId);
@@ -255,7 +266,7 @@ export class Bridge {
         reject(new Error(`The browser did not answer "${tool}" within ${Math.round(timeoutMs / 1000)} s. A JavaScript dialog or a frozen page may be blocking it.`));
       }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer, browserId: ext.info.deviceId });
-      ext.ws.send(JSON.stringify({ type: 'call', id, sessionId, label, tool, args }));
+      ext.ws.send(JSON.stringify({ type: 'call', id, sessionId, label, agent, tool, args }));
     });
   }
 
@@ -335,8 +346,8 @@ export class Bridge {
 
   async call(browserId, tool, args = {}, timeoutMs = 60000) {
     await this.ready;
-    if (this.mode === 'hub') return this.hubCall(this.sessionId, browserId, tool, args, timeoutMs, this.sessionLabel);
-    return this.clientRequest({ type: 'call', sessionId: this.sessionId, label: this.sessionLabel, browserId, tool, args, timeoutMs }, timeoutMs);
+    if (this.mode === 'hub') return this.hubCall(this.sessionId, browserId, tool, args, timeoutMs, this.sessionLabel, this.agentName);
+    return this.clientRequest({ type: 'call', sessionId: this.sessionId, label: this.sessionLabel, agent: this.agentName, browserId, tool, args, timeoutMs }, timeoutMs);
   }
 
   // Settings the user chose in the browser's settings page; {} until the extension has sent them.

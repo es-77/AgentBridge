@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-// chrome-bridge MCP server (stdio). Add to Claude Code with:
-//   claude mcp add chrome-bridge -s user -- node /absolute/path/to/projects/chrome-bridge/server/src/index.js
-import crypto from 'node:crypto';
+// chrome-bridge MCP server (stdio), for any MCP client: Claude Code, Cursor, Codex, Gemini CLI, Qoder, ...
+// Setup per agent is in the README. Claude Code: claude mcp add chrome-bridge -s user -- node <abs>/server/src/index.js
 import path from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -9,14 +8,21 @@ import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprot
 import { PORT, getToken, EXTENSION_IDS } from './config.js';
 import { Bridge } from './bridge.js';
 import { Tools, TOOL_DEFS } from './tools.js';
+import { agentKey, agentName, sessionFor } from './agent.js';
 
 const log = (...a) => process.stderr.write(`[chrome-bridge] ${a.join(' ')}\n`);
-// One Claude Code session = one tab group, even when Claude Code restarts this server (it does after a crash or a
-// kill), so the id comes from the Claude Code session, not from this process. Other MCP clients get a random one.
-const sessionId = process.env.BRIDGE_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || crypto.randomUUID();
-// Fallback name for this session's tab group until Claude names it or opens a site: the project folder.
-const sessionLabel = (process.env.BRIDGE_SESSION_NAME || path.basename(process.cwd()) || '').slice(0, 30);
-const bridge = new Bridge({ port: PORT, token: getToken(), sessionId, sessionLabel, extensionIds: EXTENSION_IDS, log });
+// One agent session = one tab group, even when the agent restarts this server (after a crash or a kill), so the
+// id never comes from this process. Claude Code passes its session id. Other agents: "<agent>:<project folder>"
+// (see agent.js), which their hooks can work out too. BRIDGE_AGENT names the agent (the README sets it per agent);
+// without it the name comes from the MCP client once it connects, for display only.
+const envAgent = agentKey(process.env.BRIDGE_AGENT);
+const claude = (!envAgent || envAgent === 'claude') && !!process.env.CLAUDE_CODE_SESSION_ID;
+const agent = envAgent || (claude ? 'claude' : '');
+const workspace = process.env.BRIDGE_WORKSPACE && !/\$\{/.test(process.env.BRIDGE_WORKSPACE) ? process.env.BRIDGE_WORKSPACE : process.cwd();
+const sessionId = process.env.BRIDGE_SESSION_ID || (claude ? process.env.CLAUDE_CODE_SESSION_ID : sessionFor(agent, workspace));
+// Fallback name for this session's tab group until the agent names it or opens a site: the project folder.
+const sessionLabel = (process.env.BRIDGE_SESSION_NAME || path.basename(workspace) || '').slice(0, 30);
+const bridge = new Bridge({ port: PORT, token: getToken(), sessionId, sessionLabel, agentName: agentName(agent), extensionIds: EXTENSION_IDS, log });
 bridge.ready.catch((e) => log(e.message));
 const tools = new Tools(bridge, log);
 
@@ -32,6 +38,8 @@ const INSTRUCTIONS = `Chrome Bridge drives the user's real Chrome (their own log
 - If calls keep failing after 2-3 tries, stop and ask the user instead of looping.`;
 
 const server = new Server({ name: 'chrome-bridge', version: '0.1.0' }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
+// No BRIDGE_AGENT: name the agent after the MCP client ("cursor-vscode" -> Cursor) for the chip and alerts.
+server.oninitialized = () => { if (!agent) bridge.agentName = agentName(agentKey(server.getClientVersion()?.name)); };
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOL_DEFS }));
 

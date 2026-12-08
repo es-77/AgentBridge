@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "MCP server that lets Claude drive your real Chrome through the Chrome Bridge extension",
+  "description": "MCP server that lets any coding agent drive your real Chrome through the Chrome Bridge extension",
   "bin": {
     "chrome-bridge": "src/index.js"
   },

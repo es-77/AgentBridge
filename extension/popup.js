@@ -73,13 +73,13 @@ async function render() {
   $('hero').classList.toggle('paused', s.paused);
   $('num').textContent = count;
   $('bname').textContent = s.browserName || 'This Chrome';
-  $('unit').textContent = `Claude session${count === 1 ? '' : 's'} using this Chrome`;
+  $('unit').textContent = `agent session${count === 1 ? '' : 's'} using this Chrome`;
   $('meta').textContent = connected
-    ? `${total} connected in all · tell Claude "use ${s.browserName || 'this Chrome'}" · port ${s.port}`
-    : `Start Claude Code and it connects by itself · port ${s.port}`;
+    ? `${total} connected in all · tell your agent "use ${s.browserName || 'this Chrome'}" · port ${s.port}`
+    : `Start your coding agent and it connects by itself · port ${s.port}`;
 
   $('switch').classList.toggle('on', !s.paused);
-  $('swTxt').textContent = s.paused ? 'Claude is paused' : 'Claude can act';
+  $('swTxt').textContent = s.paused ? 'Agents are paused' : 'Agents can act';
   $('swSub').textContent = s.paused ? 'Every action is refused' : 'Turn off to stop every action';
 
   ui.render(s);
@@ -89,7 +89,7 @@ async function render() {
 
   const log = $('log');
   if (!activity.length) {
-    log.innerHTML = `<div class="empty">${ICONS.cursor.replace('<svg ', '<svg width="30" height="30" ')}Nothing yet. Claude's actions show up here.</div>`;
+    log.innerHTML = `<div class="empty">${ICONS.cursor.replace('<svg ', '<svg width="30" height="30" ')}Nothing yet. Your agent's actions show up here.</div>`;
   } else {
     log.replaceChildren(...activity.slice(0, 60).map((a) => {
       const li = document.createElement('li');
@@ -104,17 +104,17 @@ async function render() {
 // One row per Claude session with a tab group in this Chrome: what it is doing now, and Show / Stop.
 const STATES = {
   working: ['◐', 'Working'], idle: ['💤', 'Idle'], waiting: ['🟠', 'Needs you in its tab'],
-  asking: ['🔔', 'Asking you in Claude Code'], stopped: ['⏸', 'Stopped by you'],
+  asking: ['🔔', 'Asking for permission'], stopped: ['⏸', 'Stopped by you'],
 };
 function renderSessions(list) {
   $('sesswrap').hidden = !list.length;
   $('sess').replaceChildren(...list.map((x) => {
-    const [icon, label] = x.state === 'idle' && x.hooked ? ['💬', 'Your turn: reply in Claude Code'] : STATES[x.state] || STATES.idle;
+    const [icon, label] = x.state === 'idle' && x.hooked ? ['💬', 'Your turn: it finished and waits for you'] : STATES[x.state] || STATES.idle;
     const li = document.createElement('li');
     li.dataset.session = x.sessionId;
     li.innerHTML = `<div class="st ${x.state}"></div><div class="body"><div class="what"></div><div class="where"></div></div><div class="acts"><button class="show">Show</button><button class="stop"></button></div>`;
     li.querySelector('.st').textContent = icon;
-    li.querySelector('.what').textContent = x.name;
+    li.querySelector('.what').textContent = `${x.agent || 'Agent'} · ${x.name}`;
     li.querySelector('.where').textContent = label + (x.last ? ` · ${ago(x.last)} ago` : '');
     const stop = li.querySelector('.stop');
     stop.textContent = x.state === 'stopped' ? 'Resume' : 'Stop';

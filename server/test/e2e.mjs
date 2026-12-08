@@ -106,7 +106,7 @@ assert(new URL(sw.url()).host === 'dmehgchfmkfakmcdiadkakfifmmjojjc', `unexpecte
 // ------------------------------------------------------------------ two MCP sessions
 async function mcp(name, sessionId = `test-${name}-${process.pid}`, extraEnv = {}) {
   const transport = new StdioClientTransport({
-    command: process.execPath, args: [SERVER], env: { ...process.env, BRIDGE_PORT: String(PORT), BRIDGE_TOKEN: TOKEN, BRIDGE_SESSION_ID: sessionId, ...extraEnv }, stderr: 'pipe',
+    command: process.execPath, args: [SERVER], env: { ...process.env, BRIDGE_PORT: String(PORT), BRIDGE_TOKEN: TOKEN, BRIDGE_SESSION_ID: sessionId, BRIDGE_AGENT: 'claude', ...extraEnv }, stderr: 'pipe',
   });
   const client = new Client({ name, version: '1' });
   await client.connect(transport);
@@ -462,8 +462,8 @@ await check('emulate: phone screen, dark mode, then reset', async () => {
 });
 
 const chipOf = (id) => sw.evaluate(async (id) => (await chrome.tabGroups.get((await chrome.tabs.get(id)).groupId)).title, id);
-const hook = (event, payload) => new Promise((resolve) => {
-  const p = spawn(process.execPath, [path.resolve(HERE, '../src/hook.js'), event], { env: { ...process.env, BRIDGE_PORT: String(PORT), BRIDGE_TOKEN: TOKEN } });
+const hook = (event, payload, extra = []) => new Promise((resolve) => {
+  const p = spawn(process.execPath, [path.resolve(HERE, '../src/hook.js'), event, ...extra], { env: { ...process.env, BRIDGE_PORT: String(PORT), BRIDGE_TOKEN: TOKEN } });
   p.on('exit', resolve);
   p.stdin.end(JSON.stringify(payload));
 });
@@ -496,6 +496,23 @@ await check('hooks raise a desktop notification for "your turn" and for a permis
   await hook('stop', { session_id: A_ID });
 });
 
+await check('another agent (Cursor): its name on the chip, and its hooks reach it by project folder', async () => {
+  const { sessionFor } = await import('../src/agent.js');
+  const K = await mcp('session-K', '', { BRIDGE_AGENT: 'cursor', BRIDGE_WORKSPACE: OUT });
+  const kTab = Number(/Created tab (\d+)/.exec(text(await call(K, 'tabs_create')))[1]);
+  await call(K, 'navigate', { tabId: kTab, url: EXTRA_URL });
+  assert(await soon(async () => /Cursor · /.test(await chipOf(kTab))), `chip: ${await chipOf(kTab)}`);
+  const id = sessionFor('cursor', OUT);
+  const note = () => sw.evaluate((n) => new Promise((r) => chrome.notifications.getAll((all) => r(!!all[n]))), `cb-sess-${id}`);
+  await hook('prompt', { conversation_id: 'c1', workspace_roots: [OUT] }, ['--agent', 'cursor']);
+  assert(await soon(async () => /^[◐◓◑◒] Cursor · /u.test(await chipOf(kTab))), `after prompt: ${await chipOf(kTab)}`);
+  await hook('stop', { conversation_id: 'c1', workspace_roots: [OUT], status: 'completed' }, ['--agent', 'cursor']);
+  assert(await soon(async () => (await chipOf(kTab)).startsWith('💤 Cursor · ')), `after stop: ${await chipOf(kTab)}`);
+  assert(await soon(note), 'no "Cursor finished" notification');
+  await call(K, 'tabs_close', { tabId: kTab });
+  await K.close();
+});
+
 await check('popup lists the session; Stop refuses its calls and Resume lets them through', async () => {
   const id = new URL(sw.url()).host;
   const pg = await ctx.newPage();
@@ -505,7 +522,7 @@ await check('popup lists the session; Stop refuses its calls and Resume lets the
   await pg.click(`${row} .stop`);
   assert(await soon(async () => (await chipOf(xTab)).startsWith('⏸ ')), `chip: ${await chipOf(xTab)}`);
   const refused = await call(A, 'read_page', { tabId: xTab });
-  assert(refused.isError && /stopped this Claude session/.test(text(refused)), text(refused));
+  assert(refused.isError && /stopped this session/.test(text(refused)), text(refused));
   await pg.waitForSelector(`${row} .stop:text("Resume")`);
   await pg.click(`${row} .stop`);
   await soon(async () => !(await chipOf(xTab)).startsWith('⏸ '));
@@ -757,7 +774,7 @@ await check('wait_for_user: the banner comes back after the page reloads, and Do
 });
 
 await check('wait_for_user: Done pressed after Claude stopped waiting says it was not sent', async () => {
-  await inPage(tabId, 'attention', { on: true, message: 'Stale banner' }); // a banner with no wait behind it
+  await inPage(tabId, 'attention', { on: true, message: 'Stale banner', agent: 'Claude' }); // a banner with no wait behind it
   await clickDone(tabId);
   assert(await until(async () => ((await inPage(tabId, 'askTexts')) || []).some((t) => t.includes('Not sent to Claude'))), 'no "not sent" notice');
 });

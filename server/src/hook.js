@@ -1,16 +1,27 @@
 #!/usr/bin/env node
-// Claude Code hook: tells the chrome-bridge hub what this Claude session is doing, so its tab group chip is exact
-// (◐ working, 💤 idle, 🔔 asking you in Claude Code) instead of guessed from browser activity.
-// Installed by `npm run hooks -- install` (server/scripts/hooks.mjs) as:
-//   UserPromptSubmit -> hook.js prompt        Stop -> hook.js stop        Notification -> hook.js notification
+// Coding-agent hook: tells the chrome-bridge hub what an agent session is doing, so its tab group chip is exact
+// (◐ working, 💤 your turn, 🔔 asking for permission) and the desktop notifications fire. Works for Claude Code,
+// Codex, Gemini CLI and Cursor; `npm run hooks -- install --agent <name>` (server/scripts/hooks.mjs) wires it up:
+//   hook.js prompt   a turn starts            hook.js stop   the agent finished and waits for you
+//   hook.js ask      a permission prompt      hook.js notification   Claude/Gemini notification (permission or idle)
+//   --agent <name>   for agents other than Claude Code (their session id comes from the project folder)
 // It never fails the hook: no hub, a bad input or a timeout all just exit 0.
 import http from 'node:http';
 import { PORT, getToken } from './config.js';
+import { agentKey, sessionFor } from './agent.js';
 
-const event = process.argv[2];
+const args = process.argv.slice(2);
+const ai = args.indexOf('--agent');
+const agent = ai >= 0 ? agentKey(args[ai + 1]) : 'claude';
+const event = args.find((a, i) => !a.startsWith('--') && (ai < 0 || i !== ai + 1));
+
+// Some agents read the hook's stdout: Cursor's beforeSubmitPrompt wants a decision, Gemini wants JSON.
+const reply = agent === 'cursor' && event === 'prompt' ? '{"continue":true}' : agent === 'gemini' ? '{}' : '';
+const done = () => { if (reply) process.stdout.write(reply + '\n'); process.exit(0); };
+
 let input = '';
 let sent = false;
-setTimeout(() => process.exit(0), 1500).unref();
+setTimeout(done, 1500).unref();
 process.stdin.on('data', (d) => { input += d; });
 process.stdin.on('end', send);
 process.stdin.on('error', send);
@@ -21,23 +32,28 @@ function send() {
   sent = true;
   let data = {};
   try { data = JSON.parse(input || '{}'); } catch {}
-  const sessionId = data.session_id || process.env.CLAUDE_CODE_SESSION_ID;
+  const sessionId = agent === 'claude'
+    ? data.session_id || process.env.CLAUDE_CODE_SESSION_ID
+    : sessionFor(agent, data.cwd || data.workspace_roots?.[0] || process.cwd());
+  const permission = /permission|approv|allow/i.test(String(data.message || '')) || data.notification_type === 'ToolPermission';
   const state = event === 'prompt' ? 'working'
     : event === 'stop' ? 'idle'
-    : event === 'notification' ? (/permission|approv|allow/i.test(String(data.message || '')) ? 'asking' : 'idle')
+    : event === 'ask' ? 'asking'
+    : event === 'notification' ? (permission ? 'asking' : 'idle')
     : null;
-  if (!sessionId || !state) process.exit(0);
+  if (!sessionId || !state) done();
   let token;
-  try { token = getToken(); } catch { process.exit(0); }
-  // For the desktop notification: what Claude asked (Notification) or the start of its last reply (Stop).
-  const said = event === 'notification' ? data.message : event === 'stop' ? data.last_assistant_message : '';
+  try { token = getToken(); } catch { done(); }
+  // For the desktop notification: what the agent asked, or the start of its last reply.
+  const said = data.message || data.last_assistant_message || data.prompt_response || data.text
+    || (event === 'ask' && data.tool_name ? `Allow ${data.tool_name}?` : '');
   const message = String(said || '').replace(/\s+/g, ' ').trim().slice(0, 240);
   const body = JSON.stringify({ sessionId, state, message });
   const req = http.request({
     host: '127.0.0.1', port: PORT, path: '/session-status', method: 'POST', timeout: 800,
     headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'x-bridge-token': token },
-  }, (res) => { res.resume(); res.on('end', () => process.exit(0)); });
-  req.on('error', () => process.exit(0));
-  req.on('timeout', () => { req.destroy(); process.exit(0); });
+  }, (res) => { res.resume(); res.on('end', done); });
+  req.on('error', done);
+  req.on('timeout', () => { req.destroy(); done(); });
   req.end(body);
 }

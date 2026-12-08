@@ -7,14 +7,14 @@ export function autosaveStatus(node) {
     node.lastChild.textContent = text;
     node.title = title;
   };
-  show('idle', 'Auto-save on', 'Every change saves itself and applies to Claude\'s next action.');
+  show('idle', 'Auto-save on', 'Every change saves itself and applies to the agent\'s next action.');
   return (state, detail) => {
     clearTimeout(timer);
     if (state === 'saving') show('saving', 'Saving…');
     else if (state === 'error') show('error', 'Not saved', detail || '');
     else {
       show('saved', 'Saved');
-      timer = setTimeout(() => show('idle', 'Auto-save on', 'Every change saves itself and applies to Claude\'s next action.'), 2500);
+      timer = setTimeout(() => show('idle', 'Auto-save on', 'Every change saves itself and applies to the agent\'s next action.'), 2500);
     }
   };
 }

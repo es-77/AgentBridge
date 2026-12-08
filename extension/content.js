@@ -461,25 +461,30 @@
   let ask = null;
   let flashTimer = null;
   let realTitle = '';
-  const FLAG = '🟠 Claude needs you';
-  function attention({ on, message, flash = true }) {
+  let FLAG = '🟠 Needs you';
+  let who = 'The agent'; // Claude, Cursor, Codex, ... as the worker says
+  function attention({ on, message, flash = true, agent }) {
     const o = overlayRoot();
     if (ask) { ask.remove(); ask = null; }
     clearInterval(flashTimer);
     if (document.title === FLAG) document.title = realTitle;
     if (!on) return true;
+    if (agent) who = agent;
+    FLAG = `🟠 ${who} needs you`;
     o.host.style.visibility = 'visible';
     ask = document.createElement('div');
     ask.className = 'ask';
-    ask.innerHTML = '<div><b>Claude needs you</b><span></span></div><button>Done, hand back to Claude</button>';
+    ask.innerHTML = '<div><b></b><span></span></div><button></button>';
+    ask.querySelector('b').textContent = `${who} needs you`;
+    ask.querySelector('button').textContent = `Done, hand back to ${who}`;
     ask.querySelector('span').textContent = message || 'Please take over in this tab.';
     ask.querySelector('button').addEventListener('click', (e) => {
       if (!e.isTrusted) return; // only a real click by the user
       attention({ on: false });
       // The worker answers whether Claude was still waiting; if not, say so rather than pretend it was heard.
       chrome.runtime.sendMessage({ type: 'user-done' }).then((r) => {
-        if (!r?.ok) notice('Claude had already stopped waiting here, so it did not get this. Tell it in chat that you are done.');
-      }, () => notice('Chrome Bridge was restarted, so Claude did not get this. Tell it in chat that you are done.'));
+        if (!r?.ok) notice(`${who} had already stopped waiting here, so it did not get this. Tell it in chat that you are done.`);
+      }, () => notice(`Chrome Bridge was restarted, so ${who} did not get this. Tell it in chat that you are done.`));
     });
     o.root.appendChild(ask);
     realTitle = document.title;
@@ -498,7 +503,8 @@
     const n = document.createElement('div');
     n.className = 'ask';
     n.style.animation = 'none';
-    n.innerHTML = '<div><b>Not sent to Claude</b><span></span></div><button>OK</button>';
+    n.innerHTML = '<div><b></b><span></span></div><button>OK</button>';
+    n.querySelector('b').textContent = `Not sent to ${who}`;
     n.querySelector('span').textContent = text;
     n.querySelector('button').addEventListener('click', () => n.remove());
     o.root.appendChild(n);
