@@ -1,0 +1,48 @@
+feature,area,priority,original,clone,notes
+Local MCP server Claude Code can add with one command,connection,must,yes,yes,original uses native messaging + cloud bridge; ours stdio MCP + localhost WebSocket
+Extension connects with a shared token and auto-reconnects,connection,must,yes,yes,
+Service worker stays alive during long sessions,connection,must,yes,yes,original documents idle drops; we ping every 20 s + alarm reconnect
+Several Claude Code sessions share one browser,connection,must,yes,yes,first server process is the hub; later ones relay through it
+One coloured tab group per session,tabs,must,yes,yes,
+tabs_context with createIfEmpty,tabs,must,yes,yes,
+tabs_create / tabs_close limited to the session group,tabs,must,yes,yes,
+navigate (url / back / forward) waits for load,navigation,must,yes,yes,
+computer: left/right/double/triple click by coordinate or ref,input,must,yes,yes,
+computer: type and key combos (cmd/ctrl/alt/shift + repeat),input,must,yes,yes,mac editing commands for cmd+a/c/v/x/z
+computer: scroll / scroll_to / drag / hover / wait,input,must,yes,yes,
+computer: screenshot with scale + zoom region,vision,must,yes,yes,coordinates always in viewport CSS pixels
+read_page accessibility tree with refs (filter / depth / ref_id / max_chars),reading,must,yes,yes,
+find elements by description,reading,must,yes,partial,original uses a model; ours is keyword + role scoring
+form_input (text / select / checkbox / radio / contenteditable),forms,must,yes,yes,works with React-controlled inputs
+get_page_text article-first,reading,must,yes,yes,
+javascript_tool with REPL semantics and top-level await,devtools,must,yes,yes,
+read_console_messages with pattern / onlyErrors / clear,devtools,must,yes,yes,
+read_network_requests with urlPattern / redaction / cross-domain clear,devtools,must,yes,yes,
+resize_window,window,must,yes,yes,
+file_upload from disk with 10 MB cap and credential-file refusal,uploads,must,yes,yes,
+upload_image of a recent screenshot to an input or drop target,uploads,must,yes,yes,
+browser_batch sequential actions stop on first error,batching,must,yes,yes,
+list_connected_browsers / select_browser,multi-browser,must,yes,yes,
+gif_creator start / stop / export / clear,recording,should,yes,partial,ours: click circles + progress bar; no text labels or watermark
+Save screenshot to disk,vision,should,yes,yes,
+Blocked sites list (never open / act),safety,should,yes,yes,original also blocks adult + piracy categories
+Refuse chrome:// / extension / javascript: URLs,safety,should,yes,yes,
+Kill switch: pause all actions from the popup,safety,should,yes,yes,
+Activity log of recent actions with action_summary,safety,should,yes,yes,
+Mask password field values in read_page,safety,should,yes,yes,original hides passwords / cards / OTPs from Claude
+Popup showing connection status and connected sessions,ui,should,yes,yes,
+Close the tab group when the session ends,tabs,should,yes,partial,ours: empty tabs closed when the MCP process exits
+Per-site approval prompt (allow once / always / deny),safety,could,yes,no,v2 - Claude Code's own MCP permission prompts cover this for now
+switch_browser confirm-in-every-browser flow,multi-browser,could,yes,no,
+iframe content in read_page / find,reading,could,yes,no,v0.1 reads the top frame only
+Remote browser over a relay (other machine),connection,could,yes,no,needs a hosted relay
+Downloads tool,files,could,yes,no,
+Safety classifiers for prompt injection,safety,skip,yes,skip,Anthropic's models; replaced by hard rules + Claude Code permissions
+claude.ai account sign-in and org matching,connection,skip,yes,skip,local token instead
+Side panel chat,ui,skip,yes,skip,out of slice
+Cowork sessions,ui,skip,yes,skip,out of slice
+Shortcuts and scheduled tasks,automation,skip,yes,skip,Claude Code /loop and /schedule cover this
+Workflow recording (teach by demo),automation,skip,yes,skip,out of slice
+1Password sign-in,credentials,skip,yes,skip,partner integration
+Contextual suggestions per site,ui,skip,yes,skip,out of slice
+Branding and name,brand,skip,yes,skip,"ours is ""Chrome Bridge"""

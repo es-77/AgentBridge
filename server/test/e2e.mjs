@@ -1,0 +1,428 @@
+// End-to-end test: loads the real extension into Playwright's Chromium, starts two MCP server processes
+// (hub + client) and drives a local test page through every tool. Run: npm test (from server/).
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { WebSocket } from 'ws';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const SERVER = path.resolve(HERE, '../src/index.js');
+const EXT = path.resolve(HERE, '../../extension');
+const OUT = path.join(HERE, 'out');
+const PORT = 18765;
+const TOKEN = 'e2e-token-' + Math.random().toString(36).slice(2);
+fs.mkdirSync(OUT, { recursive: true });
+
+let passed = 0;
+const failures = [];
+async function check(name, fn) {
+  try { await fn(); passed++; console.log('  ok  ', name); } catch (e) { failures.push(name); console.log('  FAIL', name, '\n       ', e.message.split('\n').slice(0, 4).join('\n        ')); }
+}
+const assert = (c, m) => { if (!c) throw new Error(m); };
+const text = (res) => res.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n');
+
+// ------------------------------------------------------------------ test page
+const PAGE = `<!doctype html><html><head><title>Bridge Test</title><style>body{font:16px sans-serif;margin:0;padding:20px}
+#tall{height:2000px;background:linear-gradient(#fff,#ddd)} #low{display:block;margin-top:20px;width:200px;height:60px}</style></head><body>
+<h1>Bridge test page</h1>
+<button id="btn" onclick="window.clicks=(window.clicks||0)+1;this.textContent='Clicked '+window.clicks;console.log('button-clicked', window.clicks)">Click me</button>
+<label for="name">Name</label><input id="name" placeholder="Your name">
+<label for="pw">Password</label><input id="pw" type="password" value="hunter2">
+<select id="color" aria-label="Colour"><option value="r">Red</option><option value="g">Green</option></select>
+<label><input id="agree" type="checkbox"> I agree</label>
+<input id="file" type="file" aria-label="Upload file" multiple>
+<div id="dz" style="width:200px;height:80px;border:2px dashed #999">Drop here</div>
+<button id="alert" onclick="alert('hi');document.title='after alert'">Alert</button>
+<button id="fetch" onclick="fetch('/api/data?token=SECRET123&q=1').then(r=>r.json()).then(j=>{window.apiOk=j.ok})">Load data</button>
+<div role="button" tabindex="0" id="fake" onclick="this.dataset.hit=1">Fake button</div>
+<form id="wikiform" title="Site search"><input name="title" placeholder="Search the wiki"></form>
+<article><p>Some article text for get_page_text.</p></article>
+<div id="tall"></div>
+<button id="low" onclick="window.lowClicked=true">Low button</button>
+<script>
+window.inputEvents=0; document.getElementById('name').addEventListener('input',()=>window.inputEvents++);
+document.getElementById('dz').addEventListener('dragover',e=>e.preventDefault());
+document.getElementById('dz').addEventListener('drop',e=>{e.preventDefault();window.dropped=[...e.dataTransfer.files].map(f=>f.name+':'+f.size)});
+console.error('boot-error-marker');
+</script></body></html>`;
+const web = http.createServer((req, res) => {
+  if (req.url.startsWith('/api/')) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"ok":true}'); }
+  res.writeHead(200, { 'content-type': 'text/html' }); res.end(PAGE);
+});
+await new Promise((r) => web.listen(0, '127.0.0.1', r));
+const SITE = `http://127.0.0.1:${web.address().port}/`;
+
+// ------------------------------------------------------------------ browser with the extension
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-profile-'));
+const ctx = await chromium.launchPersistentContext(profile, {
+  channel: 'chromium', headless: true, viewport: null,
+  args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, '--window-size=1280,900'],
+});
+let [sw] = ctx.serviceWorkers();
+if (!sw) sw = await ctx.waitForEvent('serviceworker');
+for (let i = 0; i < 50 && !(await sw.evaluate(() => !!globalThis.chrome?.storage?.local)); i++) await new Promise((r) => setTimeout(r, 100));
+// No login: only the port is changed for the test (the real default is 8765). The extension pairs by its fixed ID.
+await sw.evaluate((port) => chrome.storage.local.set({ port }), PORT);
+assert(new URL(sw.url()).host === 'dmehgchfmkfakmcdiadkakfifmmjojjc', `unexpected extension id ${sw.url()}`);
+
+// ------------------------------------------------------------------ two MCP sessions
+async function mcp(name) {
+  const transport = new StdioClientTransport({
+    command: process.execPath, args: [SERVER], env: { ...process.env, BRIDGE_PORT: String(PORT), BRIDGE_TOKEN: TOKEN }, stderr: 'pipe',
+  });
+  const client = new Client({ name, version: '1' });
+  await client.connect(transport);
+  transport.stderr?.on('data', (d) => process.env.DEBUG && process.stderr.write(`[${name}] ${d}`));
+  return client;
+}
+const A = await mcp('session-A');
+const timings = {};
+const call = async (c, name, args = {}) => {
+  const t0 = performance.now();
+  const r = await c.callTool({ name, arguments: args });
+  const key = name === 'computer' ? `computer.${args.action}` : name;
+  (timings[key] ||= []).push(performance.now() - t0);
+  return r;
+};
+
+let connected = false;
+for (let i = 0; i < 40 && !connected; i++) {
+  const r = await call(A, 'list_connected_browsers');
+  connected = text(r).includes('deviceId');
+  if (!connected) await new Promise((r) => setTimeout(r, 500));
+}
+console.log(`\nChrome Bridge e2e against ${SITE}\n`);
+
+let tabId;
+const js = async (code) => text(await call(A, 'javascript_tool', { tabId, text: code }));
+const refOf = (tree, re) => { const line = tree.split('\n').find((l) => re.test(l)); assert(line, `no line matching ${re} in:\n${tree.slice(0, 1500)}`); return line.match(/\[(ref_\d+)\]/)[1]; };
+
+await check('extension connects to the hub', async () => assert(connected, 'browser never connected'));
+
+await check('tools are listed', async () => {
+  const { tools } = await A.listTools();
+  assert(tools.length === 19, `expected 19 tools, got ${tools.length}`);
+});
+
+await check('tabs_context createIfEmpty opens a group', async () => {
+  const r = await call(A, 'tabs_context', { createIfEmpty: true });
+  const j = JSON.parse(text(r));
+  tabId = j.tabs[0].tabId;
+  assert(tabId, 'no tab id');
+});
+
+await check('navigate loads the page', async () => {
+  const r = await call(A, 'navigate', { tabId, url: SITE });
+  assert(text(r).includes('Bridge Test'), text(r));
+});
+
+const groupTitles = () => sw.evaluate(async () => (await chrome.tabGroups.query({})).map((g) => g.title));
+await check('group is named after the site it is on', async () => {
+  const titles = await groupTitles();
+  assert(titles.includes('Claude · 127.0.0.1'), JSON.stringify(titles));
+});
+
+let tree;
+await check('read_page interactive lists controls with refs and hides passwords', async () => {
+  tree = text(await call(A, 'read_page', { tabId, filter: 'interactive' }));
+  for (const re of [/button "Click me"/, /textbox "Name"/, /combobox "Colour"/, /checkbox "I agree"/, /Fake button/, /button "Upload file"/]) refOf(tree, re);
+  assert(!tree.includes('hunter2') && tree.includes('value=[hidden]'), 'password leaked or not marked');
+  assert(/button "Low button".*offscreen/.test(tree), 'offscreen flag missing');
+});
+
+await check('read_page all includes headings and text', async () => {
+  const t = text(await call(A, 'read_page', { tabId }));
+  assert(/heading "Bridge test page".*level=1/.test(t) && t.includes('text "Some article text'), t.slice(0, 800));
+});
+
+await check('read_page max_chars truncates with a note', async () => {
+  const t = text(await call(A, 'read_page', { tabId, max_chars: 200 }));
+  assert(t.includes('[truncated'), t);
+});
+
+await check('computer left_click by ref', async () => {
+  await call(A, 'computer', { tabId, action: 'left_click', ref: refOf(tree, /button "Click me"/), action_summary: 'Clicks test button' });
+  assert((await js('window.clicks')) === '1', 'click did not register');
+});
+
+await check('actions return an automatic screenshot of the result', async () => {
+  const r = await call(A, 'computer', { tabId, action: 'hover', ref: refOf(tree, /button "Click me"/) });
+  assert(r.content.some((c) => c.type === 'image') && text(r).includes('Page after this action'), text(r));
+  const ro = await call(A, 'read_page', { tabId, filter: 'interactive' });
+  assert(!ro.content.some((c) => c.type === 'image'), 'read-only tool should not attach a screenshot');
+});
+
+await check('errors return a screenshot so Claude can see what went wrong', async () => {
+  const r = await call(A, 'computer', { tabId, action: 'left_click', ref: 'ref_99999' });
+  assert(r.isError && r.content.some((c) => c.type === 'image') && text(r).includes('Page at the time of the error'), text(r));
+});
+
+const tryConnect = (headers, hello) => new Promise((resolve) => {
+  const ws = new WebSocket(`ws://127.0.0.1:${PORT}`, { headers });
+  ws.on('open', () => ws.send(JSON.stringify(hello)));
+  ws.on('message', (m) => { const j = JSON.parse(m); if (j.type === 'welcome') { ws.close(); resolve('accepted'); } });
+  ws.on('close', () => resolve('refused'));
+  ws.on('error', () => resolve('refused'));
+});
+await check('web pages, other extensions and token-less clients are refused', async () => {
+  const fake = { type: 'hello', role: 'extension', browserId: 'x', name: 'evil' };
+  assert(await tryConnect({ Origin: 'https://evil.example' }, fake) === 'refused', 'web origin accepted');
+  assert(await tryConnect({ Origin: 'chrome-extension://abcdefghijklmnopabcdefghijklmnop' }, fake) === 'refused', 'other extension accepted');
+  assert(await tryConnect({}, fake) === 'refused', 'extension role without origin accepted');
+  assert(await tryConnect({}, { type: 'hello', role: 'client', token: 'wrong', sessionId: 'x' }) === 'refused', 'bad client token accepted');
+});
+
+await check('computer left_click by coordinate', async () => {
+  const [x, y] = JSON.parse(await js(`(() => { const r = document.getElementById('btn').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
+  await call(A, 'computer', { tabId, action: 'left_click', coordinate: [x, y] });
+  assert((await js('window.clicks')) === '2', 'coordinate click missed');
+});
+
+await check('form_input text fires input events', async () => {
+  await call(A, 'form_input', { tabId, ref: refOf(tree, /textbox "Name"/), value: 'Shayan' });
+  assert((await js(`document.getElementById('name').value + '|' + (window.inputEvents > 0)`)) === 'Shayan|true', 'value/event wrong');
+});
+
+await check('form_input select and checkbox', async () => {
+  await call(A, 'form_input', { tabId, ref: refOf(tree, /combobox "Colour"/), value: 'Green' });
+  await call(A, 'form_input', { tabId, ref: refOf(tree, /checkbox "I agree"/), value: true });
+  assert((await js(`document.getElementById('color').value + document.getElementById('agree').checked`)) === 'gtrue', 'select/checkbox wrong');
+});
+
+await check('key select-all + type replaces text', async () => {
+  await call(A, 'computer', { tabId, action: 'triple_click', ref: refOf(tree, /textbox "Name"/) });
+  const combo = os.platform() === 'darwin' ? 'cmd+a' : 'ctrl+a';
+  await call(A, 'computer', { tabId, action: 'key', text: combo });
+  await call(A, 'computer', { tabId, action: 'type', text: 'Hello' });
+  const v = await js(`document.getElementById('name').value`);
+  assert(v === 'Hello', `value is "${v}"`);
+});
+
+await check('key Backspace with repeat', async () => {
+  await call(A, 'computer', { tabId, action: 'key', text: 'Backspace', repeat: 2 });
+  const v = await js(`document.getElementById('name').value`);
+  assert(v === 'Hel', `value is "${v}"`);
+});
+
+await check('page zoom shortcut is refused', async () => {
+  const r = await call(A, 'computer', { tabId, action: 'key', text: 'cmd+=' });
+  assert(r.isError && text(r).includes('zoom'), text(r));
+});
+
+await check('forms with a control named "title" do not break naming (Wikipedia regression)', async () => {
+  const t = text(await call(A, 'find', { tabId, query: 'search the wiki' }));
+  assert(/textbox "Search the wiki"/.test(t), t);
+  const all = await call(A, 'read_page', { tabId });
+  assert(!all.isError && /form "Site search"|form \[/.test(text(all)), text(all).slice(0, 600));
+});
+
+await check('find returns matching refs', async () => {
+  const t = text(await call(A, 'find', { tabId, query: 'load data button' }));
+  assert(t.split('\n')[0].includes('Load data'), t);
+});
+
+let shotId;
+await check('screenshot returns an image at viewport size', async () => {
+  const r = await call(A, 'computer', { tabId, action: 'screenshot' });
+  const img = r.content.find((c) => c.type === 'image');
+  assert(img && img.data.length > 1000, 'no image');
+  const note = text(r);
+  shotId = note.match(/(ss_\d+)/)[1];
+  assert(/Image pixels = click coordinates|Multiply/.test(note), note);
+});
+
+await check('screenshot scale + save_to_disk', async () => {
+  const r = await call(A, 'computer', { tabId, action: 'screenshot', scale: 0.5, save_to_disk: true });
+  const file = text(r).match(/Saved to (.+)/)[1].trim();
+  assert(fs.existsSync(file), 'file missing');
+  assert(/Multiply image pixels by 2\.0/.test(text(r)), text(r));
+  fs.unlinkSync(file);
+});
+
+await check('zoom returns a region image', async () => {
+  const r = await call(A, 'computer', { tabId, action: 'zoom', region: [0, 0, 300, 120] });
+  assert(r.content.some((c) => c.type === 'image') && text(r).includes('Zoom'), text(r));
+});
+
+await check('scroll then click by coordinate below the fold', async () => {
+  await call(A, 'computer', { tabId, action: 'scroll', coordinate: [400, 400], scroll_direction: 'down', scroll_amount: 10 });
+  await call(A, 'computer', { tabId, action: 'scroll', coordinate: [400, 400], scroll_direction: 'down', scroll_amount: 10 });
+  const y = Number(await js('scrollY'));
+  assert(y > 0, 'did not scroll');
+  const [x, yy] = JSON.parse(await js(`(() => { const r = document.getElementById('low').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
+  assert(yy > 0 && yy < 900, `low button not in view (y=${yy})`);
+  await call(A, 'computer', { tabId, action: 'left_click', coordinate: [x, yy] });
+  assert((await js('window.lowClicked')) === 'true', 'click after scroll missed');
+});
+
+await check('scroll_to ref and hover', async () => {
+  await call(A, 'computer', { tabId, action: 'scroll_to', ref: refOf(tree, /button "Click me"/) });
+  assert(Number(await js('scrollY')) < 400, 'scroll_to did not move up');
+  const r = await call(A, 'computer', { tabId, action: 'hover', ref: refOf(tree, /button "Click me"/) });
+  assert(!r.isError, text(r));
+});
+
+await check('console messages with pattern / onlyErrors', async () => {
+  const t = text(await call(A, 'read_console_messages', { tabId, pattern: 'button-clicked' }));
+  assert(t.includes('button-clicked'), t);
+  const e = text(await call(A, 'read_console_messages', { tabId, onlyErrors: true }));
+  assert(e.includes('boot-error-marker'), e);
+});
+
+await check('network requests are captured and secrets redacted', async () => {
+  await call(A, 'computer', { tabId, action: 'left_click', ref: refOf(tree, /button "Load data"/) });
+  await new Promise((r) => setTimeout(r, 500));
+  const t = text(await call(A, 'read_network_requests', { tabId, urlPattern: '/api/' }));
+  assert(t.includes('200') && t.includes('token=REDACTED') && !t.includes('SECRET123'), t);
+});
+
+await check('JS alert is auto-dismissed and the page keeps working', async () => {
+  await call(A, 'computer', { tabId, action: 'left_click', ref: refOf(tree, /button "Alert"/) });
+  assert((await js('document.title')) === 'after alert', 'dialog blocked the page');
+});
+
+await check('javascript_tool top-level await + errors', async () => {
+  assert((await js('await new Promise(r => setTimeout(() => r(41 + 1), 50))')) === '42', 'await failed');
+  const r = await call(A, 'javascript_tool', { tabId, text: 'throw new Error("boom")' });
+  assert(r.isError && text(r).includes('boom'), text(r));
+});
+
+await check('file_upload attaches a local file', async () => {
+  const f = path.join(OUT, 'hello.txt');
+  fs.writeFileSync(f, 'hello bridge');
+  await call(A, 'file_upload', { tabId, ref: refOf(tree, /button "Upload file"/), paths: [f] });
+  assert((await js(`[...document.getElementById('file').files].map(f => f.name + ':' + f.size).join()`)) === 'hello.txt:12', 'file not attached');
+});
+
+await check('file_upload refuses credential-looking paths', async () => {
+  const f = path.join(OUT, 'server.pem');
+  fs.writeFileSync(f, 'x');
+  const r = await call(A, 'file_upload', { tabId, ref: refOf(tree, /button "Upload file"/), paths: [f] });
+  assert(r.isError && /credential|key/.test(text(r)), text(r));
+});
+
+await check('upload_image by drop at coordinate', async () => {
+  const [x, y] = JSON.parse(await js(`(() => { const r = document.getElementById('dz').getBoundingClientRect(); return [r.x + 20, r.y + 20]; })()`));
+  const r = await call(A, 'upload_image', { tabId, imageId: shotId, coordinate: [x, y], filename: 'shot.png' });
+  assert(!r.isError, text(r));
+  assert((await js('window.dropped && window.dropped[0]')).startsWith('shot.jpg:'), 'drop not received');
+});
+
+await check('get_page_text', async () => {
+  const t = text(await call(A, 'get_page_text', { tabId }));
+  assert(t.includes('Some article text') && t.includes('Title: '), t.slice(0, 300));
+});
+
+await check('browser_batch runs in order and stops on error', async () => {
+  const r = await call(A, 'browser_batch', {
+    actions: [
+      { name: 'computer', input: { tabId, action: 'left_click', ref: refOf(tree, /Fake button/) } },
+      { name: 'mcp__claude-in-chrome__javascript_tool', input: { tabId, text: 'document.getElementById("fake").dataset.hit' } },
+      { name: 'navigate', input: { tabId, url: 'chrome://settings' } },
+      { name: 'computer', input: { tabId, action: 'wait', duration: 0 } },
+    ],
+  });
+  const t = text(r);
+  assert(r.isError && t.includes('[2/4] javascript_tool: ok') && t.includes('\n1\n') && t.includes('[3/4] navigate failed') && !t.includes('[4/4]'), t);
+});
+
+await check('gif_creator records and exports', async () => {
+  await call(A, 'gif_creator', { tabId, action: 'start_recording' });
+  await call(A, 'computer', { tabId, action: 'left_click', ref: refOf(tree, /button "Click me"/) });
+  await call(A, 'computer', { tabId, action: 'left_click', ref: refOf(tree, /button "Click me"/) });
+  await call(A, 'gif_creator', { tabId, action: 'stop_recording' });
+  const t = text(await call(A, 'gif_creator', { tabId, action: 'export', filename: 'e2e-test.gif' }));
+  const file = t.match(/ to (.+\.gif)/)[1];
+  assert(fs.existsSync(file) && fs.readFileSync(file).subarray(0, 3).toString() === 'GIF', t);
+  fs.unlinkSync(file);
+});
+
+await check('resize_window', async () => {
+  const t = text(await call(A, 'resize_window', { tabId, width: 1100, height: 800 }));
+  assert(t.includes('1100x800'), t);
+});
+
+await check('tabs outside the session group are refused', async () => {
+  const other = await ctx.newPage();
+  await other.goto(SITE);
+  const otherId = await sw.evaluate(async () => (await chrome.tabs.query({})).find((t) => t.groupId === -1 && t.url.startsWith('http'))?.id);
+  const r = await call(A, 'read_page', { tabId: otherId });
+  assert(r.isError && text(r).includes('not in this session'), text(r));
+  await other.close();
+});
+
+await check('blocked sites are refused', async () => {
+  await sw.evaluate(() => chrome.storage.local.set({ blockedSites: ['127.0.0.1'] }));
+  const r = await call(A, 'navigate', { tabId, url: SITE });
+  await sw.evaluate(() => chrome.storage.local.set({ blockedSites: [] }));
+  assert(r.isError && text(r).includes('blocked'), text(r));
+});
+
+await check('pause switch refuses actions', async () => {
+  await sw.evaluate(() => chrome.storage.local.set({ paused: true }));
+  const r = await call(A, 'get_page_text', { tabId });
+  await sw.evaluate(() => chrome.storage.local.set({ paused: false }));
+  assert(r.isError && text(r).includes('paused'), text(r));
+});
+
+let tab2;
+await check('tabs_create and tabs_close', async () => {
+  tab2 = Number(text(await call(A, 'tabs_create')).match(/tab (\d+)/)[1]);
+  const ids = JSON.parse(text(await call(A, 'tabs_context'))).tabs.map((t) => t.tabId);
+  assert(ids.includes(tab2), 'new tab not in group');
+  await call(A, 'tabs_close', { tabId: tab2 });
+  const after = JSON.parse(text(await call(A, 'tabs_context'))).tabs.map((t) => t.tabId);
+  assert(!after.includes(tab2), 'tab not closed');
+});
+
+// second session: a client relaying through the hub, with its own tab group
+const B = await mcp('session-B');
+await check('second session works through the hub with its own group', async () => {
+  const r = await call(B, 'navigate', { url: SITE });
+  assert(text(r).includes('Bridge Test'), text(r));
+  const tb = JSON.parse(text(await call(B, 'tabs_context'))).tabs[0].tabId;
+  assert(tb !== tabId, 'sessions share a tab');
+  const rr = await call(B, 'read_page', { tabId });
+  assert(rr.isError, 'session B could read session A\'s tab');
+});
+
+await check('a second group on the same site is numbered, and a task name replaces it', async () => {
+  let titles = await groupTitles();
+  assert(titles.includes('Claude · 127.0.0.1') && titles.includes('Claude · 127.0.0.1 2'), JSON.stringify(titles));
+  await call(B, 'tabs_context', { name: 'Flight search' });
+  titles = await groupTitles();
+  assert(titles.includes('Claude · Flight search') && titles.includes('Claude · 127.0.0.1'), JSON.stringify(titles));
+});
+
+await check('activity log records action summaries', async () => {
+  const log = await sw.evaluate(async () => (await chrome.storage.session.get('activity')).activity || []);
+  assert(log.some((e) => e.summary === 'Clicks test button'), JSON.stringify(log.slice(0, 3)));
+});
+
+await check('hub hand-over: session B keeps working after session A exits', async () => {
+  await A.close();
+  let ok = false;
+  for (let i = 0; i < 30 && !ok; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    const r = await call(B, 'tabs_context');
+    ok = !r.isError && text(r).includes('tabId');
+  }
+  assert(ok, 'session B did not recover');
+});
+
+await B.close();
+await ctx.close();
+web.close();
+fs.rmSync(profile, { recursive: true, force: true });
+console.log('\nTimings (median ms per call, includes the automatic screenshot where one is attached):');
+for (const k of Object.keys(timings).sort()) {
+  const v = timings[k].sort((x, y) => x - y);
+  console.log(`  ${k.padEnd(26)} ${String(Math.round(v[Math.floor(v.length / 2)])).padStart(5)}  (n=${v.length})`);
+}
+console.log(`\n${passed} passed, ${failures.length} failed${failures.length ? ': ' + failures.join('; ') : ''}`);
+process.exit(failures.length ? 1 : 0);

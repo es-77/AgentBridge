@@ -1,0 +1,120 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    --bg: #0c0c0e; --card: #16161a; --card2: #1d1d22; --line: #ffffff12; --text: #f4f4f5; --muted: #8b8b94;
+    --accent: #f97316; --accent2: #fbbf24; --ok: #22c55e; --warn: #f59e0b; --bad: #ef4444;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 340px; background: var(--bg); color: var(--text); font: 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  svg { display: block; }
+
+  header { display: flex; align-items: center; gap: 10px; padding: 14px 16px 12px; }
+  header img { width: 28px; height: 28px; }
+  header h1 { font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
+  header .ver { color: var(--muted); font-size: 11px; font-weight: 500; margin-left: 4px; }
+  .pill { margin-left: auto; display: flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 999px; background: var(--card); font-size: 11.5px; font-weight: 550; color: var(--muted); }
+  .pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+  .pill.connected { color: var(--ok); } .pill.connected i { background: var(--ok); box-shadow: 0 0 0 3px #22c55e2a; }
+  .pill.waiting { color: var(--warn); } .pill.waiting i { background: var(--warn); animation: blink 1.4s infinite; }
+  .pill.paused { color: var(--bad); } .pill.paused i { background: var(--bad); }
+  @keyframes blink { 50% { opacity: .3; } }
+
+  .hero { margin: 0 12px; padding: 16px; border-radius: 16px; position: relative; overflow: hidden;
+    background: radial-gradient(120% 140% at 100% 0%, #f9731633 0%, transparent 55%), var(--card); border: 1px solid var(--line); }
+  .hero.paused { background: radial-gradient(120% 140% at 100% 0%, #ef444433 0%, transparent 55%), var(--card); }
+  .hero .big { display: flex; align-items: baseline; gap: 8px; }
+  .hero .num { font-size: 34px; font-weight: 700; letter-spacing: -.03em; line-height: 1; }
+  .hero .unit { color: var(--muted); font-size: 13px; }
+  .hero .meta { color: var(--muted); font-size: 11.5px; margin-top: 8px; }
+  .hero .meta b { color: var(--text); font-weight: 550; }
+
+  .controls { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .switch { display: flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; flex: 1; }
+  .switch .track { width: 36px; height: 21px; border-radius: 999px; background: #3f3f46; position: relative; transition: background .2s; flex: none; }
+  .switch .track::after { content: ""; position: absolute; top: 2.5px; left: 2.5px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .2s; box-shadow: 0 1px 3px #0006; }
+  .switch.on .track { background: linear-gradient(135deg, var(--accent2), var(--accent)); }
+  .switch.on .track::after { transform: translateX(15px); }
+  .switch .txt { font-weight: 550; }
+  .switch .sub { color: var(--muted); font-size: 11px; font-weight: 400; display: block; }
+  .iconbtn { width: 32px; height: 32px; border-radius: 10px; border: 1px solid var(--line); background: var(--card2); color: var(--muted); display: grid; place-items: center; cursor: pointer; transition: color .15s, transform .4s; }
+  .iconbtn:hover { color: var(--text); }
+  .iconbtn.spin { transform: rotate(360deg); }
+
+  .tabs { display: flex; gap: 2px; margin: 14px 12px 0; padding: 3px; background: var(--card); border-radius: 11px; }
+  .tabs button { flex: 1; padding: 6px 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-weight: 550; cursor: pointer; }
+  .tabs button.active { background: var(--card2); color: var(--text); box-shadow: 0 1px 2px #0008; }
+  .panel { display: none; padding: 10px 12px 12px; }
+  .panel.active { display: block; }
+
+  ul { list-style: none; padding: 0; max-height: 250px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #3f3f46 transparent; }
+  li { display: flex; align-items: center; gap: 10px; padding: 8px 6px; border-radius: 10px; }
+  li:hover { background: var(--card); }
+  li .ic { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; flex: none; background: #f973161a; color: var(--accent); }
+  li .ic svg { width: 15px; height: 15px; }
+  li .body { min-width: 0; flex: 1; }
+  li .what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+  li .where { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  li time { color: var(--muted); font-size: 11px; flex: none; font-variant-numeric: tabular-nums; }
+  .empty { text-align: center; padding: 26px 0 18px; color: var(--muted); }
+  .empty svg { margin: 0 auto 10px; opacity: .55; }
+
+  label { display: block; color: var(--muted); font-size: 11.5px; font-weight: 550; margin: 10px 2px 5px; }
+  input, textarea { width: 100%; font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; outline: none; transition: border-color .15s; }
+  input:focus, textarea:focus { border-color: #f9731688; }
+  textarea { height: 70px; resize: none; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; }
+  .row2 { display: grid; grid-template-columns: 1fr 92px; gap: 8px; }
+  .save { margin-top: 12px; width: 100%; padding: 9px; border: 0; border-radius: 10px; font: inherit; font-weight: 650; color: #1c0a00; cursor: pointer; background: linear-gradient(135deg, var(--accent2), var(--accent)); }
+  .save.done { background: var(--ok); color: #fff; }
+
+  footer { display: flex; justify-content: space-between; padding: 10px 16px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+  footer span { display: flex; align-items: center; gap: 5px; }
+</style>
+</head>
+<body>
+  <header>
+    <img src="icons/icon-48.png" alt="">
+    <h1>Chrome Bridge<span class="ver" id="ver"></span></h1>
+    <div class="pill" id="pill"><i></i><span id="pillText">…</span></div>
+  </header>
+
+  <section class="hero" id="hero">
+    <div class="big"><span class="num" id="num">0</span><span class="unit" id="unit">Claude sessions</span></div>
+    <div class="meta" id="meta"></div>
+    <div class="controls">
+      <div class="switch on" id="switch" role="switch" tabindex="0">
+        <div class="track"></div>
+        <div><span class="txt" id="swTxt">Claude can act</span><span class="sub" id="swSub">Turn off to stop every action</span></div>
+      </div>
+      <button class="iconbtn" id="reconnect" title="Reconnect">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/></svg>
+      </button>
+    </div>
+  </section>
+
+  <nav class="tabs">
+    <button data-tab="activity" class="active">Activity</button>
+    <button data-tab="settings">Settings</button>
+  </nav>
+
+  <section class="panel active" id="panel-activity"><ul id="log"></ul></section>
+
+  <section class="panel" id="panel-settings">
+    <div class="row2">
+      <div><label for="name">Browser name</label><input id="name" placeholder="Chrome on mac"></div>
+      <div><label for="port">Port</label><input id="port" type="number" min="1024" max="65535"></div>
+    </div>
+    <label for="blocked">Blocked sites · one per line</label>
+    <textarea id="blocked" placeholder="mybank.com"></textarea>
+    <button class="save" id="saveSettings">Save</button>
+  </section>
+
+  <footer>
+    <span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Local only · no login</span>
+    <span id="foot"></span>
+  </footer>
+<script src="popup.js"></script>
+</body>
+</html>

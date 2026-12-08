@@ -1,0 +1,253 @@
+// The link between MCP server processes and the Chrome extension(s).
+//
+// Every Claude Code session starts its own MCP server process. The first one to bind 127.0.0.1:<port>
+// becomes the HUB: extensions connect to it, and so do the later MCP processes (CLIENTS), which relay
+// their calls through it. If the hub exits, a client takes over the port and the extensions reconnect.
+
+import http from 'node:http';
+import crypto from 'node:crypto';
+import { WebSocketServer, WebSocket } from 'ws';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function sameToken(a, b) {
+  const x = Buffer.from(String(a || ''));
+  const y = Buffer.from(String(b || ''));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+export class MultipleBrowsersError extends Error {}
+
+export class Bridge {
+  constructor({ port, token, sessionId, sessionLabel = '', extensionIds = [], log = () => {} }) {
+    Object.assign(this, { port, token, sessionId, sessionLabel, log });
+    this.extensionOrigins = new Set(extensionIds.map((id) => `chrome-extension://${id}`));
+    this.mode = null; // 'hub' | 'client'
+    this.seq = 0;
+    this.pending = new Map(); // id -> { resolve, reject, timer, browserId? }
+    this.extensions = new Map(); // browserId -> { ws, info }
+    this.clients = new Map(); // ws -> sessionId
+    this.hubSocket = null;
+    this.closing = false;
+    this.ready = this.start();
+  }
+
+  async start() {
+    for (let attempt = 0; attempt < 40 && !this.closing; attempt++) {
+      try {
+        await this.listen();
+        this.mode = 'hub';
+        this.log(`hub listening on 127.0.0.1:${this.port}`);
+        return;
+      } catch (e) {
+        if (e.code !== 'EADDRINUSE') throw e;
+      }
+      try {
+        await this.connectToHub();
+        this.mode = 'client';
+        this.log(`client of the hub on port ${this.port}`);
+        return;
+      } catch (e) {
+        this.log(`hub connect failed: ${e.message}`);
+        await sleep(300 + Math.random() * 700);
+      }
+    }
+    throw new Error(`Could not start or reach the chrome-bridge hub on port ${this.port}.`);
+  }
+
+  // ------------------------------------------------------------------ hub side
+
+  listen() {
+    return new Promise((resolve, reject) => {
+      const server = http.createServer((_req, res) => { res.writeHead(426); res.end('chrome-bridge hub\n'); });
+      const wss = new WebSocketServer({
+        server,
+        maxPayload: 64 * 1024 * 1024,
+        // Web pages always send an Origin, so they are refused. Allowed: our own extension (its fixed ID) and
+        // local Node clients (no Origin, must present the token from server/.bridge-token).
+        verifyClient: ({ origin }) => !origin || this.extensionOrigins.has(origin),
+      });
+      wss.on('error', () => {}); // ws re-emits server errors (EADDRINUSE); handled by the reject below
+      server.once('error', (e) => { wss.close(); reject(e); });
+      server.listen(this.port, '127.0.0.1', () => {
+        server.removeAllListeners('error');
+        server.on('error', (e) => this.log(`server error: ${e.message}`));
+        wss.on('connection', (ws, req) => this.onConnection(ws, req.headers.origin || ''));
+        this.server = server;
+        this.wss = wss;
+        resolve();
+      });
+    });
+  }
+
+  onConnection(ws, origin) {
+    let role = null;
+    const helloTimer = setTimeout(() => ws.close(4001, 'no hello'), 5000);
+    ws.on('message', async (raw) => {
+      let msg;
+      try { msg = JSON.parse(raw); } catch { return; }
+      if (!role) {
+        // The extension is trusted by its Origin (fixed extension ID, no login); MCP clients by the local token file.
+        const trusted = msg.type === 'hello' && (msg.role === 'extension'
+          ? this.extensionOrigins.has(origin)
+          : !origin && sameToken(msg.token, this.token));
+        if (!trusted) {
+          ws.send(JSON.stringify({ type: 'error', error: 'Not allowed: unknown extension or wrong token.' }));
+          return ws.close(4003, 'not allowed');
+        }
+        clearTimeout(helloTimer);
+        role = msg.role;
+        if (role === 'extension') {
+          const info = {
+            deviceId: msg.browserId, name: msg.name, osPlatform: msg.platform, version: msg.version, connectedAt: Date.now(),
+          };
+          const old = this.extensions.get(msg.browserId);
+          if (old) try { old.ws.close(4000, 'replaced'); } catch {}
+          this.extensions.set(msg.browserId, { ws, info });
+          ws.send(JSON.stringify({ type: 'welcome' }));
+          this.broadcastSessions();
+          this.log(`browser connected: ${info.name} (${info.deviceId})`);
+        } else if (role === 'client') {
+          this.clients.set(ws, msg.sessionId);
+          ws.send(JSON.stringify({ type: 'welcome' }));
+          this.broadcastSessions();
+        } else {
+          ws.close(4002, 'unknown role');
+        }
+        return;
+      }
+      if (role === 'extension') {
+        if (msg.type === 'result') this.settle(msg);
+      } else if (role === 'client') {
+        if (msg.type === 'call') {
+          try {
+            const result = await this.hubCall(msg.sessionId, msg.browserId, msg.tool, msg.args, msg.timeoutMs, msg.label);
+            ws.send(JSON.stringify({ type: 'result', id: msg.id, ok: true, result }));
+          } catch (e) {
+            ws.send(JSON.stringify({ type: 'result', id: msg.id, ok: false, error: e.message, multiple: e instanceof MultipleBrowsersError }));
+          }
+        } else if (msg.type === 'list') {
+          ws.send(JSON.stringify({ type: 'result', id: msg.id, ok: true, result: this.browserList() }));
+        }
+      }
+    });
+    ws.on('close', () => {
+      clearTimeout(helloTimer);
+      if (role === 'extension') {
+        for (const [id, e] of this.extensions) {
+          if (e.ws === ws) {
+            this.extensions.delete(id);
+            for (const [pid, p] of this.pending) {
+              if (p.browserId === id) { clearTimeout(p.timer); this.pending.delete(pid); p.reject(new Error('The browser disconnected during the call.')); }
+            }
+          }
+        }
+      }
+      if (role === 'client') { this.clients.delete(ws); this.broadcastSessions(); }
+    });
+    ws.on('error', () => {});
+  }
+
+  broadcastSessions() {
+    const sessions = [this.sessionId, ...this.clients.values()];
+    for (const { ws } of this.extensions.values()) {
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'sessions', sessions }));
+    }
+  }
+
+  browserList() {
+    return [...this.extensions.values()].map((e) => e.info);
+  }
+
+  pickBrowser(browserId) {
+    if (browserId) {
+      const ext = this.extensions.get(browserId);
+      if (!ext) throw new Error(`The selected browser (${browserId}) is not connected. Call list_connected_browsers.`);
+      return ext;
+    }
+    if (this.extensions.size === 0) {
+      throw new Error('No browsers are connected. Open Chrome with the Chrome Bridge extension loaded and not paused (see README.md).');
+    }
+    if (this.extensions.size > 1) {
+      const list = this.browserList().map((b) => `- ${b.name} (${b.deviceId}, ${b.osPlatform})`).join('\n');
+      throw new MultipleBrowsersError(`${this.extensions.size} browsers are connected and none is selected for this session:\n${list}\nAsk the user which one to use, then call select_browser with its deviceId.`);
+    }
+    return [...this.extensions.values()][0];
+  }
+
+  hubCall(sessionId, browserId, tool, args, timeoutMs = 60000, label = '') {
+    const ext = this.pickBrowser(browserId);
+    const id = `h${++this.seq}`;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`The browser did not answer "${tool}" within ${Math.round(timeoutMs / 1000)} s. A JavaScript dialog or a frozen page may be blocking it.`));
+      }, timeoutMs);
+      this.pending.set(id, { resolve, reject, timer, browserId: ext.info.deviceId });
+      ext.ws.send(JSON.stringify({ type: 'call', id, sessionId, label, tool, args }));
+    });
+  }
+
+  settle(msg) {
+    const p = this.pending.get(msg.id);
+    if (!p) return;
+    clearTimeout(p.timer);
+    this.pending.delete(msg.id);
+    if (msg.ok) p.resolve(msg.result);
+    else p.reject(msg.multiple ? new MultipleBrowsersError(msg.error) : new Error(msg.error));
+  }
+
+  // ------------------------------------------------------------------ client side
+
+  connectToHub() {
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${this.port}`, { maxPayload: 64 * 1024 * 1024 });
+      let welcomed = false;
+      ws.on('open', () => ws.send(JSON.stringify({ type: 'hello', role: 'client', token: this.token, sessionId: this.sessionId })));
+      ws.on('message', (raw) => {
+        let msg;
+        try { msg = JSON.parse(raw); } catch { return; }
+        if (msg.type === 'welcome') { welcomed = true; this.hubSocket = ws; resolve(); }
+        else if (msg.type === 'error') reject(new Error(msg.error));
+        else if (msg.type === 'result') this.settle(msg);
+      });
+      ws.on('error', (e) => { if (!welcomed) reject(e); });
+      ws.on('close', () => {
+        if (!welcomed) return reject(new Error('hub closed the connection'));
+        this.hubSocket = null;
+        for (const [id, p] of this.pending) { clearTimeout(p.timer); this.pending.delete(id); p.reject(new Error('The chrome-bridge hub restarted. Retry the call.')); }
+        if (!this.closing) { this.mode = null; this.ready = sleep(200 + Math.random() * 600).then(() => this.start()); }
+      });
+    });
+  }
+
+  clientRequest(msg, timeoutMs) {
+    const id = `c${++this.seq}`;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`No answer from the hub within ${Math.round(timeoutMs / 1000)} s.`)); }, timeoutMs + 2000);
+      this.pending.set(id, { resolve, reject, timer });
+      this.hubSocket.send(JSON.stringify({ ...msg, id }));
+    });
+  }
+
+  // ------------------------------------------------------------------ public API
+
+  async call(browserId, tool, args = {}, timeoutMs = 60000) {
+    await this.ready;
+    if (this.mode === 'hub') return this.hubCall(this.sessionId, browserId, tool, args, timeoutMs, this.sessionLabel);
+    return this.clientRequest({ type: 'call', sessionId: this.sessionId, label: this.sessionLabel, browserId, tool, args, timeoutMs }, timeoutMs);
+  }
+
+  async listBrowsers() {
+    await this.ready;
+    if (this.mode === 'hub') return this.browserList();
+    return this.clientRequest({ type: 'list' }, 5000);
+  }
+
+  async close() {
+    this.closing = true;
+    try { this.hubSocket?.close(); } catch {}
+    if (this.wss) for (const c of this.wss.clients) try { c.close(1001, 'hub exiting'); } catch {}
+    await new Promise((r) => (this.server ? this.server.close(() => r()) : r()));
+  }
+}
