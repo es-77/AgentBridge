@@ -29,7 +29,10 @@ function send() {
   if (!sessionId || !state) process.exit(0);
   let token;
   try { token = getToken(); } catch { process.exit(0); }
-  const body = JSON.stringify({ sessionId, state });
+  // For the desktop notification: what Claude asked (Notification) or the start of its last reply (Stop).
+  const said = event === 'notification' ? data.message : event === 'stop' ? data.last_assistant_message : '';
+  const message = String(said || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+  const body = JSON.stringify({ sessionId, state, message });
   const req = http.request({
     host: '127.0.0.1', port: PORT, path: '/session-status', method: 'POST', timeout: 800,
     headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'x-bridge-token': token },

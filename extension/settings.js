@@ -52,6 +52,10 @@ export const FIELDS = [
   // Claude needs you
   { key: 'notifyDesktop', section: 'attention', type: 'bool', default: true, label: 'Desktop notification when Claude needs you',
     help: 'A system notification with a Done button, so you see it from any app.' },
+  { key: 'notifyTurnEnd', section: 'attention', type: 'bool', default: true, label: 'Notify when Claude finishes and waits for your reply',
+    help: 'Only for Claude sessions that used this Chrome. Needs the Claude Code hooks (npm run hooks -- install).' },
+  { key: 'notifyPermission', section: 'attention', type: 'bool', default: true, label: 'Notify when Claude asks for permission',
+    help: 'When Claude Code is waiting for you to allow a tool. Needs the hooks too.' },
   { key: 'waitDefaultMin', section: 'attention', basic: true, type: 'number', default: 10, min: 1, max: 240, unit: 'min', label: 'Wait for me up to',
     help: 'If you don\'t press Done in time, Claude asks you in chat instead.' },
   { key: 'waitMaxMin', section: 'attention', type: 'number', default: 30, min: 1, max: 240, unit: 'min', label: 'Longest wait Claude may ask for' },

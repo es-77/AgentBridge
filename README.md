@@ -109,6 +109,11 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
   the page itself can't press Done.
 - **A desktop notification** says the same, with **Done, hand back to Claude** and **Show the tab** buttons, so
   you see it from any app (Advanced → Alerts to turn it off).
+- **With the hooks installed, two more notifications**, for sessions that used this Chrome: *Claude finished: your
+  turn* (with the start of its reply) when a turn ends, and *Claude is asking for permission* when Claude Code
+  waits for you to allow a tool. Each clears itself once the session is working again. On macOS, Chrome's
+  notifications must be allowed in System Settings → Notifications (both *Google Chrome* entries), and a Focus
+  mode hides them.
 - If you don't answer within the wait time (10 minutes by default, at most 30), Claude asks you in chat instead.
 - **Nothing is left behind.** If Claude stops waiting (time ran out, or its session closed or crashed), the chip,
   title and banner go back to normal. If you still press **Done** on an old banner, it says *Not sent to Claude*,
@@ -254,7 +259,7 @@ rules:
 ## Test
 
 ```bash
-cd server && npm test             # 71 end-to-end checks in Playwright's Chromium, with timings per tool
+cd server && npm test             # 72 end-to-end checks in Playwright's Chromium, with timings per tool
 npm run smoke                     # a short live run against your own Chrome (opens and closes one tab)
 npm run readme-images             # rebuilds the images in docs/images/ (WebP, ~40 KB each)
 ```
@@ -262,12 +267,12 @@ npm run readme-images             # rebuilds the images in docs/images/ (WebP, ~
 - The e2e test loads the real extension, starts two MCP servers (a hub and a client) and drives a local test
   page through every tool.
 - It also checks the safety rules, the group naming, the working/idle status on the chip, that a restarted server returns to its own group, that Claude never switches the user's tab, the
-  `wait_for_user` → Done round trip (also across a page reload, after Claude stopped waiting, and when a session is killed mid-wait), choosing between two Chromes by name, iframes (same- and cross-origin) and closed shadow DOM, a ref surviving a re-render, every new tool (`wait_for`, `extract`, `downloads`, `save_pdf`, `emulate`), the hooks' exact status, Stop and Resume from the popup, the desktop notification's Done button, the settings page, the settings inside the popup and each upload and screenshot setting, the hand-over to a new hub when the first session exits, and a newer server taking the hub over from an older one.
+  `wait_for_user` → Done round trip (also across a page reload, after Claude stopped waiting, and when a session is killed mid-wait), choosing between two Chromes by name, iframes (same- and cross-origin) and closed shadow DOM, a ref surviving a re-render, every new tool (`wait_for`, `extract`, `downloads`, `save_pdf`, `emulate`), the hooks' exact status and their your-turn / permission notifications, Stop and Resume from the popup, the desktop notification's Done button, the settings page, the settings inside the popup and each upload and screenshot setting, the hand-over to a new hub when the first session exits, and a newer server taking the hub over from an older one.
 - It uses its own port, so it never touches a Chrome Bridge you have running.
 
 ## Results
 
-**Tests:** 71 of 71 end-to-end checks pass (2026-12-08). The test drives a local page in Playwright's Chromium
+**Tests:** 72 of 72 end-to-end checks pass (2026-12-08). The test drives a local page in Playwright's Chromium
 through every tool, from two Claude sessions at once.
 
 **Speed** (median time per call, including the screenshot that comes back after each action; local test page,

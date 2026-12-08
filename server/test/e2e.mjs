@@ -480,6 +480,22 @@ await check('Claude Code hooks set the chip exactly: working, asking, idle', asy
   await setSettings({ idleAfterSec: 30 });
 });
 
+await check('hooks raise a desktop notification for "your turn" and for a permission ask, cleared on the next prompt', async () => {
+  const note = () => sw.evaluate((id) => new Promise((r) => chrome.notifications.getAll((n) => r(n[id] ? id : ''))), `cb-sess-${A_ID}`);
+  await hook('prompt', { session_id: A_ID });
+  assert(await soon(async () => !(await note())), 'a notification was left over before the test');
+  await hook('stop', { session_id: A_ID, last_assistant_message: 'Which colour do you want for the header?' });
+  assert(await soon(async () => !!(await note())), 'no notification after the turn ended');
+  await hook('prompt', { session_id: A_ID });
+  assert(await soon(async () => !(await note())), 'notification not cleared when the session worked again');
+  await hook('notification', { session_id: A_ID, message: 'Claude needs your permission to use Bash' });
+  assert(await soon(async () => !!(await note())), 'no notification for the permission ask');
+  await hook('stop', { session_id: 'some-session-that-never-used-chrome' });
+  assert(!(await sw.evaluate(() => new Promise((r) => chrome.notifications.getAll((n) => r(Object.keys(n).some((k) => k.includes('never-used'))))))), 'notified for a session with no tabs here');
+  await hook('prompt', { session_id: A_ID });
+  await hook('stop', { session_id: A_ID });
+});
+
 await check('popup lists the session; Stop refuses its calls and Resume lets them through', async () => {
   const id = new URL(sw.url()).host;
   const pg = await ctx.newPage();
