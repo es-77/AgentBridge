@@ -139,7 +139,7 @@ await check('extension connects to the hub', async () => assert(connected, 'brow
 
 await check('tools are listed', async () => {
   const { tools } = await A.listTools();
-  assert(tools.length === 26, `expected 26 tools, got ${tools.length}`);
+  assert(tools.length === 25, `expected 25 tools, got ${tools.length}`);
 });
 
 await check('tabs_context createIfEmpty opens a group', async () => {
@@ -459,50 +459,6 @@ await check('emulate: phone screen, dark mode, then reset', async () => {
   assert((await xjs(`String(matchMedia('(prefers-color-scheme: dark)').matches)`)) === 'true', 'dark mode not emulated');
   await call(A, 'emulate', { tabId: xTab, reset: true });
   assert((await xjs('String(screen.width)')) !== '390', 'reset did not undo the width');
-});
-
-await check('export_flow writes a Playwright script with role locators and no password', async () => {
-  const r = text(await call(A, 'export_flow', { name: `e2e-${process.pid}` }));
-  const file = /to (\/.+\.mjs)/.exec(r)?.[1];
-  const code = fs.readFileSync(file, 'utf8');
-  fs.rmSync(file);
-  assert(code.includes("import { chromium } from 'playwright'"), 'no import');
-  assert(code.includes(`goto(${JSON.stringify(EXTRA_URL)})`), 'no goto for the extra page');
-  assert(/getByRole\("button", \{ name: "Rerender me", exact: true \}\)\.click\(\)/.test(code), 'no role locator click');
-  assert(code.includes('frameLocator("iframe[title=\\"Cross-origin frame\\"]")'), 'no frame locator for the cross-origin frame');
-  assert(!code.includes('hunter2'), 'a password leaked into the script');
-});
-
-await check('an exported flow replays in a fresh Playwright browser', async () => {
-  const F = await mcp('session-F');
-  const fTab = Number(/Created tab (\d+)/.exec(text(await call(F, 'tabs_create')))[1]);
-  await call(F, 'navigate', { tabId: fTab, url: EXTRA_URL });
-  const tree = text(await call(F, 'read_page', { tabId: fTab, filter: 'interactive' }));
-  await call(F, 'computer', { tabId: fTab, action: 'left_click', ref: refAny(tree, /button "Load later"/) });
-  await call(F, 'wait_for', { tabId: fTab, text: 'Arrived late' });
-  await call(F, 'computer', { tabId: fTab, action: 'left_click', ref: refAny(tree, /button "Pay now 1"/) });
-  await call(F, 'wait_for', { tabId: fTab, text: 'Paid 1' });
-  const r = text(await call(F, 'export_flow', { name: `e2e-replay-${process.pid}` }));
-  await call(F, 'tabs_close', { tabId: fTab });
-  await F.close();
-  const file = /to (\/.+\.mjs)/.exec(r)?.[1];
-  // run it from server/ so it finds the playwright package; it throws (exit 1) if any step fails
-  // ES modules find packages from the script's own folder upwards, so run a copy inside server/ (which has playwright)
-  const copy = path.join(OUT, path.basename(file));
-  fs.copyFileSync(file, copy);
-  const out = await new Promise((resolve) => {
-    const p = spawn(process.execPath, [copy], { cwd: path.resolve(HERE, '..'), env: { ...process.env, HEADLESS: '1' } });
-    let log = '';
-    p.stdout.on('data', (d) => { log += d; });
-    p.stderr.on('data', (d) => { log += d; });
-    p.on('exit', (code) => resolve({ code, log }));
-  });
-  const code = fs.readFileSync(file, 'utf8');
-  fs.writeFileSync(path.join(OUT, 'replay.log'), `${out.log}\n----\n${code}`);
-  fs.rmSync(file);
-  fs.rmSync(copy);
-  assert(code.includes('frameLocator("iframe[title=\\"Same-origin frame\\"]")'), code);
-  assert(out.code === 0, `replay failed (exit ${out.code}):\n${out.log.slice(0, 1500)}\n${code}`);
 });
 
 const chipOf = (id) => sw.evaluate(async (id) => (await chrome.tabGroups.get((await chrome.tabs.get(id)).groupId)).title, id);

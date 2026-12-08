@@ -207,7 +207,6 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
 | `downloads` | Files downloaded during the session, with their paths on disk (can wait for downloads in progress) |
 | `save_pdf` | Save the page as a PDF under `pdfs/` |
 | `emulate` | Phone or tablet screen (iPhone, Android, iPad, or any size), dark or light mode, a GPS location, a slow or offline network; `reset` undoes it |
-| `export_flow` | Turn what Claude did into a Playwright script under `flows/` (role-based locators, no passwords, a pause where it handed over to you); run it with `node`, or `HEADLESS=1 node` |
 | `form_input` | Set a field, select or checkbox by ref (works with React forms) |
 | `file_upload`, `upload_image` | Attach a local file to a file input, or drop an image/screenshot onto the page |
 | `javascript_tool` | Run JavaScript in the page (top-level `await` works) |
@@ -217,8 +216,8 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
 | `list_connected_browsers`, `select_browser` | The connected Chromes by name, and choosing one by the name the user gives |
 | `resize_window` | Resize the window that holds the tab |
 
-- Screenshots saved with `save_to_disk` go to `screenshots/`, GIFs to `recordings/`, PDFs to `pdfs/` and
-  exported flows to `flows/` (all git-ignored).
+- Screenshots saved with `save_to_disk` go to `screenshots/`, GIFs to `recordings/` and PDFs to `pdfs/`
+  (all git-ignored).
 - **Refs survive re-renders.** On sites that replace their elements (React and similar), a ref whose element is
   gone is found again by its role and name, as long as exactly one element matches.
 - Automatic screenshots are set in the settings (**Send Claude a screenshot**).
@@ -255,7 +254,7 @@ rules:
 ## Test
 
 ```bash
-cd server && npm test             # 73 end-to-end checks in Playwright's Chromium, with timings per tool
+cd server && npm test             # 71 end-to-end checks in Playwright's Chromium, with timings per tool
 npm run smoke                     # a short live run against your own Chrome (opens and closes one tab)
 npm run readme-images             # rebuilds the images in docs/images/ (WebP, ~40 KB each)
 ```
@@ -263,12 +262,12 @@ npm run readme-images             # rebuilds the images in docs/images/ (WebP, ~
 - The e2e test loads the real extension, starts two MCP servers (a hub and a client) and drives a local test
   page through every tool.
 - It also checks the safety rules, the group naming, the working/idle status on the chip, that a restarted server returns to its own group, that Claude never switches the user's tab, the
-  `wait_for_user` → Done round trip (also across a page reload, after Claude stopped waiting, and when a session is killed mid-wait), choosing between two Chromes by name, iframes (same- and cross-origin) and closed shadow DOM, a ref surviving a re-render, every new tool (`wait_for`, `extract`, `downloads`, `save_pdf`, `emulate`, `export_flow`, including replaying an exported flow in a fresh browser), the hooks' exact status, Stop and Resume from the popup, the desktop notification's Done button, the settings page, the settings inside the popup and each upload and screenshot setting, the hand-over to a new hub when the first session exits, and a newer server taking the hub over from an older one.
+  `wait_for_user` → Done round trip (also across a page reload, after Claude stopped waiting, and when a session is killed mid-wait), choosing between two Chromes by name, iframes (same- and cross-origin) and closed shadow DOM, a ref surviving a re-render, every new tool (`wait_for`, `extract`, `downloads`, `save_pdf`, `emulate`), the hooks' exact status, Stop and Resume from the popup, the desktop notification's Done button, the settings page, the settings inside the popup and each upload and screenshot setting, the hand-over to a new hub when the first session exits, and a newer server taking the hub over from an older one.
 - It uses its own port, so it never touches a Chrome Bridge you have running.
 
 ## Results
 
-**Tests:** 73 of 73 end-to-end checks pass (2026-12-08). The test drives a local page in Playwright's Chromium
+**Tests:** 71 of 71 end-to-end checks pass (2026-12-08). The test drives a local page in Playwright's Chromium
 through every tool, from two Claude sessions at once.
 
 **Speed** (median time per call, including the screenshot that comes back after each action; local test page,
@@ -361,8 +360,7 @@ the feature-by-feature list in [replica/features.csv](replica/features.csv).
 | `commands/bridge.md` | The `/bridge <task>` command for Claude Code |
 | `server/src/index.js` | MCP stdio entry point |
 | `server/src/bridge.js` | Hub/client election and WebSocket routing |
-| `server/src/tools.js` | Tool schemas, auto screenshots, uploads, GIF recording, batching, PDFs, flow recording |
-| `server/src/flow.js` | Turns the recorded steps into a Playwright script (`export_flow`) |
+| `server/src/tools.js` | Tool schemas, auto screenshots, uploads, GIF recording, batching, PDFs |
 | `server/src/hook.js`, `scripts/hooks.mjs` | The Claude Code hook that reports working / idle / asking, and its installer |
 | `server/src/gif.js` | GIF encoder with click and drag overlays |
 | `server/test/` | End-to-end test and live smoke test |

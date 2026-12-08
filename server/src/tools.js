@@ -6,7 +6,6 @@ import path from 'node:path';
 import { PROJECT_DIR, CHOICE_FILE } from './config.js';
 import { encodeGif } from './gif.js';
 import { MultipleBrowsersError } from './bridge.js';
-import { FlowRecorder } from './flow.js';
 
 const TAB = { type: 'number', description: 'Tab id from tabs_context. Must be in this session\'s tab group.' };
 const SUMMARY = {
@@ -292,17 +291,6 @@ export const TOOL_DEFS = [
     },
   },
   {
-    name: 'export_flow',
-    description: 'Turn the browser steps this session took into a Playwright script that repeats them, saved under projects/chrome-bridge/flows/. Elements are found by role and name, so it keeps working when the layout moves. Passwords are never written into it. Steps where you used wait_for_user become a pause for the person running it.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        name: { type: 'string', description: 'File name without folders, e.g. "book-a-table". Default: flow-<time>.' },
-        clear: { type: 'boolean', description: 'Start a fresh recording after exporting.' },
-      },
-    },
-  },
-  {
     name: 'list_connected_browsers',
     description: 'List the Chrome browsers connected to the bridge by name (each Chrome shows its name in the Chrome Bridge popup) and which one this session uses.',
     inputSchema: { type: 'object', properties: {} },
@@ -379,7 +367,6 @@ export class Tools {
     this.screenshots = new Map(); // id -> { data, mime, at }
     this.shotSeq = 0;
     this.gif = { recording: false, frames: [] };
-    this.flow = new FlowRecorder();
   }
 
   // Entry point for MCP calls: runs the tool, then attaches the "what the page looks like now" screenshot.
@@ -436,7 +423,6 @@ export class Tools {
       if (!TOOL_DEFS.some((t) => t.name === name)) throw new Error(`Unknown tool ${name}`);
       res = await this.forward(name, args);
     } else res = await fn.call(this, args);
-    if (!res?.isError) this.flow.record(name, args, res);
     return res;
   }
 
@@ -466,7 +452,6 @@ export class Tools {
     this.screenshots.set(id, { data: img.data, mime: img.mime, at: Date.now() });
     for (const [k, v] of this.screenshots) if (Date.now() - v.at > 10 * 60 * 1000 || this.screenshots.size > 30) this.screenshots.delete(k);
     const { width: vw, height: vh } = img.viewport;
-    if (!img.region) this.flow.viewport ??= img.viewport; // the window as it was, not a later emulated phone
     let note;
     if (img.region) {
       const [x0, y0, x1, y1] = img.region;
@@ -608,19 +593,6 @@ export class Tools {
     const buf = Buffer.from(res.pdf, 'base64');
     fs.writeFileSync(file, buf);
     return [{ type: 'text', text: `Saved ${res.url} as a PDF (${Math.ceil(buf.length / 1024)} KB): ${file}` }];
-  }
-
-  async t_export_flow({ name, clear }) {
-    if (!this.flow.steps.length) throw new Error('Nothing to export yet: no browser actions were recorded in this session.');
-    const code = this.flow.toScript();
-    const dir = path.join(PROJECT_DIR, 'flows');
-    fs.mkdirSync(dir, { recursive: true });
-    const base = safeName(name || `flow-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}`).replace(/\.m?js$/, '');
-    const file = path.join(dir, `${base}.mjs`);
-    fs.writeFileSync(file, code);
-    const n = this.flow.steps.length;
-    if (clear) this.flow.clear();
-    return [{ type: 'text', text: `Exported ${n} steps to ${file}${clear ? ' (recording cleared)' : ''}.\n\n${code.length > 20000 ? code.slice(0, 20000) + '\n// [truncated here; the file has it all]' : code}` }];
   }
 
   async t_list_connected_browsers() {
