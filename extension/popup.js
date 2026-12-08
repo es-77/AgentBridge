@@ -109,7 +109,7 @@ const STATES = {
 function renderSessions(list) {
   $('sesswrap').hidden = !list.length;
   $('sess').replaceChildren(...list.map((x) => {
-    const [icon, label] = STATES[x.state] || STATES.idle;
+    const [icon, label] = x.state === 'idle' && x.hooked ? ['💬', 'Your turn: reply in Claude Code'] : STATES[x.state] || STATES.idle;
     const li = document.createElement('li');
     li.dataset.session = x.sessionId;
     li.innerHTML = `<div class="st ${x.state}"></div><div class="body"><div class="what"></div><div class="where"></div></div><div class="acts"><button class="show">Show</button><button class="stop"></button></div>`;

@@ -113,7 +113,12 @@ async function onHubMessage(sock, raw) {
   if (msg.type === 'welcome') { sendConfig(); return setStatus('connected', `hub on port ${(await getSettings()).port}`); }
   if (msg.type === 'error') return setStatus('error', msg.error);
   if (msg.type === 'sessions') return chrome.storage.session.set({ sessions: msg.sessions, using: msg.using || [] });
-  if (msg.type === 'session-status') { hookState.set(msg.sessionId, { state: msg.state, at: Date.now() }); return paintStatus(); }
+  if (msg.type === 'session-status') {
+    const prev = hookState.get(msg.sessionId)?.state;
+    hookState.set(msg.sessionId, { state: msg.state, at: Date.now() });
+    sessionAlert(msg.sessionId, prev, msg.state, msg.message).catch(() => {});
+    return paintStatus();
+  }
   if (msg.type === 'call') {
     try {
       const result = await handleCall(msg);
@@ -251,7 +256,10 @@ let lastPublished = '';
 async function publishSessions(s) {
   const list = Object.entries(groupsCache).map(([sid, gid]) => ({
     sessionId: sid, gid, name: sessionName(sid), state: sessionState(sid, s), last: busy.get(sid)?.last || namesCache[sid]?.last || 0,
+    hooked: hookState.has(sid), // with the hooks, idle means Claude finished and is waiting for your reply
   }));
+  const rank = (x) => ({ waiting: 0, asking: 1, idle: x.hooked ? 2 : 4, working: 3, stopped: 5 })[x.state] ?? 4;
+  list.sort((a, b) => rank(a) - rank(b) || b.last - a.last);
   const json = JSON.stringify(list);
   if (json !== lastPublished) { lastPublished = json; await chrome.storage.session.set({ liveSessions: list }); }
 }
@@ -385,7 +393,33 @@ function onNotifButton(id, idx) {
   if (idx === 0) finishWait(Number(m[1]), 'done'); else showTab(Number(m[1]));
 }
 chrome.notifications?.onButtonClicked.addListener(onNotifButton);
-chrome.notifications?.onClicked.addListener((id) => { const m = /^cb-wait-(\d+)$/.exec(id); if (m) showTab(Number(m[1])); });
+chrome.notifications?.onClicked.addListener((id) => {
+  const m = /^cb-wait-(\d+)$/.exec(id);
+  if (m) showTab(Number(m[1]));
+  else if (id.startsWith('cb-sess-')) chrome.notifications.clear(id); // the reply happens in Claude Code, not here
+});
+
+// A desktop notification when a session that used this Chrome finishes its turn (your reply is needed) or stops
+// to ask for permission, from the Claude Code hooks. Cleared as soon as the session is working again.
+async function sessionAlert(sessionId, prev, state, message) {
+  if (!chrome.notifications) return;
+  const id = `cb-sess-${sessionId}`;
+  if (state === 'working') return chrome.notifications.clear(id);
+  await loadGroups();
+  if (groupsCache[sessionId] == null) return; // a session that never touched this Chrome
+  const s = await getSettings();
+  const turnEnd = state === 'idle' && prev !== 'idle' && s.notifyTurnEnd;
+  const ask = state === 'asking' && s.notifyPermission;
+  if (!turnEnd && !ask) return;
+  await chrome.notifications.clear(id);
+  await chrome.notifications.create(id, {
+    type: 'basic', iconUrl: 'icons/icon-128.png',
+    title: ask ? 'Claude is asking for permission' : 'Claude finished: your turn',
+    message: message || (ask ? 'Allow or deny it in Claude Code.' : 'Reply in Claude Code.'),
+    contextMessage: `Chrome Bridge · ${sessionName(sessionId)}`,
+    requireInteraction: ask, priority: ask ? 2 : 1,
+  });
+}
 self.__bridgeTest = { onNotifButton }; // lets the e2e test press the notification's Done button
 
 // The banner lives in the page, so a reload or a new page drops it: show it again once the page has loaded.

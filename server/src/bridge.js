@@ -72,10 +72,11 @@ export class Bridge {
       req.on('data', (c) => { body += c; if (body.length > 4096) req.destroy(); });
       req.on('end', () => {
         try {
-          const { sessionId, state } = JSON.parse(body);
+          const { sessionId, state, message } = JSON.parse(body);
           if (typeof sessionId !== 'string' || !['working', 'idle', 'asking'].includes(state)) throw new Error('bad');
+          const text = typeof message === 'string' ? message.slice(0, 300) : '';
           for (const { ws } of this.extensions.values()) {
-            if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'session-status', sessionId, state }));
+            if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'session-status', sessionId, state, message: text }));
           }
           res.writeHead(204);
         } catch { res.writeHead(400); }
