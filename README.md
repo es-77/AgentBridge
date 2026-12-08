@@ -7,7 +7,7 @@ any other agent that speaks MCP. It is a Chrome extension plus a small local MCP
 Chrome, but not tied to one agent.
 
 - **Works with any MCP agent.** Each agent's sessions get their own tab groups, labelled with the agent's name
-  (**Cursor · Flight search**, **Codex · github.com**). Several agents can share one Chrome at the same time.
+  (**Claude · Flight search**, **Codex · github.com**, **Cursor · wikipedia.org**). Several agents can share one Chrome at the same time.
 - **Same tools as Claude in Chrome**: tabs, clicks, typing, screenshots, page reading, forms, uploads, console,
   network and GIF recordings, plus waiting, table extraction, downloads, PDFs and device emulation.
 - **Runs only on your machine.** No login, no cloud relay, no account, no API key.
@@ -190,7 +190,7 @@ minutes for you.
 
 Without hooks, Chrome Bridge guesses from browser activity: ◐ while the agent acts, 💤 after 30 s of silence. A
 hook tells it exactly when a turn starts, when the agent finishes and waits for you, and when it asks for
-permission. That makes the chip exact and turns on the **"Cursor finished: your turn"** and **"Codex is asking
+permission. That makes the chip exact and turns on the **"Claude finished: your turn"** and **"Codex is asking
 for permission"** desktop notifications.
 
 ```bash
@@ -232,19 +232,19 @@ npm run hooks -- uninstall --agent cursor
 
 - **In the browser** (a login, a CAPTCHA, a 2FA code, a payment, a choice), the agent calls `wait_for_user` with
   a short message, and:
-  - its tab-group chip blinks red and yellow and reads **🟠 Cursor needs you** (with the agent's name);
+  - its tab-group chip blinks red and yellow and reads **🟠 Claude needs you** (with your agent's name);
   - the tab's title flashes, and the toolbar icon shows a red **!**;
-  - the page shows a banner with the agent's message and a **Done, hand back to Cursor** button;
+  - the page shows a banner with the agent's message and a **Done, hand back to Claude** button;
   - a desktop notification says the same, with **Done** and **Show the tab** buttons.
 - Go to the tab when it suits you, do the step, press **Done**, and go back to your own work. The agent carries
   on from there. The banner stays through reloads and redirects, and only a real click counts.
 - **In the agent itself** (with the hooks): a desktop notification when a session that used this Chrome finishes
-  its turn (*"Codex finished: your turn"*, with the start of its reply) or asks for permission. It clears itself
+  its turn (*"Gemini finished: your turn"*, with the start of its reply) or asks for permission. It clears itself
   when the session starts working again.
 - If you don't answer within the wait time (10 minutes by default, at most 30), the agent asks you in chat instead.
 - **Nothing is left behind.** If the agent stops waiting (time ran out, or its session closed or crashed), the
   chip, title and banner go back to normal. If you still press **Done** on an old banner, it says *Not sent to
-  Cursor*, so you know to tell it in chat.
+  Claude*, so you know to tell it in chat.
 - **No notifications on a Mac?** Allow them in **System Settings → Notifications** for both *Google Chrome*
   entries (one of them is Chrome's helper for alerts), and check that no Focus mode is hiding them.
 
@@ -253,7 +253,7 @@ npm run hooks -- uninstall --agent cursor
 <img src="docs/images/popup.webp" width="300" align="right" alt="The extension popup: connected, agent sessions, pause switch and activity log">
 
 - **A named orange tab group** in the window you're using, opened in the background:
-  - the agent's name, then the task name it gives, e.g. **Cursor · Flight search**;
+  - the agent's name, then the task name it gives, e.g. **Claude · Flight search**;
   - otherwise the site it is on, e.g. **Codex · wikipedia.org**;
   - otherwise the project folder;
   - two sessions with the same name get "… 2".
@@ -486,6 +486,7 @@ the feature-by-feature list in [replica/features.csv](replica/features.csv).
 | `extension/settings.js` | Every setting with its default and limits |
 | `extension/settings-ui.js`, `autosave.js` | Draw the settings controls and the auto-save status, for both the popup and the full page |
 | `extension/options.*` | The full-page settings |
+| `extension/icons/agents/` | The agents' logos, shown next to their name on the page and in the popup |
 | `commands/bridge.md` | The `/bridge <task>` command for Claude Code |
 | `server/src/index.js` | MCP stdio entry point; works out the agent and the session id |
 | `server/src/agent.js` | Agent names and how sessions of agents other than Claude Code are identified |
@@ -499,3 +500,6 @@ the feature-by-feature list in [replica/features.csv](replica/features.csv).
 | `replica/` | The clean-room research: recon map and feature-by-feature comparison |
 
 Built clean-room from public documentation and the tool interface; no code from Claude in Chrome was used.
+
+The agent logos in `extension/icons/agents/` come from [Simple Icons](https://simpleicons.org) (CC0) and, for
+Qoder, from qoder.com. They are the trademarks of their owners and are used only to show which agent a session is.
