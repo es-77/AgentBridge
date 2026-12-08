@@ -58,9 +58,34 @@ export class Bridge {
 
   // ------------------------------------------------------------------ hub side
 
+  // Plain HTTP on the hub port. POST /session-status comes from the Claude Code hooks (src/hook.js) and says
+  // whether a session is working, idle or asking the user; every other request gets 426 (use the WebSocket).
+  // The token is required, and a custom header means a web page can't send it without a CORS preflight.
+  httpRequest(req, res) {
+    if (req.method === 'POST' && req.url === '/session-status') {
+      if (req.headers['x-bridge-token'] !== this.token) { res.writeHead(403); return res.end(); }
+      let body = '';
+      req.on('data', (c) => { body += c; if (body.length > 4096) req.destroy(); });
+      req.on('end', () => {
+        try {
+          const { sessionId, state } = JSON.parse(body);
+          if (typeof sessionId !== 'string' || !['working', 'idle', 'asking'].includes(state)) throw new Error('bad');
+          for (const { ws } of this.extensions.values()) {
+            if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'session-status', sessionId, state }));
+          }
+          res.writeHead(204);
+        } catch { res.writeHead(400); }
+        res.end();
+      });
+      return;
+    }
+    res.writeHead(426);
+    res.end('chrome-bridge hub\n');
+  }
+
   listen() {
     return new Promise((resolve, reject) => {
-      const server = http.createServer((_req, res) => { res.writeHead(426); res.end('chrome-bridge hub\n'); });
+      const server = http.createServer((req, res) => this.httpRequest(req, res));
       const wss = new WebSocketServer({
         server,
         maxPayload: 64 * 1024 * 1024,

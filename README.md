@@ -105,6 +105,8 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
   from there.
 - The banner stays through page reloads and redirects (a login usually redirects). Only a real click counts, so
   the page itself can't press Done.
+- **A desktop notification** says the same, with **Done, hand back to Claude** and **Show the tab** buttons, so
+  you see it from any app (Advanced → Alerts to turn it off).
 - If you don't answer within the wait time (10 minutes by default, at most 30), Claude asks you in chat instead.
 - **Nothing is left behind.** If Claude stops waiting (time ran out, or its session closed or crashed), the chip,
   title and banner go back to normal. If you still press **Done** on an old banner, it says *Not sent to Claude*,
@@ -124,15 +126,22 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
     and keeps using the Chrome you picked (saved in the git-ignored `server/.browser-choice.json` for a week).
     The group survives reloading the extension too, until Chrome quits.
 - **A live status in front of each group's name**:
-  - **◐** spinning while Claude is acting in that group;
-  - **💤** when it has done nothing in the browser for 30 s (Advanced → Look);
+  - **◐** spinning while Claude is working;
+  - **💤** when it is idle;
+  - **🔔** when Claude Code is asking you something (a permission prompt);
+  - **⏸** when you stopped that session from the popup;
   - **🟠 Claude needs you** when it is waiting for you to press **Done**.
+  - **Exact with the Claude Code hooks** (`cd server && npm run hooks -- install`; `uninstall` removes them):
+    they report when a turn starts and ends. Without them it is a guess: 💤 after 30 s with no browser action
+    (Advanced → Look).
 - **An orange glow** around the page while Claude is working in that tab.
 - **An orange pointer** that glides to each click, with a ripple.
 - **A label** at the bottom saying what Claude is doing, e.g. *Clicks "Search flights"*.
 - **None of this gets in the way**: it never blocks clicks, never shows up in Claude's screenshots, and fades
   out 5 s after the last action.
 - **The popup** (toolbar icon) shows:
+  - **each Claude session using this Chrome**, with what it is doing now, a **Show** button (jumps to its tabs)
+    and **Stop** (refuses every browser action from that session until you press **Resume**);
   - this Chrome's name (click the pencil to rename it);
   - the connection, and how many Claude sessions are using this Chrome;
   - a switch that **pauses every action** at once;
@@ -190,7 +199,13 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
 | `tabs_context`, `tabs_create`, `tabs_close` | List, open and close tabs in the session's own group (optional `name` for the group) |
 | `navigate` | Open a URL, or go back / forward; waits for the page to load |
 | `computer` | `left_click`, `right_click`, `double_click`, `triple_click`, `type`, `key`, `scroll`, `scroll_to`, `left_click_drag`, `hover`, `screenshot`, `zoom`, `wait` |
-| `read_page`, `find`, `get_page_text` | Accessibility tree with element refs, find elements by description, plain page text |
+| `read_page`, `find`, `get_page_text` | Accessibility tree with element refs, find elements by description, plain page text. All three look inside iframes (same- and cross-origin; refs look like `ref_12_f34`) and shadow DOM, open or closed |
+| `wait_for` | Wait until text, a visible element or a URL appears (or, with `gone`, disappears), in any frame, instead of polling with screenshots |
+| `extract` | A table, list or set of cards as JSON or CSV rows |
+| `downloads` | Files downloaded during the session, with their paths on disk (can wait for downloads in progress) |
+| `save_pdf` | Save the page as a PDF under `pdfs/` |
+| `emulate` | Phone or tablet screen (iPhone, Android, iPad, or any size), dark or light mode, a GPS location, a slow or offline network; `reset` undoes it |
+| `export_flow` | Turn what Claude did into a Playwright script under `flows/` (role-based locators, no passwords, a pause where it handed over to you); run it with `node`, or `HEADLESS=1 node` |
 | `form_input` | Set a field, select or checkbox by ref (works with React forms) |
 | `file_upload`, `upload_image` | Attach a local file to a file input, or drop an image/screenshot onto the page |
 | `javascript_tool` | Run JavaScript in the page (top-level `await` works) |
@@ -200,7 +215,10 @@ Within a few seconds of a Claude Code session starting, the popup turns green an
 | `list_connected_browsers`, `select_browser` | The connected Chromes by name, and choosing one by the name the user gives |
 | `resize_window` | Resize the window that holds the tab |
 
-- Screenshots saved with `save_to_disk` go to `screenshots/`, and GIFs go to `recordings/` (both git-ignored).
+- Screenshots saved with `save_to_disk` go to `screenshots/`, GIFs to `recordings/`, PDFs to `pdfs/` and
+  exported flows to `flows/` (all git-ignored).
+- **Refs survive re-renders.** On sites that replace their elements (React and similar), a ref whose element is
+  gone is found again by its role and name, as long as exactly one element matches.
 - Automatic screenshots are set in the settings (**Send Claude a screenshot**).
 
 ## Safety
@@ -235,7 +253,7 @@ rules:
 ## Test
 
 ```bash
-cd server && npm test             # 59 end-to-end checks in Playwright's Chromium, with timings per tool
+cd server && npm test             # 72 end-to-end checks in Playwright's Chromium, with timings per tool
 npm run smoke                     # a short live run against your own Chrome (opens and closes one tab)
 npm run readme-images             # rebuilds the images in docs/images/ (WebP, ~40 KB each)
 ```
@@ -243,12 +261,12 @@ npm run readme-images             # rebuilds the images in docs/images/ (WebP, ~
 - The e2e test loads the real extension, starts two MCP servers (a hub and a client) and drives a local test
   page through every tool.
 - It also checks the safety rules, the group naming, the working/idle status on the chip, that a restarted server returns to its own group, that Claude never switches the user's tab, the
-  `wait_for_user` → Done round trip (also across a page reload, after Claude stopped waiting, and when a session is killed mid-wait), choosing between two Chromes by name, the settings page, the settings inside the popup and each upload and screenshot setting, and the hand-over to a new hub when the first session exits.
+  `wait_for_user` → Done round trip (also across a page reload, after Claude stopped waiting, and when a session is killed mid-wait), choosing between two Chromes by name, iframes (same- and cross-origin) and closed shadow DOM, a ref surviving a re-render, every new tool (`wait_for`, `extract`, `downloads`, `save_pdf`, `emulate`, `export_flow`, including replaying an exported flow in a fresh browser), the hooks' exact status, Stop and Resume from the popup, the desktop notification's Done button, the settings page, the settings inside the popup and each upload and screenshot setting, and the hand-over to a new hub when the first session exits.
 - It uses its own port, so it never touches a Chrome Bridge you have running.
 
 ## Results
 
-**Tests:** 59 of 59 end-to-end checks pass (2026-12-08). The test drives a local page in Playwright's Chromium
+**Tests:** 72 of 72 end-to-end checks pass (2026-12-08). The test drives a local page in Playwright's Chromium
 through every tool, from two Claude sessions at once.
 
 **Speed** (median time per call, including the screenshot that comes back after each action; local test page,
@@ -294,7 +312,7 @@ the feature-by-feature list in [replica/features.csv](replica/features.csv).
 | File and image uploads | Yes | Yes: 10 MB by default; the limit, allowed folders and file rules are settings |
 | GIF recording | Yes, with text labels and watermark | Yes, with click circles and a progress bar; no labels |
 | Batching several steps | Yes | Yes |
-| Content inside iframes | Yes | No, top frame only |
+| Content inside iframes | Yes | Yes, same- and cross-origin, plus shadow DOM |
 | Downloads tool | Yes | No |
 | **Working alongside you** | | |
 | One tab group per session | Yes | Yes, named after the task or site |
@@ -311,7 +329,7 @@ the feature-by-feature list in [replica/features.csv](replica/features.csv).
 | **Not included** | | |
 | Side-panel chat, shortcuts, scheduled tasks, workflow recording, 1Password | Yes | No: use Claude Code itself (`/loop`, `/schedule`) |
 
-- **Choose Claude in Chrome** for Anthropic's prompt-injection protection, per-site approvals, iframes, or
+- **Choose Claude in Chrome** for Anthropic's prompt-injection protection, per-site approvals, or
   driving a browser on another machine.
 - **Choose Chrome Bridge** to run everything locally with no account, change the code yourself, and keep
   working in your own tabs while Claude works in the background.
@@ -320,7 +338,8 @@ the feature-by-feature list in [replica/features.csv](replica/features.csv).
 
 - `find` uses keyword and role matching, so it needs words that appear on the page. When it finds nothing it
   returns a screenshot, and the Claude session you are already running reads the page and decides where to click.
-- Only the top frame is read: content inside iframes isn't visible to `read_page` or `find`.
+- Iframes are read up to four levels deep; frames smaller than 20 px (ads, trackers) are skipped.
+- Without the hooks, 💤 is a guess from browser silence, so Claude thinking for longer than 30 s shows 💤.
 - No per-site "allow once / always" prompt inside the extension; Claude Code's permission prompts do that job.
 - Local machine only. Driving a browser on another computer would need a relay.
 - Chrome shows its own "started debugging this browser" bar while it controls a tab, and it can't be hidden.
@@ -332,7 +351,7 @@ the feature-by-feature list in [replica/features.csv](replica/features.csv).
 |---|---|
 | `extension/manifest.json` | MV3 manifest: debugger, tabs, tabGroups, scripting, storage, alarms |
 | `extension/background.js` | Service worker: hub connection, tab groups, CDP input, screenshots, page-settle wait, tools |
-| `extension/content.js` | Injected into pages: accessibility tree and refs, find, form_input, page text, files, overlay |
+| `extension/content.js` | Injected into each frame: accessibility tree and refs (incl. shadow DOM), find, form_input, page text, extract, files, frame positions, overlay |
 | `extension/popup.*` | Status, pause switch, activity log, and every setting behind the gear |
 | `extension/settings.js` | Every setting with its default and limits |
 | `extension/settings-ui.js`, `autosave.js` | Draw the settings controls and the auto-save status, for both the popup and the full page |
@@ -340,7 +359,9 @@ the feature-by-feature list in [replica/features.csv](replica/features.csv).
 | `commands/bridge.md` | The `/bridge <task>` command for Claude Code |
 | `server/src/index.js` | MCP stdio entry point |
 | `server/src/bridge.js` | Hub/client election and WebSocket routing |
-| `server/src/tools.js` | Tool schemas, auto screenshots, uploads, GIF recording, batching |
+| `server/src/tools.js` | Tool schemas, auto screenshots, uploads, GIF recording, batching, PDFs, flow recording |
+| `server/src/flow.js` | Turns the recorded steps into a Playwright script (`export_flow`) |
+| `server/src/hook.js`, `scripts/hooks.mjs` | The Claude Code hook that reports working / idle / asking, and its installer |
 | `server/src/gif.js` | GIF encoder with click and drag overlays |
 | `server/test/` | End-to-end test and live smoke test |
 | `server/scripts/` | Builds the extension icons and the README images |

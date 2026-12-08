@@ -6,6 +6,7 @@ import path from 'node:path';
 import { PROJECT_DIR, CHOICE_FILE } from './config.js';
 import { encodeGif } from './gif.js';
 import { MultipleBrowsersError } from './bridge.js';
+import { FlowRecorder } from './flow.js';
 
 const TAB = { type: 'number', description: 'Tab id from tabs_context. Must be in this session\'s tab group.' };
 const SUMMARY = {
@@ -216,6 +217,92 @@ export const TOOL_DEFS = [
     },
   },
   {
+    name: 'wait_for',
+    description: 'Wait until something appears on the page (or, with gone: true, disappears), instead of taking screenshots to check: text, a CSS selector of a visible element, or a URL change. Looks in iframes too. Returns how long it took; errors after timeout_s.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tabId: TAB,
+        text: { type: 'string', description: 'Text that should appear (case and spacing ignored).' },
+        selector: { type: 'string', description: 'CSS selector of an element that should be visible.' },
+        url: { type: 'string', description: 'A part of the URL to wait for, e.g. "/checkout/done".' },
+        gone: { type: 'boolean', description: 'Wait for it to disappear instead (a spinner, a "Loading…" text).' },
+        timeout_s: { type: 'number', description: 'Seconds to wait, default 10, at most 120.' },
+      },
+      required: ['tabId'],
+    },
+  },
+  {
+    name: 'downloads',
+    description: 'List files this Chrome downloaded during this Claude session (newest first) with their full paths on disk, so you can read them. Click the download link first; pass wait_s to wait for downloads still in progress.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        wait_s: { type: 'number', description: 'Wait up to this many seconds for in-progress downloads to finish (default 0, at most 300).' },
+        minutes: { type: 'number', description: 'Only downloads from the last N minutes (default 30).' },
+        limit: { type: 'number', description: 'How many to list (default 10).' },
+      },
+    },
+  },
+  {
+    name: 'save_pdf',
+    description: 'Save the page as a PDF under projects/chrome-bridge/pdfs/ and return its path. For receipts, reports and archiving.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tabId: TAB,
+        filename: { type: 'string', description: 'File name without folders, e.g. "invoice-march". Default: the page title and time.' },
+        landscape: { type: 'boolean' },
+        background: { type: 'boolean', description: 'Include background colours and images (default true).' },
+      },
+      required: ['tabId'],
+    },
+  },
+  {
+    name: 'extract',
+    description: 'Read a table or list on the page as structured rows (JSON or CSV) instead of parsing screenshots. With no ref or selector it takes the biggest table on the page, else the biggest list. A ref to a container of repeated cards gives one row per card.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tabId: TAB,
+        ref: { type: 'string', description: 'Ref of the table, list, or container (from read_page or find). Works inside iframes.' },
+        selector: { type: 'string', description: 'CSS selector instead of a ref.' },
+        format: { type: 'string', enum: ['json', 'csv'], description: 'Default json.' },
+        max_rows: { type: 'number', description: 'Default 500.' },
+      },
+      required: ['tabId'],
+    },
+  },
+  {
+    name: 'emulate',
+    description: 'Make the tab behave like another device or setting, for testing a site: a phone or tablet screen (iphone, android, ipad), a custom size, dark or light mode, a GPS location, or a slow or offline network. Lasts until reset. Navigate again after changing the device so the site sees the new user agent.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tabId: TAB,
+        device: { type: 'string', enum: ['iphone', 'android', 'ipad', 'desktop'], description: 'desktop goes back to the normal screen.' },
+        width: { type: 'number', description: 'Custom screen width in CSS pixels (with height, instead of device).' },
+        height: { type: 'number' },
+        color_scheme: { type: 'string', enum: ['dark', 'light', 'none'] },
+        location: { description: '{ latitude, longitude } or "none".', anyOf: [{ type: 'object', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } }, required: ['latitude', 'longitude'] }, { type: 'string', enum: ['none'] }] },
+        network: { type: 'string', enum: ['offline', 'slow-3g', 'fast-3g', 'none'] },
+        reset: { type: 'boolean', description: 'Undo all emulation on this tab.' },
+      },
+      required: ['tabId'],
+    },
+  },
+  {
+    name: 'export_flow',
+    description: 'Turn the browser steps this session took into a Playwright script that repeats them, saved under projects/chrome-bridge/flows/. Elements are found by role and name, so it keeps working when the layout moves. Passwords are never written into it. Steps where you used wait_for_user become a pause for the person running it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'File name without folders, e.g. "book-a-table". Default: flow-<time>.' },
+        clear: { type: 'boolean', description: 'Start a fresh recording after exporting.' },
+      },
+    },
+  },
+  {
     name: 'list_connected_browsers',
     description: 'List the Chrome browsers connected to the bridge by name (each Chrome shows its name in the Chrome Bridge popup) and which one this session uses.',
     inputSchema: { type: 'object', properties: {} },
@@ -281,6 +368,9 @@ function saveChoice(sessionId, deviceId) {
   try { fs.writeFileSync(CHOICE_FILE, JSON.stringify(all), { mode: 0o600 }); } catch {}
 }
 
+// A file name from Claude or a page title: no folders, no odd characters.
+const safeName = (s) => String(s).replace(/[\/\\]/g, '-').replace(/[^\p{L}\p{N} ._-]+/gu, '').replace(/\s+/g, '-').replace(/^[.-]+/, '').slice(0, 80) || 'file';
+
 export class Tools {
   constructor(bridge, log = () => {}) {
     this.bridge = bridge;
@@ -289,6 +379,7 @@ export class Tools {
     this.screenshots = new Map(); // id -> { data, mime, at }
     this.shotSeq = 0;
     this.gif = { recording: false, frames: [] };
+    this.flow = new FlowRecorder();
   }
 
   // Entry point for MCP calls: runs the tool, then attaches the "what the page looks like now" screenshot.
@@ -308,7 +399,7 @@ export class Tools {
     const auto = ENV_AUTO || cfg.autoScreenshot;
     const scale = Math.min(1, Math.max(0.2, ENV_SCALE || cfg.autoScreenshotScale / 100));
     const want = auto === 'on' ? acted || failed : auto === 'errors' ? failed : false;
-    if (want && tabId != null && !(error && /paused by the user|blocked-sites|not in this session|does not exist/.test(error.message))) {
+    if (want && tabId != null && !(error && /paused by the user|stopped this Claude session|blocked-sites|not in this session|does not exist/.test(error.message))) {
       try {
         const { image } = await this.ext('capture', { tabId, scale, format: 'jpeg' }, 15000);
         const [img, note] = this.imageContent(image, {});
@@ -340,11 +431,13 @@ export class Tools {
     if (args.tabId != null) this.lastTabId = args.tabId;
     if (changesPage(name, args)) this.batchActed = true;
     const fn = this[`t_${name}`];
+    let res;
     if (!fn) {
       if (!TOOL_DEFS.some((t) => t.name === name)) throw new Error(`Unknown tool ${name}`);
-      return this.forward(name, args);
-    }
-    return fn.call(this, args);
+      res = await this.forward(name, args);
+    } else res = await fn.call(this, args);
+    if (!res?.isError) this.flow.record(name, args, res);
+    return res;
   }
 
   async ext(tool, args, timeoutMs) {
@@ -357,6 +450,8 @@ export class Tools {
       const cfg = await this.config();
       timeout = (Math.min(cfg.waitMaxMin * 60, args.timeout_s ?? cfg.waitDefaultMin * 60) + 15) * 1000;
     }
+    if (name === 'wait_for') timeout = (Math.min(120, args.timeout_s ?? 10) + 15) * 1000;
+    if (name === 'downloads') timeout = (Math.min(300, args.wait_s ?? 0) + 15) * 1000;
     const res = await this.ext(name, args, timeout);
     if (res.tabId != null) this.lastTabId = res.tabId;
     const content = [];
@@ -371,6 +466,7 @@ export class Tools {
     this.screenshots.set(id, { data: img.data, mime: img.mime, at: Date.now() });
     for (const [k, v] of this.screenshots) if (Date.now() - v.at > 10 * 60 * 1000 || this.screenshots.size > 30) this.screenshots.delete(k);
     const { width: vw, height: vh } = img.viewport;
+    this.flow.viewport = img.viewport;
     let note;
     if (img.region) {
       const [x0, y0, x1, y1] = img.region;
@@ -501,6 +597,30 @@ export class Tools {
       }
     }
     return out;
+  }
+
+  async t_save_pdf({ tabId, filename, landscape, background }) {
+    const res = await this.ext('save_pdf', { tabId, landscape, background }, 75000);
+    const base = safeName(filename || `${res.title || 'page'}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}`);
+    const dir = path.join(PROJECT_DIR, 'pdfs');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, base.endsWith('.pdf') ? base : `${base}.pdf`);
+    const buf = Buffer.from(res.pdf, 'base64');
+    fs.writeFileSync(file, buf);
+    return [{ type: 'text', text: `Saved ${res.url} as a PDF (${Math.ceil(buf.length / 1024)} KB): ${file}` }];
+  }
+
+  async t_export_flow({ name, clear }) {
+    if (!this.flow.steps.length) throw new Error('Nothing to export yet: no browser actions were recorded in this session.');
+    const code = this.flow.toScript();
+    const dir = path.join(PROJECT_DIR, 'flows');
+    fs.mkdirSync(dir, { recursive: true });
+    const base = safeName(name || `flow-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}`).replace(/\.m?js$/, '');
+    const file = path.join(dir, `${base}.mjs`);
+    fs.writeFileSync(file, code);
+    const n = this.flow.steps.length;
+    if (clear) this.flow.clear();
+    return [{ type: 'text', text: `Exported ${n} steps to ${file}${clear ? ' (recording cleared)' : ''}.\n\n${code.length > 20000 ? code.slice(0, 20000) + '\n// [truncated here; the file has it all]' : code}` }];
   }
 
   async t_list_connected_browsers() {

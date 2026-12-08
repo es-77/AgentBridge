@@ -60,7 +60,7 @@ function ago(t) {
 
 async function render() {
   const s = await chrome.storage.local.get(DEFAULTS);
-  const { status = { state: 'disconnected' }, activity = [], sessions = [], using = [] } = await chrome.storage.session.get(['status', 'activity', 'sessions', 'using']);
+  const { status = { state: 'disconnected' }, activity = [], sessions = [], using = [], liveSessions: sessionsLive = [] } = await chrome.storage.session.get(['status', 'activity', 'sessions', 'using', 'liveSessions']);
   const connected = status.state === 'connected';
   const count = connected ? using.length : 0;
   const total = connected ? sessions.length : 0;
@@ -85,6 +85,8 @@ async function render() {
   ui.render(s);
   $('foot').textContent = s.blockedSites.length ? `${s.blockedSites.length} blocked site${s.blockedSites.length === 1 ? '' : 's'}` : '';
 
+  renderSessions(sessionsLive);
+
   const log = $('log');
   if (!activity.length) {
     log.innerHTML = `<div class="empty">${ICONS.cursor.replace('<svg ', '<svg width="30" height="30" ')}Nothing yet. Claude's actions show up here.</div>`;
@@ -97,6 +99,31 @@ async function render() {
       return li;
     }));
   }
+}
+
+// One row per Claude session with a tab group in this Chrome: what it is doing now, and Show / Stop.
+const STATES = {
+  working: ['◐', 'Working'], idle: ['💤', 'Idle'], waiting: ['🟠', 'Needs you in its tab'],
+  asking: ['🔔', 'Asking you in Claude Code'], stopped: ['⏸', 'Stopped by you'],
+};
+function renderSessions(list) {
+  $('sesswrap').hidden = !list.length;
+  $('sess').replaceChildren(...list.map((x) => {
+    const [icon, label] = STATES[x.state] || STATES.idle;
+    const li = document.createElement('li');
+    li.dataset.session = x.sessionId;
+    li.innerHTML = `<div class="st ${x.state}"></div><div class="body"><div class="what"></div><div class="where"></div></div><div class="acts"><button class="show">Show</button><button class="stop"></button></div>`;
+    li.querySelector('.st').textContent = icon;
+    li.querySelector('.what').textContent = x.name;
+    li.querySelector('.where').textContent = label + (x.last ? ` · ${ago(x.last)} ago` : '');
+    const stop = li.querySelector('.stop');
+    stop.textContent = x.state === 'stopped' ? 'Resume' : 'Stop';
+    stop.title = x.state === 'stopped' ? 'Let this session use the browser again' : 'Refuse every browser action from this session';
+    stop.onclick = () => chrome.runtime.sendMessage({ type: 'stop-session', sessionId: x.sessionId, stop: x.state !== 'stopped' });
+    li.querySelector('.show').title = 'Switch to this session\'s tabs';
+    li.querySelector('.show').onclick = () => chrome.runtime.sendMessage({ type: 'show-session', sessionId: x.sessionId });
+    return li;
+  }));
 }
 
 $('switch').onclick = async () => {

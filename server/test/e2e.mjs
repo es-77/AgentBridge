@@ -1,6 +1,7 @@
 // End-to-end test: loads the real extension into Playwright's Chromium, starts two MCP server processes
 // (hub + client) and drives a local test page through every tool. Run: npm test (from server/).
 import http from 'node:http';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -50,8 +51,31 @@ document.getElementById('dz').addEventListener('dragover',e=>e.preventDefault())
 document.getElementById('dz').addEventListener('drop',e=>{e.preventDefault();window.dropped=[...e.dataTransfer.files].map(f=>f.name+':'+f.size)});
 console.error('boot-error-marker');
 </script></body></html>`;
+// A second page for iframes (same-origin and cross-origin), a closed shadow root, a re-rendered button, a table,
+// a list, a delayed element and a download.
+const EXTRA = (port) => `<!doctype html><html><head><title>Extra</title></head><body style="font:16px sans-serif;margin:0;padding:20px">
+<h1>Extra features</h1>
+<iframe title="Same-origin frame" src="/frame?n=1" style="width:300px;height:110px;border:4px solid #999;margin-left:40px"></iframe>
+<iframe title="Cross-origin frame" src="http://crossorigin.test:${port}/frame?n=2" style="width:300px;height:110px;border:0"></iframe>
+<x-shadow></x-shadow>
+<div id="rr"><button onclick="window.rrc=(window.rrc||0)+1">Rerender me</button></div>
+<table id="people"><thead><tr><th>Name</th><th>Age</th></tr></thead><tbody><tr><td>Ada</td><td>36</td></tr><tr><td>Linus</td><td>28</td></tr></tbody></table>
+<ul id="fruits"><li><a href="/apple">Apple</a></li><li>Banana</li></ul>
+<button id="later" onclick="document.getElementById('spin').remove();setTimeout(()=>{const p=document.createElement('p');p.textContent='Arrived late';document.body.appendChild(p)},800)">Load later</button>
+<span id="spin">Loading…</span>
+<a id="dl" href="/file.txt" download>Download the file</a>
+<script>customElements.define('x-shadow', class extends HTMLElement { constructor() { super(); const r = this.attachShadow({ mode: 'closed' });
+r.innerHTML = '<button>Shadow action</button>'; r.querySelector('button').onclick = () => { document.body.dataset.shadow = (+document.body.dataset.shadow || 0) + 1; }; } });</script>
+</body></html>`;
 const web = http.createServer((req, res) => {
   if (req.url.startsWith('/api/')) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"ok":true}'); }
+  if (req.url === '/extra') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(EXTRA(web.address().port)); }
+  if (req.url.startsWith('/frame')) {
+    const n = new URL(req.url, 'http://x').searchParams.get('n');
+    res.writeHead(200, { 'content-type': 'text/html' });
+    return res.end(`<!doctype html><body style="margin:0;font:14px sans-serif"><button style="margin:10px" onclick="this.textContent='Paid '+(window.n=(window.n||0)+1)">Pay now ${n}</button></body>`);
+  }
+  if (req.url === '/file.txt') { res.writeHead(200, { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="bridge-e2e.txt"' }); return res.end('downloaded by the e2e test\n'); }
   res.writeHead(200, { 'content-type': 'text/html' }); res.end(PAGE);
 });
 await new Promise((r) => web.listen(0, '127.0.0.1', r));
@@ -69,7 +93,7 @@ fs.writeFileSync(settingsFile, patched);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-profile-'));
 const ctx = await chromium.launchPersistentContext(profile, {
   channel: 'chromium', headless: true, viewport: null,
-  args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, '--window-size=1280,900'],
+  args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, '--window-size=1280,900', '--host-resolver-rules=MAP crossorigin.test 127.0.0.1'],
 });
 let [sw] = ctx.serviceWorkers();
 if (!sw) sw = await ctx.waitForEvent('serviceworker');
@@ -114,7 +138,7 @@ await check('extension connects to the hub', async () => assert(connected, 'brow
 
 await check('tools are listed', async () => {
   const { tools } = await A.listTools();
-  assert(tools.length === 20, `expected 20 tools, got ${tools.length}`);
+  assert(tools.length === 26, `expected 26 tools, got ${tools.length}`);
 });
 
 await check('tabs_context createIfEmpty opens a group', async () => {
@@ -352,6 +376,180 @@ await check('a restarted server for the same Claude session goes back to its own
   assert(second.tabGroupId === first.tabGroupId, `new group ${second.tabGroupId}, was ${first.tabGroupId}`);
   assert(chips.length === 1, `chips: ${JSON.stringify(chips)}`);
 });
+
+// ------------------------------------------------------------------ iframes, shadow DOM, new tools (v0.9)
+const soon = async (fn, ms = 4000) => { for (let t = 0; t < ms; t += 150) { if (await fn()) return true; await new Promise((r) => setTimeout(r, 150)); } return false; };
+const refAny = (tree, re) => { const line = tree.split('\n').find((l) => re.test(l)); assert(line, `no line matching ${re} in:\n${tree.slice(0, 2500)}`); return line.match(/\[(ref_\d+(?:_f\d+)?)\]/)[1]; };
+const EXTRA_URL = `${SITE}extra`;
+const xTab = Number(/Created tab (\d+)/.exec(text(await call(A, 'tabs_create')))[1]);
+await call(A, 'navigate', { tabId: xTab, url: EXTRA_URL });
+const xjs = async (code) => text(await call(A, 'javascript_tool', { tabId: xTab, text: code }));
+
+await check('read_page sees inside same-origin and cross-origin iframes, and a click by frame ref lands', async () => {
+  const tree = text(await call(A, 'read_page', { tabId: xTab, filter: 'interactive' }));
+  const r1 = refAny(tree, /button "Pay now 1"/);
+  const r2 = refAny(tree, /button "Pay now 2"/);
+  assert(/_f\d+$/.test(r1) && /_f\d+$/.test(r2) && r1.split('_f')[1] !== r2.split('_f')[1], `frame refs: ${r1} ${r2}`);
+  await call(A, 'computer', { tabId: xTab, action: 'left_click', ref: r2 });
+  await call(A, 'computer', { tabId: xTab, action: 'left_click', ref: r1 });
+  const pageText = text(await call(A, 'get_page_text', { tabId: xTab }));
+  assert(/Paid 1[\s\S]*Paid 1/.test(pageText), `both frames should say Paid 1:\n${pageText.slice(-400)}`);
+  const found = text(await call(A, 'find', { tabId: xTab, query: 'Paid' }));
+  assert(/inside iframe/.test(found) && /_f\d+\]/.test(found), found);
+});
+
+await check('closed shadow DOM is readable and clickable', async () => {
+  const tree = text(await call(A, 'read_page', { tabId: xTab, filter: 'interactive' }));
+  await call(A, 'computer', { tabId: xTab, action: 'left_click', ref: refAny(tree, /button "Shadow action"/) });
+  assert((await xjs('document.body.dataset.shadow')) === '1', 'shadow button not clicked');
+});
+
+await check('a ref survives the page re-rendering its element', async () => {
+  const tree = text(await call(A, 'read_page', { tabId: xTab, filter: 'interactive' }));
+  const ref = refAny(tree, /button "Rerender me"/);
+  await xjs(`document.getElementById('rr').innerHTML = '<button onclick="window.rrc=(window.rrc||0)+1">Rerender me</button>'; 'ok'`);
+  const r = await call(A, 'computer', { tabId: xTab, action: 'left_click', ref });
+  assert(!r.isError, text(r));
+  const rr = await xjs('String(window.rrc)');
+  assert(rr === '1', `the re-rendered button was not clicked (rr=${rr}); click said: ${text(r)}`);
+});
+
+await check('extract: biggest table as JSON, a table as CSV, a list with links', async () => {
+  const auto = text(await call(A, 'extract', { tabId: xTab }));
+  assert(/2 rows/.test(auto) && /"Name": "Ada"/.test(auto) && /"Age": "36"/.test(auto), auto);
+  const csv = text(await call(A, 'extract', { tabId: xTab, selector: '#people', format: 'csv' }));
+  assert(csv.includes('Name,Age\nAda,36\nLinus,28'), csv);
+  const list = text(await call(A, 'extract', { tabId: xTab, selector: '#fruits' }));
+  assert(/"text": "Apple"/.test(list) && /\/apple"/.test(list), list);
+});
+
+await check('wait_for: text that appears later, an element that goes away, and a clear timeout', async () => {
+  await xjs(`document.getElementById('later').click(); 'ok'`);
+  const gone = text(await call(A, 'wait_for', { tabId: xTab, selector: '#spin', gone: true, timeout_s: 5 }));
+  assert(/is gone/.test(gone), gone);
+  const found = text(await call(A, 'wait_for', { tabId: xTab, text: 'arrived  LATE', timeout_s: 5 }));
+  assert(/^Found text/.test(found), found);
+  const t = await call(A, 'wait_for', { tabId: xTab, text: 'never shows up', timeout_s: 1 });
+  assert(t.isError && /Timed out after 1 s/.test(text(t)), text(t));
+});
+
+await check('downloads lists the file a click downloaded, with its path', async () => {
+  const tree = text(await call(A, 'read_page', { tabId: xTab, filter: 'interactive' }));
+  await call(A, 'computer', { tabId: xTab, action: 'left_click', ref: refAny(tree, /link "Download the file"/) });
+  const r = text(await call(A, 'downloads', { wait_s: 10 }));
+  // Playwright's Chromium saves downloads under a random name; a normal Chrome keeps bridge-e2e.txt
+  assert(/\/file\.txt/.test(r) && /complete/.test(r) && /^- \//m.test(r), r);
+});
+
+await check('save_pdf writes a real PDF under pdfs/', async () => {
+  const r = text(await call(A, 'save_pdf', { tabId: xTab, filename: `e2e-${process.pid}` }));
+  const file = /: (\/.+\.pdf)$/m.exec(r)?.[1];
+  assert(file && fs.readFileSync(file).subarray(0, 4).toString() === '%PDF', r);
+  fs.rmSync(file);
+});
+
+await check('emulate: phone screen, dark mode, then reset', async () => {
+  const r = text(await call(A, 'emulate', { tabId: xTab, device: 'iphone', color_scheme: 'dark' }));
+  assert(/iphone \(390x844\)/.test(r) && /dark/.test(r), r);
+  const w = await xjs('String(screen.width)');
+  assert(w === '390', `width not emulated: ${w}`);
+  assert((await xjs(`String(matchMedia('(prefers-color-scheme: dark)').matches)`)) === 'true', 'dark mode not emulated');
+  await call(A, 'emulate', { tabId: xTab, reset: true });
+  assert((await xjs('String(screen.width)')) !== '390', 'reset did not undo the width');
+});
+
+await check('export_flow writes a Playwright script with role locators and no password', async () => {
+  const r = text(await call(A, 'export_flow', { name: `e2e-${process.pid}` }));
+  const file = /to (\/.+\.mjs)/.exec(r)?.[1];
+  const code = fs.readFileSync(file, 'utf8');
+  fs.rmSync(file);
+  assert(code.includes("import { chromium } from 'playwright'"), 'no import');
+  assert(code.includes(`goto(${JSON.stringify(EXTRA_URL)})`), 'no goto for the extra page');
+  assert(/getByRole\("button", \{ name: "Rerender me", exact: true \}\)\.click\(\)/.test(code), 'no role locator click');
+  assert(code.includes('frameLocator("iframe[title=\\"Cross-origin frame\\"]")'), 'no frame locator for the cross-origin frame');
+  assert(!code.includes('hunter2'), 'a password leaked into the script');
+});
+
+await check('an exported flow replays in a fresh Playwright browser', async () => {
+  const F = await mcp('session-F');
+  const fTab = Number(/Created tab (\d+)/.exec(text(await call(F, 'tabs_create')))[1]);
+  await call(F, 'navigate', { tabId: fTab, url: EXTRA_URL });
+  const tree = text(await call(F, 'read_page', { tabId: fTab, filter: 'interactive' }));
+  await call(F, 'computer', { tabId: fTab, action: 'left_click', ref: refAny(tree, /button "Load later"/) });
+  await call(F, 'wait_for', { tabId: fTab, text: 'Arrived late' });
+  await call(F, 'computer', { tabId: fTab, action: 'left_click', ref: refAny(tree, /button "Pay now 1"/) });
+  await call(F, 'wait_for', { tabId: fTab, text: 'Paid 1' });
+  const r = text(await call(F, 'export_flow', { name: `e2e-replay-${process.pid}` }));
+  await call(F, 'tabs_close', { tabId: fTab });
+  await F.close();
+  const file = /to (\/.+\.mjs)/.exec(r)?.[1];
+  // run it from server/ so it finds the playwright package; it throws (exit 1) if any step fails
+  // ES modules find packages from the script's own folder upwards, so run a copy inside server/ (which has playwright)
+  const copy = path.join(OUT, path.basename(file));
+  fs.copyFileSync(file, copy);
+  const out = await new Promise((resolve) => {
+    const p = spawn(process.execPath, [copy], { cwd: path.resolve(HERE, '..'), env: { ...process.env, HEADLESS: '1' } });
+    let log = '';
+    p.stdout.on('data', (d) => { log += d; });
+    p.stderr.on('data', (d) => { log += d; });
+    p.on('exit', (code) => resolve({ code, log }));
+  });
+  const code = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(path.join(OUT, 'replay.log'), `${out.log}\n----\n${code}`);
+  fs.rmSync(file);
+  fs.rmSync(copy);
+  assert(code.includes('frameLocator("iframe[title=\\"Same-origin frame\\"]")'), code);
+  assert(out.code === 0, `replay failed (exit ${out.code}):\n${out.log.slice(0, 1500)}\n${code}`);
+});
+
+const chipOf = (id) => sw.evaluate(async (id) => (await chrome.tabGroups.get((await chrome.tabs.get(id)).groupId)).title, id);
+const hook = (event, payload) => new Promise((resolve) => {
+  const p = spawn(process.execPath, [path.resolve(HERE, '../src/hook.js'), event], { env: { ...process.env, BRIDGE_PORT: String(PORT), BRIDGE_TOKEN: TOKEN } });
+  p.on('exit', resolve);
+  p.stdin.end(JSON.stringify(payload));
+});
+const A_ID = `test-session-A-${process.pid}`;
+
+await check('Claude Code hooks set the chip exactly: working, asking, idle', async () => {
+  await setSettings({ idleAfterSec: 600 }); // without hooks this would show ◐ for 10 minutes
+  await hook('prompt', { session_id: A_ID });
+  assert(await soon(async () => /^[◐◓◑◒] /u.test(await chipOf(xTab))), `after prompt: ${await chipOf(xTab)}`);
+  await hook('notification', { session_id: A_ID, message: 'Claude needs your permission to use Bash' });
+  assert(await soon(async () => (await chipOf(xTab)).startsWith('🔔 ')), `after permission ask: ${await chipOf(xTab)}`);
+  await hook('stop', { session_id: A_ID });
+  assert(await soon(async () => (await chipOf(xTab)).startsWith('💤 ')), `after stop: ${await chipOf(xTab)}`);
+  await setSettings({ idleAfterSec: 30 });
+});
+
+await check('popup lists the session; Stop refuses its calls and Resume lets them through', async () => {
+  const id = new URL(sw.url()).host;
+  const pg = await ctx.newPage();
+  await pg.goto(`chrome-extension://${id}/popup.html`);
+  const row = `#sess li[data-session="${A_ID}"]`;
+  await pg.waitForSelector(row);
+  await pg.click(`${row} .stop`);
+  assert(await soon(async () => (await chipOf(xTab)).startsWith('⏸ ')), `chip: ${await chipOf(xTab)}`);
+  const refused = await call(A, 'read_page', { tabId: xTab });
+  assert(refused.isError && /stopped this Claude session/.test(text(refused)), text(refused));
+  await pg.waitForSelector(`${row} .stop:text("Resume")`);
+  await pg.click(`${row} .stop`);
+  await soon(async () => !(await chipOf(xTab)).startsWith('⏸ '));
+  const ok = await call(A, 'read_page', { tabId: xTab });
+  await pg.close();
+  assert(!ok.isError, text(ok));
+});
+
+await check('wait_for_user shows a desktop notification whose Done button reaches Claude', async () => {
+  const pending = call(A, 'wait_for_user', { tabId: xTab, message: 'Notification test', timeout_s: 30 });
+  const nid = `cb-wait-${xTab}`;
+  assert(await soon(async () => nid in (await sw.evaluate(() => chrome.notifications.getAll()))), 'no notification');
+  await sw.evaluate((nid) => self.__bridgeTest.onNotifButton(nid, 0), nid);
+  const r = text(await pending);
+  assert(/pressed Done/.test(r), r);
+  assert(await soon(async () => !(nid in (await sw.evaluate(() => chrome.notifications.getAll())))), 'notification not cleared');
+});
+
+await call(A, 'tabs_close', { tabId: xTab });
 
 await check('settings page: a short list first, the rest folded under Advanced (?advanced=1 opens it)', async () => {
   const id = new URL(sw.url()).host;

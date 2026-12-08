@@ -56,7 +56,7 @@ function logActivity(entry) {
   logChain = logChain.then(async () => {
     const { activity = [] } = await chrome.storage.session.get('activity');
     activity.unshift({ at, ...entry });
-    await chrome.storage.session.set({ activity: activity.slice(0, 100) });
+    await chrome.storage.session.set({ activity: activity.slice(0, 200) });
   }).catch(() => {});
   return logChain;
 }
@@ -113,6 +113,7 @@ async function onHubMessage(sock, raw) {
   if (msg.type === 'welcome') { sendConfig(); return setStatus('connected', `hub on port ${(await getSettings()).port}`); }
   if (msg.type === 'error') return setStatus('error', msg.error);
   if (msg.type === 'sessions') return chrome.storage.session.set({ sessions: msg.sessions, using: msg.using || [] });
+  if (msg.type === 'session-status') { hookState.set(msg.sessionId, { state: msg.state, at: Date.now() }); return paintStatus(); }
   if (msg.type === 'call') {
     try {
       const result = await handleCall(msg);
@@ -142,11 +143,16 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (SERVER_KEYS.some((k) => changes[k])) sendConfig();
   if (changes.groupColor || changes.groupPrefix) restyleGroups();
   if (changes.statusIcons || changes.idleAfterSec) paintStatus();
+  if (changes.stoppedSessions) { stoppedCache = changes.stoppedSessions.newValue || {}; paintStatus(); }
   if (changes.port || changes.browserName) { try { ws?.close(); } catch {} ws = null; connect(); }
   if (changes.paused) chrome.storage.session.get('status').then(({ status }) => setStatus(status?.state || 'disconnected', status?.detail));
 });
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (m?.type === 'user-done' && sender.tab) { reply({ ok: finishWait(sender.tab.id, 'done') }); return; }
+  // From the popup's session list. Only the extension's own pages may send these, never a content script.
+  const ownPage = sender.id === chrome.runtime.id && String(sender.url || '').startsWith(chrome.runtime.getURL(''));
+  if (m?.type === 'show-session' && ownPage) { showSession(m.sessionId).then(reply, (e) => reply({ error: e.message })); return true; }
+  if (m?.type === 'stop-session' && ownPage) { stopSession(m.sessionId, m.stop !== false).then(() => reply(true)); return true; }
   if (m?.type === 'reconnect') { try { ws?.close(); } catch {} ws = null; connect().then(() => reply(true)); return true; }
 });
 ensureName().then(connect);
@@ -194,25 +200,38 @@ async function titleGroup(sessionId, gid) {
   const others = new Set((await chrome.tabGroups.query({})).filter((g) => g.id !== gid).map((g) => bareTitle(g.title)));
   let title = base;
   for (let i = 2; others.has(title); i++) title = `${base} ${i}`;
-  if (s.statusIcons) title = `${sessionState(sessionId, s) === 'working' ? SPIN[frame % SPIN.length] : IDLE} ${title}`;
+  if (s.statusIcons) {
+    const st = sessionState(sessionId, s);
+    title = `${st === 'working' ? SPIN[frame % SPIN.length] : ICONS[st] || IDLE} ${title}`;
+  }
   const g = await chrome.tabGroups.get(gid);
   if (g.title !== title) await chrome.tabGroups.update(gid, { title });
 }
 
 // ---------------------------------------------------------------- live status on each group chip
-// Working: a call is running, or one finished less than idleAfterSec ago (Claude thinks between calls). The chip
-// then shows a spinner that turns every 0.7 s. Idle: 💤. Waiting for the user: the 🟠 chip from wait_for_user.
+// Exact when the Claude Code hooks are installed (server/scripts/hooks.mjs): they report when a turn starts
+// (working), ends (idle) and when Claude Code is asking the user for permission (asking). Without them it is a
+// guess: working while a call runs or one finished less than idleAfterSec ago. A spinner turns every 0.7 s while
+// working; 💤 idle; 🔔 asking in Claude Code; ⏸ stopped from the popup; 🟠 Claude needs you (wait_for_user).
 const SPIN = ['◐', '◓', '◑', '◒'];
 const IDLE = '💤';
-const bareTitle = (t = '') => t.replace(/^(?:[◐◓◑◒]|💤) /u, '');
+const ICONS = { idle: IDLE, asking: '🔔', stopped: '⏸' };
+const bareTitle = (t = '') => t.replace(/^(?:[◐◓◑◒]|💤|🔔|⏸) /u, '');
 const busy = new Map(); // sessionId -> { inflight, last }
+const hookState = new Map(); // sessionId -> { state: 'working' | 'idle' | 'asking', at }
+let stoppedCache = null; // sessionId -> true, for sessions the user stopped in the popup
+const loadStopped = async () => (stoppedCache ??= (await chrome.storage.local.get({ stoppedSessions: {} })).stoppedSessions);
 let frame = 0;
 let spinTimer = null;
 
 function sessionState(sessionId, s) {
+  if (stoppedCache?.[sessionId]) return 'stopped';
   if ([...waits.values()].some((w) => w.sessionId === sessionId)) return 'waiting';
   const b = busy.get(sessionId);
-  if (b && (b.inflight > 0 || Date.now() - b.last < s.idleAfterSec * 1000)) return 'working';
+  if (b && b.inflight > 0) return 'working';
+  const h = hookState.get(sessionId);
+  if (h) return h.state;
+  if (b && Date.now() - b.last < s.idleAfterSec * 1000) return 'working';
   return 'idle';
 }
 
@@ -221,6 +240,39 @@ function touch(sessionId, delta) {
   b.inflight = Math.max(0, b.inflight + delta);
   b.last = Date.now();
   busy.set(sessionId, b);
+  // A browser call means Claude is running, so a permission question it was waiting on has been answered.
+  const h = hookState.get(sessionId);
+  if (h && h.state !== 'working') hookState.set(sessionId, { state: 'working', at: Date.now() });
+  paintStatus();
+}
+
+// The popup's session list: one row per session with a group in this Chrome.
+let lastPublished = '';
+async function publishSessions(s) {
+  const list = Object.entries(groupsCache).map(([sid, gid]) => ({
+    sessionId: sid, gid, name: sessionName(sid), state: sessionState(sid, s), last: busy.get(sid)?.last || namesCache[sid]?.last || 0,
+  }));
+  const json = JSON.stringify(list);
+  if (json !== lastPublished) { lastPublished = json; await chrome.storage.session.set({ liveSessions: list }); }
+}
+
+async function showSession(sessionId) {
+  const gid = await groupFor(sessionId);
+  if (gid == null) throw new Error('This session has no tabs open.');
+  const [t] = await chrome.tabs.query({ groupId: gid });
+  if (!t) throw new Error('This session has no tabs open.');
+  await chrome.tabGroups.update(gid, { collapsed: false }).catch(() => {});
+  await chrome.tabs.update(t.id, { active: true });
+  await chrome.windows.update(t.windowId, { focused: true });
+  return true;
+}
+
+async function stopSession(sessionId, stop) {
+  const st = { ...(await loadStopped()) };
+  if (stop) st[sessionId] = true; else delete st[sessionId];
+  stoppedCache = st;
+  await chrome.storage.local.set({ stoppedSessions: st });
+  if (stop) for (const [tabId, w] of [...waits]) if (w.sessionId === sessionId) finishWait(tabId, 'stopped');
   paintStatus();
 }
 
@@ -233,6 +285,7 @@ function paintStatus() {
     do {
       paintAgain = false;
       await loadGroups();
+      await loadStopped();
       const s = await getSettings();
       let working = false;
       for (const [sid, gid] of Object.entries(groupsCache)) {
@@ -240,6 +293,7 @@ function paintStatus() {
         if (s.statusIcons && sessionState(sid, s) === 'working') working = true;
         await titleGroup(sid, gid).catch(() => {});
       }
+      await publishSessions(s).catch(() => {});
       if (working && !spinTimer) spinTimer = setInterval(() => { frame++; paintStatus(); }, 700);
       if (!working && spinTimer) { clearInterval(spinTimer); spinTimer = null; }
     } while (paintAgain);
@@ -312,11 +366,27 @@ function finishWait(tabId, how) {
   clearTimeout(w.timer);
   clearInterval(w.pulse);
   if (how !== 'closed') page(tabId, 'attention', { on: false }).catch(() => {});
+  chrome.notifications?.clear(`cb-wait-${tabId}`).catch?.(() => {});
   restoreGroup(w.sessionId, w.gid, w.prevTitle).catch(() => {});
   if (!waits.size) chrome.storage.session.get('status').then(({ status }) => setStatus(status?.state || 'disconnected', status?.detail));
   w.resolve(how);
   return true;
 }
+
+// Desktop notification for wait_for_user: Done hands back to Claude; the body or "Show the tab" opens the tab.
+// Both are the user's own clicks, so switching to the tab here is their choice, not Claude's.
+async function showTab(tabId) {
+  const t = await chrome.tabs.update(tabId, { active: true }).catch(() => null);
+  if (t) await chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
+}
+function onNotifButton(id, idx) {
+  const m = /^cb-wait-(\d+)$/.exec(id);
+  if (!m) return;
+  if (idx === 0) finishWait(Number(m[1]), 'done'); else showTab(Number(m[1]));
+}
+chrome.notifications?.onButtonClicked.addListener(onNotifButton);
+chrome.notifications?.onClicked.addListener((id) => { const m = /^cb-wait-(\d+)$/.exec(id); if (m) showTab(Number(m[1])); });
+self.__bridgeTest = { onNotifButton }; // lets the e2e test press the notification's Done button
 
 // The banner lives in the page, so a reload or a new page drops it: show it again once the page has loaded.
 chrome.tabs.onUpdated.addListener((tabId, info) => {
@@ -337,6 +407,8 @@ async function cleanupStaleAttention() {
     for (const t of await chrome.tabs.query({ groupId: g.id })) page(t.id, 'attention', { on: false }).catch(() => {});
   }
   for (const gid of Object.keys(attention)) if (!groups.some((g) => String(g.id) === gid)) await markAttention(gid, null);
+  const notes = await chrome.notifications?.getAll().catch(() => ({})) || {};
+  for (const id of Object.keys(notes)) if (/^cb-wait-/.test(id)) chrome.notifications.clear(id);
 }
 cleanupStaleAttention().catch(() => {}).then(() => paintStatus()); // after a restart nothing is running: all idle
 
@@ -348,6 +420,13 @@ async function waitForUser(sessionId, tabId, message, seconds) {
   if (s.attentionBadge) {
     chrome.action.setBadgeText({ text: '!' });
     chrome.action.setBadgeBackgroundColor({ color: '#ef4444' });
+  }
+  if (s.notifyDesktop && chrome.notifications) {
+    chrome.notifications.create(`cb-wait-${tabId}`, {
+      type: 'basic', iconUrl: 'icons/icon-128.png', title: 'Claude needs you', message: message || 'Please take over in this tab.',
+      contextMessage: `Chrome Bridge · ${sessionName(sessionId)}`, buttons: [{ title: 'Done, hand back to Claude' }, { title: 'Show the tab' }],
+      requireInteraction: true, priority: 2,
+    }).catch(() => {});
   }
   const gid = await groupFor(sessionId);
   const prevTitle = gid != null ? (await chrome.tabGroups.get(gid).catch(() => null))?.title : null;
@@ -459,6 +538,7 @@ async function ensureAttached(tabId) {
 
 chrome.debugger.onDetach.addListener((src, reason) => {
   attached.delete(src.tabId);
+  emulated.delete(src.tabId); // emulation ends with the debugger session
   if (reason === 'canceled_by_user') logActivity({ tool: 'debugger', summary: 'User cancelled debugging on a tab' });
 });
 chrome.tabs.onRemoved.addListener((tabId) => { attached.delete(tabId); buffers.delete(tabId); });
@@ -574,15 +654,22 @@ chrome.debugger.onEvent.addListener((src, method, p) => {
 
 // ---------------------------------------------------------------- page helper (content.js)
 
-async function page(tabId, fn, args) {
+async function page(tabId, fn, args, frameId = 0) {
+  const target = { tabId, frameIds: [frameId] };
   const run = () => chrome.scripting.executeScript({
-    target: { tabId }, func: (f, a) => (window.__chromeBridge ? window.__chromeBridge.call(f, a) : { missing: true }), args: [fn, args || {}],
+    target,
+    func: (f, a, fid) => {
+      if (!window.__chromeBridge) return { missing: true };
+      window.__chromeBridge.call('ping', { frameId: fid }); // each frame learns its id, for the parent's probe
+      return window.__chromeBridge.call(f, a);
+    },
+    args: [fn, args || {}, frameId],
   });
   try {
     // One round trip when content.js is already in the page; inject it only on the first call per document.
     let [r] = await run();
     if (r?.result?.missing) {
-      await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
+      await chrome.scripting.executeScript({ target, files: ['content.js'] });
       [r] = await run();
     }
     const v = r?.result;
@@ -596,6 +683,76 @@ async function page(tabId, fn, args) {
     throw e;
   }
 }
+
+// ---------------------------------------------------------------- iframes
+// A ref from a child frame carries the frame id: ref_12_f34. content.js only knows plain ref_12.
+const REF_RE = /^ref_(\d+)(?:_f(\d+))?$/;
+function splitRef(ref) {
+  const m = REF_RE.exec(String(ref ?? ''));
+  return m ? { frameId: m[2] ? Number(m[2]) : 0, ref: `ref_${m[1]}` } : { frameId: 0, ref };
+}
+const tagRefs = (text, frameId) => (frameId ? String(text).replace(/\[ref_(\d+)\]/g, `[ref_$1_f${frameId}]`) : text);
+const refIn = (fn, tabId, args) => { const { frameId, ref } = splitRef(args.ref); return page(tabId, fn, { ...args, ref }, frameId).then((t) => (typeof t === 'string' ? tagRefs(t, frameId) : t)); };
+
+// The tab's visible child frames, with where each one's content starts in the top viewport. Tiny or hidden
+// frames (ads, trackers) are skipped. Cross-origin frames work too: each answers its parent's probe itself.
+async function childFrames(tabId) {
+  const all = await chrome.webNavigation.getAllFrames({ tabId }).catch(() => null);
+  if (!all || all.length < 2) return [];
+  const byParent = new Map();
+  for (const f of all) {
+    if (f.frameId === 0 || f.errorOccurred) continue;
+    if (!byParent.has(f.parentFrameId)) byParent.set(f.parentFrameId, []);
+    byParent.get(f.parentFrameId).push(f);
+  }
+  const out = [];
+  const visit = async (parentId, ox, oy, depth) => {
+    const kids = byParent.get(parentId);
+    if (!kids || depth > 4) return;
+    await Promise.all(kids.map((k) => page(tabId, 'ping', { frameId: k.frameId }, k.frameId).catch(() => null)));
+    const owners = await page(tabId, 'frameOwners', {}, parentId).catch(() => []);
+    for (const o of owners) {
+      const k = kids.find((x) => x.frameId === o.frameId);
+      if (!k || !o.visible || o.w < 20 || o.h < 20) continue;
+      const f = { frameId: k.frameId, parentFrameId: parentId, url: k.url, title: o.title, x: ox + o.x, y: oy + o.y, ownerRef: tagRefs(`[${o.ref}]`, parentId).slice(1, -1) };
+      out.push(f);
+      await visit(k.frameId, f.x, f.y, depth + 1);
+    }
+  };
+  await visit(0, 0, 0, 0);
+  return out;
+}
+
+// Centre of a ref's element in top-viewport coordinates, scrolling its iframes (and it) into view first.
+async function refPointAbs(tabId, ref) {
+  const { frameId, ref: local } = splitRef(ref);
+  if (!frameId) return page(tabId, 'refPoint', { ref: local });
+  let frames = await childFrames(tabId);
+  let f = frames.find((x) => x.frameId === frameId);
+  if (!f) throw new Error(`The iframe holding ${ref} is gone or hidden. Call read_page again.`);
+  const chain = [];
+  for (let c = f; c; c = frames.find((x) => x.frameId === c.parentFrameId)) chain.unshift(c);
+  for (const c of chain) await page(tabId, 'scrollToRef', { ref: splitRef(c.ownerRef).ref }, c.parentFrameId).catch(() => {});
+  const [x, y] = await page(tabId, 'refPoint', { ref: local }, frameId);
+  frames = await childFrames(tabId); // positions after scrolling
+  f = frames.find((x2) => x2.frameId === frameId) || f;
+  return [Math.round(f.x + x), Math.round(f.y + y)];
+}
+const afterHead = (t) => { const i = String(t).indexOf('\n\n'); return i < 0 ? t : t.slice(i + 2); };
+
+// ---------------------------------------------------------------- emulation (per tab, while the debugger is attached)
+const DEVICES = {
+  iphone: { width: 390, height: 844, dpr: 3, mobile: true, ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' },
+  android: { width: 412, height: 915, dpr: 2.625, mobile: true, ua: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36' },
+  ipad: { width: 820, height: 1180, dpr: 2, mobile: true, ua: 'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' },
+};
+const NETWORKS = {
+  offline: { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 },
+  'slow-3g': { offline: false, latency: 400, downloadThroughput: 50000, uploadThroughput: 50000 },
+  'fast-3g': { offline: false, latency: 150, downloadThroughput: 200000, uploadThroughput: 90000 },
+  none: { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 },
+};
+const emulated = new Map(); // tabId -> { device, color_scheme, location, network }
 
 // Visible "Claude is working" overlay (glow, moving cursor, action label). Never fails a tool call.
 // Calls that don't wait for it are tracked, so a screenshot can let it finish before hiding the overlay.
@@ -892,13 +1049,13 @@ const TOOLS = {
     }
     if (action === 'scroll_to') {
       if (!a.ref) throw new Error('scroll_to needs ref');
-      await page(tabId, 'scrollToRef', { ref: a.ref });
+      await refPointAbs(tabId, a.ref);
       return { text: `Scrolled ${a.ref} into view` };
     }
     await ensureAttached(tabId);
     const mods = parseMods(a.modifiers);
     let point = a.coordinate;
-    if (!point && a.ref) point = await page(tabId, 'refPoint', { ref: a.ref });
+    if (!point && a.ref) point = await refPointAbs(tabId, a.ref);
     const need = () => { if (!point) throw new Error(`${action} needs coordinate or ref`); return point.map(Math.round); };
     const say = a.action_summary;
     const bg = !tab.active; // nobody is watching a background tab, so don't wait for the pointer to glide
@@ -982,6 +1139,7 @@ const TOOLS = {
       closed: 'The user closed the tab. Stop and ask them in chat how to continue.',
       replaced: 'A newer wait_for_user call replaced this one.',
       ended: 'This Claude session ended while waiting.',
+      stopped: 'The user stopped this Claude session from the Chrome Bridge popup. Stop using the browser and ask them in chat.',
       timeout: `No answer after ${secs} s. The user may be away; ask them in chat, or call wait_for_user again.`,
     }[how];
     return { text, tabId: how === 'closed' ? undefined : tabId };
@@ -990,27 +1148,46 @@ const TOOLS = {
   async read_page({ sessionId, tabId, filter, depth, ref_id, max_chars }, s) {
     const tab = await ownTab(sessionId, tabId);
     checkUrl(tab.url || '', s);
-    return { text: await page(tabId, 'readPage', { filter, depth, ref_id, max_chars }) };
+    if (ref_id) { const r = splitRef(ref_id); return { text: tagRefs(await page(tabId, 'readPage', { filter, depth, ref_id: r.ref, max_chars }, r.frameId), r.frameId) }; }
+    let text = await page(tabId, 'readPage', { filter, depth, max_chars });
+    for (const f of await childFrames(tabId)) {
+      const t = await page(tabId, 'readPage', { filter, depth, max_chars: Math.min(max_chars || 20000, 20000) }, f.frameId).catch((e) => `\n\n(could not read this frame: ${e.message})`);
+      text += `\n\n--- inside iframe ${f.ownerRef}${f.title ? ` "${f.title.replace(/"/g, "'")}"` : ''} (frame f${f.frameId}, ${f.url}) ---\n${tagRefs(afterHead(t), f.frameId)}`;
+    }
+    return { text };
   },
 
   async find({ sessionId, tabId, query }, s) {
     const tab = await ownTab(sessionId, tabId);
     checkUrl(tab.url || '', s);
-    return { text: await page(tabId, 'find', { query }) };
+    const parts = [];
+    const top = await page(tabId, 'find', { query });
+    if (!/^No elements matched/.test(top)) parts.push(top);
+    for (const f of await childFrames(tabId)) {
+      const t = await page(tabId, 'find', { query }, f.frameId).catch(() => '');
+      if (t && !/^No elements matched/.test(t)) parts.push(`(inside iframe ${f.ownerRef})\n${tagRefs(t, f.frameId)}`);
+    }
+    return { text: parts.length ? parts.join('\n') : top };
   },
 
   async form_input({ sessionId, tabId, ref, value, action_summary }, s) {
     const tab = await ownTab(sessionId, tabId);
     checkUrl(tab.url || '', s);
-    const pt = await page(tabId, 'refPoint', { ref }).catch(() => null);
+    const pt = await refPointAbs(tabId, ref).catch(() => null);
     await show(tabId, { ...(pt ? { x: pt[0], y: pt[1], click: true } : {}), noWait: !tab.active, label: action_summary || 'Filling a form field' });
-    return { text: await page(tabId, 'formInput', { ref, value }) };
+    return { text: await refIn('formInput', tabId, { ref, value }) };
   },
 
   async get_page_text({ sessionId, tabId }, s) {
     const tab = await ownTab(sessionId, tabId);
     checkUrl(tab.url || '', s);
-    return { text: await page(tabId, 'pageText') };
+    let text = await page(tabId, 'pageText');
+    for (const f of await childFrames(tabId)) {
+      const t = await page(tabId, 'pageText', {}, f.frameId).catch(() => '');
+      const body = afterHead(afterHead(t)).trim();
+      if (body) text += `\n\n--- inside iframe (${f.url}) ---\n${body.slice(0, 20000)}`;
+    }
+    return { text };
   },
 
   async javascript_tool({ sessionId, tabId, text }, s) {
@@ -1070,13 +1247,135 @@ const TOOLS = {
   async set_files({ sessionId, tabId, ref, files }, s) {
     const tab = await ownTab(sessionId, tabId);
     checkUrl(tab.url || '', s);
-    return { text: await page(tabId, 'setFiles', { ref, files }) };
+    return { text: await refIn('setFiles', tabId, { ref, files }) };
   },
 
   async drop_files({ sessionId, tabId, coordinate, files }, s) {
     const tab = await ownTab(sessionId, tabId);
     checkUrl(tab.url || '', s);
     return { text: await page(tabId, 'dropFiles', { x: coordinate[0], y: coordinate[1], files }) };
+  },
+
+  // Poll until text / a visible element / a URL appears (or, with gone, disappears), in any frame.
+  async wait_for({ sessionId, tabId, text, selector, url, gone, timeout_s }, s) {
+    const tab = await ownTab(sessionId, tabId);
+    checkUrl(tab.url || '', s);
+    if (!text && !selector && !url) throw new Error('wait_for needs text, selector or url.');
+    const secs = Math.min(120, Math.max(0.5, timeout_s ?? 10));
+    const norm = (x) => String(x || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const what = [text && `text "${text}"`, selector && `element ${selector}`, url && `URL containing "${url}"`].filter(Boolean).join(' and ');
+    const t0 = Date.now();
+    let misses = 0;
+    for (;;) {
+      let hit = true;
+      if (url) { const t = await chrome.tabs.get(tabId); hit = (t.url || t.pendingUrl || '').includes(url); }
+      if (hit && (text || selector)) {
+        const res = await chrome.scripting.executeScript({
+          target: { tabId, allFrames: true },
+          func: (q, sel) => {
+            const n = (x) => String(x || '').replace(/\s+/g, ' ').trim().toLowerCase();
+            let okSel = true;
+            if (sel) {
+              try { const e = document.querySelector(sel); okSel = !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'; } catch (err) { return { bad: err.message }; }
+            }
+            return { ok: (!q || n(document.body?.innerText).includes(q)) && okSel };
+          },
+          args: [text ? norm(text) : '', selector || ''],
+        }).catch(() => []);
+        const bad = res.find((r) => r.result?.bad);
+        if (bad) throw new Error(`Bad selector ${selector}: ${bad.result.bad}`);
+        hit = res.some((r) => r.result?.ok);
+      }
+      // "gone" needs two misses in a row, so a page that is mid-navigation does not count as gone
+      misses = hit ? 0 : misses + 1;
+      const secsNow = ((Date.now() - t0) / 1000).toFixed(1);
+      if (!gone && hit) return { text: `Found ${what} after ${secsNow} s.` };
+      if (gone && misses >= 2) return { text: `${what} is gone (after ${secsNow} s).` };
+      if (Date.now() - t0 > secs * 1000) throw new Error(`Timed out after ${secs} s waiting for ${what} to ${gone ? 'go away' : 'appear'}.`);
+      await sleep(250);
+    }
+  },
+
+  // Files this Chrome downloaded while the session was running (and in the last `minutes`), with their paths.
+  async downloads({ sessionId, wait_s = 0, minutes = 30, limit = 10 }) {
+    await loadGroups();
+    const since = Math.max(namesCache[sessionId]?.since || 0, Date.now() - Math.min(1440, Math.max(1, minutes)) * 60000);
+    const deadline = Date.now() + Math.min(300, Math.max(0, wait_s)) * 1000;
+    let items;
+    for (;;) {
+      items = await chrome.downloads.search({ startedAfter: new Date(since).toISOString(), orderBy: ['-startTime'], limit: Math.min(50, Math.max(1, limit)) });
+      if (!items.some((d) => d.state === 'in_progress') || Date.now() > deadline) break;
+      await sleep(500);
+    }
+    if (!items.length) return { text: `No downloads since ${new Date(since).toLocaleTimeString()}. Click the download link first, then call downloads with wait_s to wait for it.` };
+    const mb = (b) => (b >= 0 ? (b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.ceil(b / 1e3)} KB`) : '?');
+    const lines = items.map((d) => {
+      const state = d.state === 'complete' ? 'complete' : d.state === 'interrupted' ? `failed (${d.error || 'interrupted'})`
+        : d.danger && d.danger !== 'safe' && d.danger !== 'accepted' ? 'held by Chrome as possibly dangerous: the user must keep or discard it in the download bar'
+        : `downloading ${mb(d.bytesReceived)} of ${mb(d.totalBytes)}`;
+      return `- ${d.filename || '(no file yet)'}\n  ${state} · ${mb(d.fileSize || d.totalBytes)} · ${d.mime || 'unknown type'} · from ${redact(d.finalUrl || d.url)}`;
+    });
+    return { text: `${items.length} download${items.length === 1 ? '' : 's'} (newest first). Read a file with its path.\n${lines.join('\n')}` };
+  },
+
+  async save_pdf({ sessionId, tabId, landscape = false, background = true }, s) {
+    const tab = await ownTab(sessionId, tabId);
+    checkUrl(tab.url || '', s);
+    await ensureAttached(tabId);
+    const r = await withTimeout(cdp(tabId, 'Page.printToPDF', { landscape: !!landscape, printBackground: background !== false, preferCSSPageSize: true }), 60000, 'save_pdf (60 s)');
+    return { pdf: r.data, title: tab.title, url: tab.url };
+  },
+
+  async extract({ sessionId, tabId, ref, selector, format = 'json', max_rows = 500 }, s) {
+    const tab = await ownTab(sessionId, tabId);
+    checkUrl(tab.url || '', s);
+    if (ref) return { text: await refIn('extract', tabId, { ref, format, max_rows }) };
+    return { text: await page(tabId, 'extract', { selector, format, max_rows }) };
+  },
+
+  async emulate({ sessionId, tabId, device, width, height, color_scheme, location, network, reset }, s) {
+    const tab = await ownTab(sessionId, tabId);
+    checkUrl(tab.url || '', s);
+    await ensureAttached(tabId);
+    const st = reset ? {} : { ...(emulated.get(tabId) || {}) };
+    const notes = [];
+    if (reset || device === 'desktop' || device === 'none') {
+      await cdp(tabId, 'Emulation.clearDeviceMetricsOverride').catch(() => {});
+      await cdp(tabId, 'Emulation.setTouchEmulationEnabled', { enabled: false }).catch(() => {});
+      await cdp(tabId, 'Network.setUserAgentOverride', { userAgent: navigator.userAgent }).catch(() => {});
+      delete st.device;
+    } else if (device || (width && height)) {
+      const d = DEVICES[device] || (width && height ? { width: Math.round(width), height: Math.round(height), dpr: 1, mobile: false } : null);
+      if (!d) throw new Error(`Unknown device "${device}". Use iphone, android, ipad or desktop, or give width and height.`);
+      await cdp(tabId, 'Emulation.setDeviceMetricsOverride', { width: d.width, height: d.height, deviceScaleFactor: d.dpr, mobile: d.mobile });
+      await cdp(tabId, 'Emulation.setTouchEmulationEnabled', { enabled: d.mobile });
+      await cdp(tabId, 'Network.setUserAgentOverride', { userAgent: d.ua || navigator.userAgent });
+      st.device = device ? `${device} (${d.width}x${d.height})` : `${d.width}x${d.height}`;
+      notes.push('Reload the page (navigate to it again) so the site sees the new user agent.');
+    }
+    if (reset || color_scheme) {
+      const cs = reset ? 'none' : color_scheme;
+      await cdp(tabId, 'Emulation.setEmulatedMedia', { features: cs === 'none' ? [] : [{ name: 'prefers-color-scheme', value: cs }] });
+      if (cs === 'none') delete st.color_scheme; else st.color_scheme = cs;
+    }
+    if (reset || location) {
+      if (reset || location === 'none') { await cdp(tabId, 'Emulation.clearGeolocationOverride').catch(() => {}); delete st.location; }
+      else {
+        if (typeof location.latitude !== 'number' || typeof location.longitude !== 'number') throw new Error('location needs { latitude, longitude } or "none".');
+        await cdp(tabId, 'Emulation.setGeolocationOverride', { latitude: location.latitude, longitude: location.longitude, accuracy: 50 });
+        st.location = `${location.latitude}, ${location.longitude}`;
+        notes.push('The site still asks for location permission as usual; if it prompts, ask the user to allow it.');
+      }
+    }
+    if (reset || network) {
+      const n = NETWORKS[reset ? 'none' : network];
+      if (!n) throw new Error(`Unknown network "${network}". Use offline, slow-3g, fast-3g or none.`);
+      await cdp(tabId, 'Network.emulateNetworkConditions', n);
+      if (reset || network === 'none') delete st.network; else st.network = network;
+    }
+    emulated.set(tabId, st);
+    const now = Object.entries(st).map(([k, v]) => `${k.replace('_', ' ')}: ${v}`).join(', ') || 'nothing (normal desktop)';
+    return { text: `Tab ${tabId} now emulates ${now}. It lasts until reset, or until the debugging bar is cancelled.${notes.length ? '\n' + notes.join('\n') : ''}` };
   },
 
   async capture({ sessionId, tabId, scale = 0.5, format = 'png' }) {
@@ -1096,17 +1395,26 @@ const TOOLS = {
     // The group stays this session's: Claude Code restarts a crashed server under the same session id, and it
     // should come back to its own group rather than open a new one.
     busy.delete(sessionId);
+    hookState.delete(sessionId);
     paintStatus();
     return { text: `closed ${blank.length} blank tab(s)` };
   },
 };
 
-const QUIET = new Set(['capture', 'end_session', 'wait_for_user']); // wait_for_user logs itself when it starts
+const QUIET = new Set(['capture', 'end_session', 'wait_for_user', 'wait_for', 'downloads']); // wait_for_user logs itself when it starts
 
 async function handleCall({ sessionId, label, tool, args = {} }) {
   const s = await getSettings();
   if (label) await noteSession(sessionId, { label });
   if (s.paused) throw new Error('Chrome Bridge is paused by the user (extension popup). Ask the user to resume it.');
+  if (tool !== 'end_session' && (await loadStopped())[sessionId]) {
+    throw new Error('The user stopped this Claude session from the Chrome Bridge popup. Stop using the browser and ask the user in chat before doing anything else.');
+  }
+  if (tool !== 'end_session') {
+    await loadGroups();
+    const n = (namesCache[sessionId] ||= {});
+    if (!n.since) { n.since = Date.now(); saveGroups(); } // downloads only lists files from after this
+  }
   const fn = TOOLS[tool];
   if (!fn) throw new Error(`Unknown tool "${tool}"`);
   const live = tool !== 'end_session';

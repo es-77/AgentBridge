@@ -65,6 +65,17 @@
   .gear.on { color: var(--accent); border-color: #f9731666; }
   .sechead { display: flex; align-items: center; justify-content: space-between; margin: 14px 18px 0; color: var(--muted); font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
   #main .list { padding: 6px 12px 12px; }
+  #sesswrap { padding: 6px 12px 0; }
+  #sesswrap[hidden] { display: none; }
+  #sess { max-height: 150px; }
+  #sess li { cursor: default; }
+  #sess .st { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; flex: none; background: var(--card2); font-size: 14px; }
+  #sess .st.working { background: #f973161a; color: var(--accent); animation: spin 1.2s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #sess .acts { display: flex; gap: 4px; flex: none; }
+  #sess .acts button { border: 1px solid var(--line); background: var(--card2); color: var(--muted); font: inherit; font-size: 11px; font-weight: 600; padding: 4px 8px; border-radius: 7px; cursor: pointer; }
+  #sess .acts button:hover { color: var(--text); }
+  #sess .acts button.stop:hover { color: #fca5a5; border-color: #ef444455; }
 
   /* settings view: fills the popup (Chrome caps popups at 600 px), only the panel scrolls */
   #settings { display: none; flex-direction: column; height: 538px; }
@@ -146,6 +157,10 @@
       </button>
     </div>
   </section>
+    <div id="sesswrap" hidden>
+      <div class="sechead" style="margin:8px 6px 0"><span>Claude sessions here</span></div>
+      <ul id="sess"></ul>
+    </div>
     <div class="sechead"><span>Recent activity</span></div>
     <div class="list"><ul id="log"></ul></div>
   </div>

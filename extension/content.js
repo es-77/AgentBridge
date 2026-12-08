@@ -1,9 +1,10 @@
-// Chrome Bridge page helper. Injected on demand into the top frame (isolated world) by background.js.
-// Holds the ref_N handles for the current document; they are lost when the page navigates.
+// Chrome Bridge page helper. Injected on demand into each frame (isolated world) by background.js.
+// Holds the ref_N handles for the current document; they are lost when the page navigates. background.js adds a
+// frame suffix (ref_N_f12) to refs from child frames, so this file only ever sees plain ref_N.
 (() => {
   if (window.__chromeBridge) return;
 
-  const refs = new Map(); // "ref_N" -> WeakRef(element)
+  const refs = new Map(); // "ref_N" -> { w: WeakRef(element), role, name }
   const elRef = new WeakMap(); // element -> "ref_N"
   let nextRef = 1;
 
@@ -36,22 +37,39 @@
   const clean = (s) => (s || '').replace(/\s+/g, ' ').trim();
   const trunc = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
-  function refFor(el) {
+  function refFor(el, role, name) {
     let r = elRef.get(el);
     if (!r) {
       r = 'ref_' + nextRef++;
       elRef.set(el, r);
     }
-    refs.set(r, new WeakRef(el));
+    refs.set(r, { w: new WeakRef(el), role, name });
     return r;
   }
 
+  // Sites that re-render (React and friends) replace elements, so a ref can point at a node that is gone. Find
+  // the element again by the role and name it had: if exactly one element matches, the ref now points at it.
   function getEl(ref) {
-    const el = refs.get(ref)?.deref();
-    if (!el || !el.isConnected) {
-      throw new Error(`Element ${ref} not found. It may have been removed, or the page navigated. Call read_page or find again.`);
+    const entry = refs.get(ref);
+    const el = entry?.w.deref();
+    if (el && el.isConnected) return el;
+    if (entry && entry.role && entry.name) {
+      const hits = [];
+      const walk = (n) => {
+        if (SKIP_TAGS.has(n.tagName)) return;
+        if (roleOf(n) === entry.role && nameOf(n, entry.role) === entry.name) hits.push(n);
+        if (hits.length > 1) return;
+        for (const c of childrenOf(n)) if (c.nodeType === 1) walk(c);
+      };
+      walk(document.body || document.documentElement);
+      if (hits.length === 1) {
+        elRef.set(hits[0], ref);
+        entry.w = new WeakRef(hits[0]);
+        return hits[0];
+      }
+      if (hits.length > 1) throw new Error(`Element ${ref} (${entry.role} "${entry.name}") was replaced and several elements now match. Call read_page or find again.`);
     }
-    return el;
+    throw new Error(`Element ${ref} not found. It may have been removed, or the page navigated. Call read_page or find again.`);
   }
 
   function roleOf(el) {
@@ -117,7 +135,7 @@
     let s = '  '.repeat(indent) + role;
     const name = nameOverride ?? nameOf(el, role);
     if (name) s += ` "${trunc(name, 100).replace(/"/g, "'")}"`;
-    s += ` [${refFor(el)}]`;
+    s += ` [${refFor(el, role, name)}]`;
     const extra = [];
     const t = el.tagName;
     if (role === 'link' && el.getAttribute('href')) extra.push('href=' + trunc(el.getAttribute('href'), 120));
@@ -144,11 +162,20 @@
     return s;
   }
 
+  // Shadow DOM: open roots, and closed ones too (chrome.dom can open them for an extension). A <slot> shows the
+  // light-DOM nodes assigned to it, which are then skipped where they sit, so nothing is listed twice.
+  function shadowOf(el) {
+    try { return el.shadowRoot || chrome.dom?.openOrClosedShadowRoot?.(el) || null; } catch { return el.shadowRoot || null; }
+  }
   function childrenOf(el) {
-    const out = [];
-    if (el.shadowRoot) out.push(...el.shadowRoot.childNodes);
-    out.push(...el.childNodes);
-    return out;
+    if (el.tagName === 'SLOT') {
+      const assigned = el.assignedNodes();
+      return assigned.length ? assigned : [...el.childNodes];
+    }
+    const root = shadowOf(el);
+    if (!root) return [...el.childNodes];
+    // light children that no slot shows are not rendered
+    return [...root.childNodes];
   }
 
   function readPage({ filter = 'all', depth = 15, ref_id, max_chars = 50000 } = {}) {
@@ -481,7 +508,99 @@
 
   const askTexts = () => (ov ? [...ov.root.querySelectorAll('.ask')].map((n) => n.textContent) : []); // for the tests
 
-  const fns = { readPage, find, formInput, pageText, refPoint, scrollToRef, setFiles, dropFiles, overlay, attention, attentionRect, askTexts };
+  // ------------------------------------------------------------ extract: a table or list as rows
+  const cellText = (c) => clean(c.innerText || c.textContent);
+  function tableRows(t) {
+    const rows = [...t.querySelectorAll('tr, [role=row]')].filter((r) => r.closest('table, [role=table], [role=grid], [role=treegrid]') === t);
+    const cells = (r) => [...r.querySelectorAll(':scope > th, :scope > td, :scope > [role=cell], :scope > [role=gridcell], :scope > [role=columnheader], :scope > [role=rowheader]')];
+    if (!rows.length) return { headers: [], rows: [] };
+    const first = cells(rows[0]);
+    const headerRow = first.length && first.every((c) => c.tagName === 'TH' || /columnheader/.test(c.getAttribute('role') || ''));
+    const headers = headerRow ? first.map(cellText) : first.map((_, i) => `col${i + 1}`);
+    const body = (headerRow ? rows.slice(1) : rows).map((r) => cells(r).map(cellText)).filter((r) => r.length);
+    return { headers: headers.map((h, i) => h || `col${i + 1}`), rows: body };
+  }
+  function listRows(l) {
+    const items = [...l.children].filter((c) => c.tagName === 'LI' || c.getAttribute('role') === 'listitem' || l.tagName === 'DIV');
+    return { headers: ['text', 'url'], rows: items.map((li) => [cellText(li), li.querySelector('a[href]')?.href || '']).filter((r) => r[0]) };
+  }
+  function extract({ ref, selector, format = 'json', max_rows = 500 }) {
+    let el = ref ? getEl(ref) : selector ? document.querySelector(selector) : null;
+    if (selector && !el) throw new Error(`Nothing matches the selector ${selector}`);
+    if (!el) {
+      // biggest table on the page, else the biggest list
+      const tables = [...document.querySelectorAll('table, [role=table], [role=grid]')].map((t) => [t, tableRows(t).rows.length]);
+      const lists = [...document.querySelectorAll('ul, ol, [role=list]')].map((l) => [l, l.children.length]);
+      const best = (arr) => arr.sort((a, b) => b[1] - a[1])[0];
+      const bt = best(tables);
+      el = bt && bt[1] > 0 ? bt[0] : best(lists)?.[0];
+      if (!el) throw new Error('No table or list on this page. Pass ref or selector of the element that holds the rows.');
+    }
+    const tableEl = el.closest('table, [role=table], [role=grid], [role=treegrid]') || el.querySelector('table, [role=table], [role=grid]');
+    const listEl = el.matches('ul, ol, [role=list]') ? el : el.querySelector('ul, ol, [role=list]');
+    let data;
+    if (tableEl) data = tableRows(tableEl);
+    else if (listEl) data = listRows(listEl);
+    else {
+      // repeated children (cards): each child becomes one row
+      const kids = [...el.children].filter((c) => cellText(c));
+      data = { headers: ['text', 'url'], rows: kids.map((c) => [cellText(c), c.querySelector('a[href]')?.href || c.closest('a[href]')?.href || '']) };
+    }
+    const total = data.rows.length;
+    const rows = data.rows.slice(0, max_rows);
+    let out;
+    if (format === 'csv') {
+      const q = (v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+      out = [data.headers, ...rows].map((r) => r.map((v) => q(String(v ?? ''))).join(',')).join('\n');
+    } else {
+      out = JSON.stringify(rows.map((r) => Object.fromEntries(data.headers.map((h, i) => [h, r[i] ?? '']))), null, 1);
+    }
+    return `${total} row${total === 1 ? '' : 's'}${total > rows.length ? ` (showing the first ${rows.length}; pass max_rows for more)` : ''}, columns: ${data.headers.join(', ')}\n\n${out}`;
+  }
+
+  // ------------------------------------------------------------ frames
+  // Each frame is told its Chrome frame id. A parent finds which <iframe> holds which child frame by posting a
+  // probe into each iframe's window: the child answers with its id, and only an answer whose source really is
+  // that iframe's window counts. The parent reports where each iframe's content box sits in its viewport.
+  let myFrameId = 0;
+  function ping({ frameId = 0 } = {}) { myFrameId = frameId; return true; }
+  addEventListener('message', (e) => {
+    const d = e.data;
+    if (d && typeof d === 'object' && d.__cbProbe && e.source === parent && parent !== window) {
+      try { e.source.postMessage({ __cbAck: d.__cbProbe, i: d.i, frameId: myFrameId }, '*'); } catch {}
+    }
+  });
+  async function frameOwners() {
+    const frames = [];
+    const walk = (n) => {
+      if (n.tagName === 'IFRAME' || n.tagName === 'FRAME') frames.push(n);
+      for (const c of childrenOf(n)) if (c.nodeType === 1) walk(c);
+    };
+    walk(document.documentElement);
+    if (!frames.length) return [];
+    const nonce = Math.random().toString(36).slice(2);
+    const found = new Map();
+    const onMsg = (e) => {
+      const d = e.data;
+      if (!d || d.__cbAck !== nonce) return;
+      const f = frames[d.i];
+      if (f && e.source === f.contentWindow && !found.has(d.i)) found.set(d.i, d.frameId);
+    };
+    addEventListener('message', onMsg);
+    frames.forEach((f, i) => { try { f.contentWindow?.postMessage({ __cbProbe: nonce, i }, '*'); } catch {} });
+    for (let t = 0; t < 12 && found.size < frames.length; t++) await new Promise((r) => setTimeout(r, 25));
+    removeEventListener('message', onMsg);
+    return [...found].map(([i, frameId]) => {
+      const f = frames[i];
+      const r = f.getBoundingClientRect();
+      const cs = getComputedStyle(f);
+      const x = r.left + f.clientLeft + parseFloat(cs.paddingLeft || 0);
+      const y = r.top + f.clientTop + parseFloat(cs.paddingTop || 0);
+      return { frameId, x, y, w: r.width, h: r.height, title: attr(f, 'title'), ref: refFor(f, 'iframe', attr(f, 'title') || attr(f, 'name')), visible: cs.visibility !== 'hidden' && cs.display !== 'none' && r.width > 1 && r.height > 1 };
+    });
+  }
+
+  const fns = { readPage, find, formInput, pageText, refPoint, scrollToRef, setFiles, dropFiles, overlay, attention, attentionRect, askTexts, extract, ping, frameOwners };
 
   window.__chromeBridge = {
     async call(fn, args) {

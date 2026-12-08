@@ -50,6 +50,8 @@ export const FIELDS = [
   { key: 'pageLoadMaxMs', section: 'speed', type: 'number', default: 5000, min: 1000, max: 30000, step: 500, unit: 'ms', label: 'Longest wait when a click opens a new page' },
 
   // Claude needs you
+  { key: 'notifyDesktop', section: 'attention', type: 'bool', default: true, label: 'Desktop notification when Claude needs you',
+    help: 'A system notification with a Done button, so you see it from any app.' },
   { key: 'waitDefaultMin', section: 'attention', basic: true, type: 'number', default: 10, min: 1, max: 240, unit: 'min', label: 'Wait for me up to',
     help: 'If you don\'t press Done in time, Claude asks you in chat instead.' },
   { key: 'waitMaxMin', section: 'attention', type: 'number', default: 30, min: 1, max: 240, unit: 'min', label: 'Longest wait Claude may ask for' },
