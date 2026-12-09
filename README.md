@@ -5,6 +5,9 @@
 **Let any coding agent drive your real, signed-in Chrome.** A Chrome extension plus a small local MCP server,
 modelled on Claude in Chrome but not tied to one agent.
 
+⭐ **If Chrome Bridge saves you time, [star the repo](https://github.com/shayan2772/chrome-bridge).** It helps
+other people find it.
+
 ## Highlights
 
 - 🤝 **Any MCP agent, several at once:** Claude Code, Cursor, Codex, Gemini CLI, Qoder, each in its own named tab group
@@ -60,6 +63,12 @@ Add `--agent cursor`, `codex` or `gemini` for those agents.
 | [Safety](docs/SAFETY.md) | The hard rules it uses instead of AI classifiers |
 | [Tests and speed](docs/TESTING.md) | 73 end-to-end checks and timings for each action |
 | [vs Claude in Chrome](docs/COMPARISON.md) | Feature by feature, plus the known gaps |
+
+## Star history
+
+⭐ **Like it? [Star the repo](https://github.com/shayan2772/chrome-bridge)** so more people can find it.
+
+[![Star history chart for shayan2772/chrome-bridge](https://api.star-history.com/svg?repos=shayan2772/chrome-bridge&type=Date)](https://star-history.com/#shayan2772/chrome-bridge&Date)
 
 ---
 
