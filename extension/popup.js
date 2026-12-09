@@ -177,7 +177,10 @@ async function remoteCall(method, route, body) {
   return r.json();
 }
 async function refreshRemote() {
-  try { remote = await remoteCall('POST', '/status', {}); } catch { remote = null; } // POST carries the extension's Origin; GET does not
+  // POST carries the extension's Origin (GET does not); it also brings the sessions' names, as this popup shows them.
+  const { liveSessions = [] } = await chrome.storage.session.get('liveSessions');
+  const browserSessions = liveSessions.map(({ sessionId, agent, name, state, last }) => ({ sessionId, agent, name, state, last }));
+  try { remote = await remoteCall('POST', '/status', { browserSessions }); } catch { remote = null; }
   renderRemote();
 }
 async function remoteAct(route, body) {
@@ -190,21 +193,22 @@ function renderRemote() {
   const body = $('rbody');
   const on = !!remote?.enabled;
   sw.classList.toggle('on', on);
-  sw.classList.toggle('off-disabled', !remote);
-  sw.setAttribute('aria-checked', String(on));
+    sw.setAttribute('aria-checked', String(on));
   if (!remote) {
-    $('rsub').textContent = 'Not running on this computer';
-    const note = el('div', { className: 'note' });
-    note.innerHTML = 'Start your agent with <code>bridge run claude</code> (or run <code>bridge remote on</code>), then switch this on. ';
+    if (starting) return;
+    $('rsub').textContent = 'Off';
+    const note = el('div', { className: 'note', textContent: 'Switch on to follow your sessions and send them messages from your phone. ' });
     note.append(el('a', { href: GUIDE, target: '_blank', textContent: 'How it works' }));
     return body.replaceChildren(note);
   }
   const live = remote.sessions.filter((s) => s.status !== 'ended').length;
+  const waiting = remote.sessions.filter((s) => s.status === 'waiting').length;
   const t = remote.tunnel;
   $('rsub').textContent = !on ? 'Off · no phone can connect'
     : t.status === 'starting' ? 'Opening the secure link…'
     : t.status === 'error' ? `Link failed: ${t.error || 'cloudflared stopped'}`
     : t.status === 'disabled' ? 'Tunnel is turned off (BRIDGE_REMOTE_TUNNEL)'
+    : waiting ? `${waiting} session${waiting === 1 ? '' : 's'} waiting for your phone · ${remote.devices.length} phone${remote.devices.length === 1 ? '' : 's'}`
     : `${live} session${live === 1 ? '' : 's'} · ${remote.devices.length} phone${remote.devices.length === 1 ? '' : 's'} approved`;
   if (!on) return body.replaceChildren();
 
@@ -233,9 +237,23 @@ function renderRemote() {
   rotate.onclick = () => {
     if (Date.now() - armedRotate < 4000) { armedRotate = 0; remoteAct('/rotate'); } else { armedRotate = Date.now(); renderRemote(); setTimeout(renderRemote, 4100); }
   };
+  rows.push(el('div', { className: 'note', textContent: 'While this is on, a session that finishes waits for your phone. Press Esc in it, or switch this off, to type on the computer again.' }));
   rows.push(el('div', { className: 'linkrow' }, el('span', { className: 'note', style: 'flex:1', textContent: 'Approved phones reconnect by themselves.' }), rotate));
   body.replaceChildren(...rows);
 }
-$('rswitch').onclick = () => { if (remote) remoteAct('/enable', { on: !remote.enabled }); };
+let starting = 0;
+$('rswitch').onclick = async () => {
+  if (remote) return remoteAct('/enable', { on: !remote.enabled });
+  // Not running yet: ask the hub (any agent session's Chrome Bridge server) to start it, already switched on.
+  const r = await chrome.runtime.sendMessage({ type: 'remote-start' });
+  if (!r?.ok) { $('rsub').textContent = r?.error || 'Could not start it'; return; }
+  starting = Date.now();
+  $('rsub').textContent = 'Starting…';
+  for (let i = 0; i < 30 && !remote; i++) { await new Promise((res) => setTimeout(res, 300)); await refreshRemote(); }
+  starting = 0;
+  poll(); // back to the 2 s pace now that it runs
+};
 // Every 2 s while it runs, so a phone asking to pair shows up quickly; every 6 s while it is not running.
-(async function poll() { await refreshRemote(); setTimeout(poll, remote ? 2000 : 6000); })();
+let pollTimer = 0;
+async function poll() { clearTimeout(pollTimer); await refreshRemote(); pollTimer = setTimeout(poll, remote ? 2000 : 6000); }
+poll();

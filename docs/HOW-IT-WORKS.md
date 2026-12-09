@@ -31,9 +31,11 @@
   any input it receives. If none did, Chrome's own UI (a breach warning, a sign-in prompt, a print dialog) took it,
   and the result says **Input blocked** so the agent hands the step to you instead of retrying.
 
-**Remote access** ([REMOTE.md](REMOTE.md)) is a separate, optional service. `bridge run <agent>` starts the agent
-in a pseudo-terminal and also streams it to a small local service. A cloudflared Quick Tunnel exposes only that
-service's phone side, so an approved phone can watch and type into the session.
+**Remote access** ([REMOTE.md](REMOTE.md)) is a separate, optional background service that the hub starts when
+the popup's switch is on. The hooks tell it about every Claude Code session and where its transcript is, so the
+phone can read the conversation. A phone message goes in through the session's Stop hook: while remote access is
+on, a session that finishes a turn waits for the phone, and the message comes back to Claude as the hook's
+"keep going" reason. A cloudflared Quick Tunnel exposes only the service's phone side.
 
 ## Files
 
@@ -57,7 +59,8 @@ service's phone side, so an approved phone can watch and type into the session.
 | `server/src/gif.js` | GIF encoder with click and drag overlays |
 | `server/src/cli.js` | The `bridge` command: `bridge run <agent>` and `bridge remote …` |
 | `server/src/remote/run.js` | The `bridge run` wrapper: runs the agent in a pseudo-terminal, mirrors it locally and to the remote service |
-| `server/src/remote/daemon.js` | The remote service: phone side (8766, tunnelled), admin side (8767, this computer only), pairing, cloudflared |
+| `server/src/remote/daemon.js` | The remote service: phone side (8766, tunnelled), admin side (8767, this computer only), pairing, waiting sessions, cloudflared |
+| `server/src/remote/transcript.js`, `control.js` | Reading a Claude Code transcript into chat; starting the remote service from the hub or the CLI |
 | `server/src/remote/web/` | The phone page: sessions, Chat and Terminal tabs, message box and quick keys |
 | `server/test/` | End-to-end tests (`e2e.mjs`, `remote.mjs`) and live smoke test |
 | `server/scripts/` | Builds the extension icons and the README images |

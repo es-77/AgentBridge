@@ -15,7 +15,22 @@ const STATE = path.join(OUT, 'remote-state.json');
 fs.rmSync(STATE, { force: true });
 const PHONE = 18766, ADMIN = 18767;
 const TOKEN = 'remote-test-token-0123456789abcdef';
-const env = { ...process.env, BRIDGE_REMOTE_PORT: String(PHONE), BRIDGE_REMOTE_ADMIN_PORT: String(ADMIN), BRIDGE_REMOTE_FILE: STATE, BRIDGE_REMOTE_TUNNEL: 'off', BRIDGE_TOKEN: TOKEN, BRIDGE_PORT: '18799' };
+// A stand-in for ~/.claude: one session's transcript, as Claude Code writes it.
+const CLAUDE_HOME = path.join(OUT, 'claude-home');
+const SID = '11111111-2222-4333-8444-555555555555';
+const TRANSCRIPT = path.join(CLAUDE_HOME, 'projects', '-tmp-shop', `${SID}.jsonl`);
+fs.rmSync(CLAUDE_HOME, { recursive: true, force: true });
+fs.mkdirSync(path.dirname(TRANSCRIPT), { recursive: true });
+const t0 = Date.now() - 60000;
+fs.writeFileSync(TRANSCRIPT, [
+  { type: 'user', message: { role: 'user', content: 'Add a dark mode toggle to the shop' }, timestamp: new Date(t0).toISOString(), cwd: '/tmp/shop', sessionId: SID },
+  { type: 'assistant', message: { id: 'm1', role: 'assistant', content: [{ type: 'thinking', thinking: 'hmm' }, { type: 'tool_use', id: 't', name: 'Edit', input: {} }] }, timestamp: new Date(t0 + 1000).toISOString() },
+  { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: 'ok' }] }, timestamp: new Date(t0 + 2000).toISOString() },
+  { type: 'assistant', message: { id: 'm2', role: 'assistant', content: [{ type: 'text', text: 'Dark mode is in. Want me to deploy it?' }] }, timestamp: new Date(t0 + 3000).toISOString() },
+  { type: 'ai-title', aiTitle: 'Shop dark mode', sessionId: SID },
+].map((e) => JSON.stringify(e)).join('\n') + '\n');
+
+const env = { ...process.env, CLAUDE_CONFIG_DIR: CLAUDE_HOME, BRIDGE_REMOTE_PORT: String(PHONE), BRIDGE_REMOTE_ADMIN_PORT: String(ADMIN), BRIDGE_REMOTE_FILE: STATE, BRIDGE_REMOTE_TUNNEL: 'off', BRIDGE_TOKEN: TOKEN, BRIDGE_PORT: '18799' };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 async function check(name, fn) {
@@ -143,6 +158,57 @@ try {
     await page.reload();
     await page.locator('#term', { hasText: 'typed on the phone' }).waitFor({ timeout: 4000 });
     assert(!errors.length, `page errors: ${errors.join(' | ')}`);
+  });
+
+  // A Claude Code session started the usual way: only its hooks, no `bridge run`.
+  const stopHook = (extraEnv = {}) => {
+    const p = spawn(process.execPath, [path.join(DIR, 'src/hook.js'), 'stop'], {
+      env: { ...env, BRIDGE_PTY: '', CLAUDE_CODE_SESSION_ATTENDED: '', CLAUDE_CODE_ENTRYPOINT: 'cli', BRIDGE_HOLD_MAX_S: '60', ...extraEnv }, stdio: ['pipe', 'pipe', 'inherit'],
+    });
+    let out = '';
+    p.stdout.on('data', (d) => { out += d; });
+    const exited = new Promise((r) => p.on('exit', () => r(out)));
+    p.stdin.end(JSON.stringify({ session_id: SID, transcript_path: TRANSCRIPT, cwd: '/tmp/shop', last_assistant_message: 'Dark mode is in. Want me to deploy it?' }));
+    return { p, exited, finished: () => p.exitCode !== null };
+  };
+  const liveId = `s-${SID}`;
+  await check('a session started the usual way shows on the phone with its transcript, and waits for the phone when it finishes', async () => {
+    const h = stopHook();
+    const list = await ph.waitFor((m) => m.type === 'sessions' && m.list.some((x) => x.id === liveId && x.status === 'waiting'));
+    const s = list.list.find((x) => x.id === liveId);
+    assert(s.kind === 'live' && s.title === 'Claude · Shop dark mode', JSON.stringify(s));
+    ph.send({ type: 'open', id: liveId });
+    const chat = await ph.waitFor((m) => m.type === 'chat' && m.id === liveId);
+    const texts = chat.items.map((i) => `${i.role}:${i.text}`);
+    assert(texts.length === 2 && texts[0] === 'you:Add a dark mode toggle to the shop' && texts[1].startsWith('agent:Dark mode is in'), JSON.stringify(texts));
+    await sleep(300);
+    assert(!h.finished(), 'the Stop hook did not wait for the phone');
+    ph.send({ type: 'send', id: liveId, text: 'yes, deploy it' });
+    const out = await within(h.exited, 4000, 'stop hook');
+    const reply = JSON.parse(out.trim());
+    assert(reply.decision === 'block' && /phone/.test(reply.reason) && reply.reason.endsWith('yes, deploy it'), out);
+    await ph.waitFor((m) => m.type === 'sessions' && m.list.some((x) => x.id === liveId && x.status === 'working'));
+  });
+
+  await check('hand back ends the wait with no message; a headless run never waits', async () => {
+    const h = stopHook();
+    await ph.waitFor((m) => m.type === 'sessions' && m.list.some((x) => x.id === liveId && x.status === 'waiting' && !x.released), 4000);
+    ph.send({ type: 'release', id: liveId });
+    assert((await within(h.exited, 4000, 'stop hook')).trim() === '', 'hand back should not send Claude anything');
+    const again = stopHook(); // released: the next finish does not wait either
+    assert((await within(again.exited, 4000, 'stop hook after hand back')).trim() === '', 'waited after hand back');
+    ph.send({ type: 'control', id: liveId });
+    await sleep(200);
+    const headless = stopHook({ CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' });
+    assert((await within(headless.exited, 4000, 'headless stop hook')).trim() === '', 'a headless run waited for the phone');
+  });
+
+  await check('a message sent while the session works waits in a queue and goes in when it finishes', async () => {
+    ph.send({ type: 'send', id: liveId, text: 'also add a test' });
+    await ph.waitFor((m) => m.type === 'chat' && m.id === liveId && m.items.some((i) => i.note === 'queued' && i.text === 'also add a test'));
+    const h = stopHook();
+    const reply = JSON.parse((await within(h.exited, 4000, 'stop hook')).trim());
+    assert(reply.reason.endsWith('also add a test'), JSON.stringify(reply));
   });
 
   await check('revoke makes a phone pair again; a new link stops the old one', async () => {

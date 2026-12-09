@@ -159,6 +159,12 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (m?.type === 'show-session' && ownPage) { showSession(m.sessionId).then(reply, (e) => reply({ error: e.message })); return true; }
   if (m?.type === 'stop-session' && ownPage) { stopSession(m.sessionId, m.stop !== false).then(() => reply(true)); return true; }
   if (m?.type === 'reconnect') { try { ws?.close(); } catch {} ws = null; connect().then(() => reply(true)); return true; }
+  // The popup's Remote access switch while the remote service isn't running: the hub starts it (no command needed).
+  if (m?.type === 'remote-start' && ownPage) {
+    const ok = ws?.readyState === WebSocket.OPEN;
+    if (ok) ws.send(JSON.stringify({ type: 'remote-start' }));
+    reply({ ok, error: ok ? '' : 'Chrome Bridge is not connected to an agent session yet.' });
+  }
 });
 ensureName().then(connect);
 
@@ -265,7 +271,17 @@ async function publishSessions(s) {
   const rank = (x) => ({ waiting: 0, asking: 1, idle: x.hooked ? 2 : 4, working: 3, stopped: 5 })[x.state] ?? 4;
   list.sort((a, b) => rank(a) - rank(b) || b.last - a.last);
   const json = JSON.stringify(list);
-  if (json !== lastPublished) { lastPublished = json; await chrome.storage.session.set({ liveSessions: list }); }
+  if (json !== lastPublished) { lastPublished = json; await chrome.storage.session.set({ liveSessions: list }); pushRemoteNames(list); }
+}
+
+// Give the local remote service (hub port + 2) the sessions' names, so the phone lists them as this popup does.
+// It is often not running; a failed fetch is silent.
+async function pushRemoteNames(list) {
+  const { port } = await getSettings();
+  fetch(`http://127.0.0.1:${port + 2}/browser-sessions`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ list: list.map(({ sessionId, agent, name, state, last }) => ({ sessionId, agent, name, state, last })) }),
+  }).catch(() => {});
 }
 
 async function showSession(sessionId) {
