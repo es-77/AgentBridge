@@ -37,6 +37,7 @@
 | `extension/content.js` | Injected into each frame: accessibility tree and refs (incl. shadow DOM), find, form_input, page text, extract, files, frame positions, overlay, the Done banner |
 | `extension/popup.*` | Status, session list, pause switch, activity log, and every setting behind the gear |
 | `extension/settings.js` | Every setting with its default and limits |
+| `extension/offscreen.*`, `extension/sounds/` | A hidden page that plays the "needs you" chime (MV3 can't play audio from the service worker) |
 | `extension/settings-ui.js`, `autosave.js` | Draw the settings controls and the auto-save status, for both the popup and the full page |
 | `extension/options.*` | The full-page settings |
 | `extension/icons/agents/` | The agents' logos, shown next to their name on the page and in the popup |

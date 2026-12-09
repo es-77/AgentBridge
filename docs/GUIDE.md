@@ -133,8 +133,11 @@ npm run hooks -- uninstall --agent cursor
   folders, key and certificate files, `~/Library`, hard-linked files).
 - **Screenshots & speed**: the size of automatic screenshots, and how long to wait for a page to settle.
 - **Alerts**: desktop notifications (when the agent needs you in the browser, finishes its turn, or asks for
-  permission), the longest wait the agent may ask for, and whether the chip blinks, the title flashes and the icon
-  shows a **!**.
+  permission), a chime that plays when the agent needs you (repeated every 45 s while you are away from the tab),
+  the longest wait the agent may ask for, and whether the chip blinks, the title flashes and the icon shows a **!**.
+
+> **Tip (macOS):** a desktop notification is a *Banner* by default, which auto-hides after a few seconds. Set
+> **System Settings → Notifications → Google Chrome → Alerts** so it stays on screen until you deal with it.
 - **Look**: the group label (blank means the agent's name), the status on the group and when it turns idle, the
   glow, pointer and label, how fast the pointer glides, when the cues fade, and whether empty tabs close when a
   session ends.
