@@ -17,8 +17,8 @@ the phone, there's no app to install, and there's no command to run: switch it o
    (`brew install cloudflared` on a Mac). It makes the free, temporary `https://….trycloudflare.com` address your
    phone opens. No Cloudflare account is needed.
 2. Install the hooks: `cd server && npm run hooks -- install`. They are how the phone sees a session and how your
-   messages reach it. The Stop hook gets a 4-hour time limit, because it may wait for your phone.
-   Sessions started before this may need a restart (or `/hooks` in them) to pick up the new limit.
+   messages reach it. The Stop hook gets a 4-hour time limit, because it may wait for your phone. Sessions that
+   are already open pick the new limit up without a restart (checked with Claude Code 2.1.334).
 
 ## Use it
 
