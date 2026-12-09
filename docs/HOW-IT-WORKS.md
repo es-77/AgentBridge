@@ -27,6 +27,13 @@
 - **A half-size screenshot comes back** with the result (about 400 tokens). Errors send one too, so the agent
   sees what went wrong.
 - **A click takes about 0.3 s** from start to finish, screenshot included.
+- **Input that never arrives is reported.** Before a click, key or scroll, every frame of the tab is armed to note
+  any input it receives. If none did, Chrome's own UI (a breach warning, a sign-in prompt, a print dialog) took it,
+  and the result says **Input blocked** so the agent hands the step to you instead of retrying.
+
+**Remote access** ([REMOTE.md](REMOTE.md)) is a separate, optional service. `bridge run <agent>` starts the agent
+in a pseudo-terminal and also streams it to a small local service. A cloudflared Quick Tunnel exposes only that
+service's phone side, so an approved phone can watch and type into the session.
 
 ## Files
 
@@ -35,7 +42,7 @@
 | `extension/manifest.json` | MV3 manifest: debugger, tabs, tabGroups, scripting, storage, notifications, downloads |
 | `extension/background.js` | Service worker: hub connection, tab groups and their status, notifications, CDP input, screenshots, page-settle wait, tools |
 | `extension/content.js` | Injected into each frame: accessibility tree and refs (incl. shadow DOM), find, form_input, page text, extract, files, frame positions, overlay, the Done banner |
-| `extension/popup.*` | Status, session list, pause switch, activity log, and every setting behind the gear |
+| `extension/popup.*` | Status, session list, pause switch, Remote access card, activity log, and every setting behind the gear |
 | `extension/settings.js` | Every setting with its default and limits |
 | `extension/offscreen.*`, `extension/sounds/` | A hidden page that plays the "needs you" chime (MV3 can't play audio from the service worker) |
 | `extension/settings-ui.js`, `autosave.js` | Draw the settings controls and the auto-save status, for both the popup and the full page |
@@ -48,7 +55,11 @@
 | `server/src/tools.js` | Tool schemas, auto screenshots, uploads, GIF recording, batching, PDFs |
 | `server/src/hook.js`, `scripts/hooks.mjs` | The hook for Claude Code, Codex, Gemini CLI and Cursor, and its installer |
 | `server/src/gif.js` | GIF encoder with click and drag overlays |
-| `server/test/` | End-to-end test and live smoke test |
+| `server/src/cli.js` | The `bridge` command: `bridge run <agent>` and `bridge remote …` |
+| `server/src/remote/run.js` | The `bridge run` wrapper: runs the agent in a pseudo-terminal, mirrors it locally and to the remote service |
+| `server/src/remote/daemon.js` | The remote service: phone side (8766, tunnelled), admin side (8767, this computer only), pairing, cloudflared |
+| `server/src/remote/web/` | The phone page: sessions, Chat and Terminal tabs, message box and quick keys |
+| `server/test/` | End-to-end tests (`e2e.mjs`, `remote.mjs`) and live smoke test |
 | `server/scripts/` | Builds the extension icons and the README images |
 | `docs/images/` | README images |
 | `replica/` | The clean-room research: recon map and feature-by-feature comparison |

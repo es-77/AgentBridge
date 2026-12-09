@@ -76,6 +76,9 @@ const web = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/html' });
     return res.end(`<!doctype html><body style="margin:0;font:14px sans-serif"><button style="margin:10px" onclick="this.textContent='Paid '+(window.n=(window.n||0)+1)">Pay now ${n}</button></body>`);
   }
+  // Stand-ins for a native Chrome popup: one page never receives input, the other stalls on it.
+  if (req.url === '/swallow') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<!doctype html><body style="margin:0;height:100vh"><button style="margin:40px" onclick="document.title='clicked'">Behind a popup</button><script>for (const t of ['pointerdown','mousedown','mouseup','click','contextmenu','keydown','keyup','wheel']) addEventListener(t, (e) => e.stopImmediatePropagation(), true);</script></body>`); }
+  if (req.url === '/busy') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<!doctype html><body style="margin:0"><button style="margin:40px;width:120px;height:40px" onmousedown="const t=Date.now();while(Date.now()-t<6500){}">Slow</button></body>'); }
   if (req.url === '/file.txt') { res.writeHead(200, { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="bridge-e2e.txt"' }); return res.end('downloaded by the e2e test\n'); }
   res.writeHead(200, { 'content-type': 'text/html' }); res.end(PAGE);
 });
@@ -391,12 +394,30 @@ await check('read_page sees inside same-origin and cross-origin iframes, and a c
   const r1 = refAny(tree, /button "Pay now 1"/);
   const r2 = refAny(tree, /button "Pay now 2"/);
   assert(/_f\d+$/.test(r1) && /_f\d+$/.test(r2) && r1.split('_f')[1] !== r2.split('_f')[1], `frame refs: ${r1} ${r2}`);
-  await call(A, 'computer', { tabId: xTab, action: 'left_click', ref: r2 });
-  await call(A, 'computer', { tabId: xTab, action: 'left_click', ref: r1 });
+  const c2 = text(await call(A, 'computer', { tabId: xTab, action: 'left_click', ref: r2 }));
+  const c1 = text(await call(A, 'computer', { tabId: xTab, action: 'left_click', ref: r1 }));
+  assert(!/Input blocked/.test(c1 + c2), `false popup alarm for a click inside an iframe:\n${c1}\n${c2}`);
   const pageText = text(await call(A, 'get_page_text', { tabId: xTab }));
   assert(/Paid 1[\s\S]*Paid 1/.test(pageText), `both frames should say Paid 1:\n${pageText.slice(-400)}`);
   const found = text(await call(A, 'find', { tabId: xTab, query: 'Paid' }));
   assert(/inside iframe/.test(found) && /_f\d+\]/.test(found), found);
+});
+
+await check('input that never reaches the page (a native Chrome popup) is reported; a stalled one does not hang', async () => {
+  const pTab = Number(/Created tab (\d+)/.exec(text(await call(A, 'tabs_create')))[1]);
+  await call(A, 'navigate', { tabId: pTab, url: SITE });
+  const fine = text(await call(A, 'computer', { tabId: pTab, action: 'left_click', coordinate: [4, 4] }));
+  assert(!/Input blocked/.test(fine), `false alarm on a normal page:\n${fine}`);
+  await call(A, 'navigate', { tabId: pTab, url: `${SITE}swallow` });
+  const blocked = text(await call(A, 'computer', { tabId: pTab, action: 'left_click', coordinate: [100, 60] }));
+  assert(/Input blocked/.test(blocked) && /wait_for_user/.test(blocked), `no popup note for a swallowed click:\n${blocked}`);
+  const key = text(await call(A, 'computer', { tabId: pTab, action: 'key', text: 'Escape' }));
+  assert(/Input blocked/.test(key), `no popup note for a swallowed key:\n${key}`);
+  await call(A, 'navigate', { tabId: pTab, url: `${SITE}busy` });
+  const t = Date.now();
+  const stalled = text(await call(A, 'computer', { tabId: pTab, action: 'left_click', coordinate: [100, 60] }));
+  assert(/did not take it within/.test(stalled) && Date.now() - t < 9000, `stalled click: ${Date.now() - t} ms\n${stalled}`);
+  await call(A, 'tabs_close', { tabId: pTab });
 });
 
 await check('closed shadow DOM is readable and clickable', async () => {
@@ -596,6 +617,48 @@ await check('popup: the gear opens the settings inside the popup, and changes sa
   assert(!errors.length, errors.join('; '));
 });
 
+await check('popup: Remote access shows how to start it, turns on, and a phone is approved from the popup', async () => {
+  const id = new URL(sw.url()).host;
+  const pg = await ctx.newPage();
+  const errors = [];
+  pg.on('pageerror', (e) => errors.push(e.message));
+  await pg.setViewportSize({ width: 360, height: 600 });
+  await pg.goto(`chrome-extension://${id}/popup.html`);
+  await pg.locator('#rbody', { hasText: 'bridge run claude' }).waitFor({ timeout: 4000 });
+  // The remote service on the test hub's port + 1 / + 2, with no tunnel and its own state file.
+  const state = path.join(OUT, 'remote-popup-state.json');
+  fs.rmSync(state, { force: true });
+  const daemon = spawn(process.execPath, [path.resolve(HERE, '../src/remote/daemon.js')], { env: { ...process.env, BRIDGE_PORT: String(PORT), BRIDGE_TOKEN: TOKEN, BRIDGE_REMOTE_FILE: state, BRIDGE_REMOTE_TUNNEL: 'off' }, stdio: 'ignore' });
+  try {
+    const up = async () => (await fetch(`http://127.0.0.1:${PORT + 2}/status`, { headers: { 'x-bridge-token': TOKEN } }).catch(() => ({}))).status === 200;
+    assert(await soon(up, 5000), 'the remote service did not start');
+    await pg.reload();
+    await pg.locator('#rsub', { hasText: 'Off' }).waitFor({ timeout: 4000 });
+    await pg.click('#rswitch');
+    await pg.locator('#rsub', { hasText: 'Tunnel is turned off' }).waitFor({ timeout: 4000 });
+    const secret = JSON.parse(fs.readFileSync(state, 'utf8')).secret;
+    const phone = new WebSocket(`ws://127.0.0.1:${PORT + 1}/ws`);
+    const got = [];
+    phone.on('message', (m) => got.push(JSON.parse(m)));
+    phone.on('open', () => phone.send(JSON.stringify({ type: 'hello', k: secret, device: { id: 'e2e-phone', name: 'iPhone · Safari' } })));
+    assert(await soon(async () => got.some((m) => m.type === 'pairing'), 4000), 'the phone was not asked to pair');
+    const code = got.find((m) => m.type === 'pairing').code;
+    await pg.locator('#rbody .req', { hasText: code }).waitFor({ timeout: 4000 });
+    await pg.click('#rbody .req .btn.go');
+    assert(await soon(async () => got.some((m) => m.type === 'paired'), 4000), 'Allow did not pair the phone');
+    await pg.locator('#rbody .dev', { hasText: 'iPhone · Safari' }).waitFor({ timeout: 4000 });
+    phone.close();
+    await pg.click('#rswitch');
+    await pg.locator('#rsub', { hasText: 'Off' }).waitFor({ timeout: 4000 });
+    const fits = await pg.evaluate(() => document.documentElement.scrollWidth <= 360);
+    assert(fits, 'the Remote card does not fit the 360 px popup');
+    assert(!errors.length, errors.join('; '));
+  } finally {
+    daemon.kill();
+    await pg.close();
+  }
+});
+
 await check('upload size limit comes from the settings', async () => {
   const f = path.join(OUT, 'big.bin');
   fs.writeFileSync(f, Buffer.alloc(1.5 * 1024 * 1024));
@@ -629,7 +692,9 @@ await check('automatic screenshots can be switched off in the settings', async (
 
 await check('upload_image by drop at coordinate', async () => {
   const [x, y] = JSON.parse(await js(`(() => { const r = document.getElementById('dz').getBoundingClientRect(); return [r.x + 20, r.y + 20]; })()`));
-  const r = await call(A, 'upload_image', { tabId, imageId: shotId, coordinate: [x, y], filename: 'shot.png' });
+  // A fresh id: the server keeps only the last 30 screenshots, and every action since has added one.
+  const fresh = text(await call(A, 'computer', { tabId, action: 'screenshot' })).match(/(ss_\d+)/)[1];
+  const r = await call(A, 'upload_image', { tabId, imageId: fresh, coordinate: [x, y], filename: 'shot.png' });
   assert(!r.isError, text(r));
   assert((await js('window.dropped && window.dropped[0]')).startsWith('shot.jpg:'), 'drop not received');
 });

@@ -1,3 +1,5 @@
 node_modules/
 .bridge-token
 .browser-choice.json
+.remote.json
+.remote.log

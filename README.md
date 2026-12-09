@@ -13,7 +13,8 @@ other people find it.
 - 🤝 **Any MCP agent, several at once:** Claude Code, Cursor, Codex, Gemini CLI, Qoder, each in its own named tab group
 - 🫥 **Never takes over your screen:** it works in a background tab while you keep working
 - 🙋 **Hands you logins and CAPTCHAs:** a blinking chip and a **Done** button
-- 🔔 **Tells you when it's your turn:** a notification when an agent finishes or asks for permission
+- 🔔 **Tells you when it's your turn:** a notification with a chime when an agent needs you
+- 📱 **Your agents on your phone:** `bridge run claude`, open a link, approve the phone. No Claude login on the phone ([how](docs/REMOTE.md))
 - ⚡ **Fast:** about 0.3 s per click, with the screenshot included
 - 🔍 **Sees iframes and shadow DOM:** element refs keep working after React re-renders
 - 🧰 **25 tools:** the Claude in Chrome set, plus tables, PDFs, downloads and device emulation
@@ -59,9 +60,10 @@ Add `--agent cursor`, `codex` or `gemini` for those agents.
 | [Setup](docs/SETUP.md) | Copy-paste config for Claude Code, Cursor, Codex, Gemini CLI, Qoder and any other MCP client |
 | [Guide](docs/GUIDE.md) | Hooks and notifications, handing steps to you, the popup, several Chromes, settings |
 | [How it works](docs/HOW-IT-WORKS.md) | The hub, the action loop, and a map of the files |
+| [Remote access](docs/REMOTE.md) | Follow and drive your agents from any phone browser, with no login there |
 | [Tools](docs/TOOLS.md) | All 25 tools |
 | [Safety](docs/SAFETY.md) | The hard rules it uses instead of AI classifiers |
-| [Tests and speed](docs/TESTING.md) | 73 end-to-end checks and timings for each action |
+| [Tests and speed](docs/TESTING.md) | 84 end-to-end checks and timings for each action |
 | [vs Claude in Chrome](docs/COMPARISON.md) | Feature by feature, plus the known gaps |
 
 ## Star history

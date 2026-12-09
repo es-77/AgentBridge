@@ -13,6 +13,12 @@ export const TOKEN_FILE = path.join(SERVER_DIR, '.bridge-token');
 // Which Chrome each Claude session chose, so a restarted server keeps using it (git-ignored).
 export const CHOICE_FILE = path.join(SERVER_DIR, '.browser-choice.json');
 
+// Remote access (src/remote/). The phone side is the only port the tunnel exposes; the admin side (wrappers,
+// hooks, the extension popup) stays on this machine. State (link secret, approved devices) is git-ignored.
+export const REMOTE_PORT = Number(process.env.BRIDGE_REMOTE_PORT) || PORT + 1; // 8766: the only port the tunnel exposes
+export const REMOTE_ADMIN_PORT = Number(process.env.BRIDGE_REMOTE_ADMIN_PORT) || PORT + 2; // 8767: this computer only (popup, CLI, hooks)
+export const REMOTE_FILE = process.env.BRIDGE_REMOTE_FILE || path.join(SERVER_DIR, '.remote.json');
+
 export function getToken() {
   if (process.env.BRIDGE_TOKEN) return process.env.BRIDGE_TOKEN.trim();
   try {

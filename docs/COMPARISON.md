@@ -55,8 +55,10 @@ the feature-by-feature list in [replica/features.csv](../replica/features.csv).
 - Local machine only. Driving a browser on another computer would need a relay.
 - Chrome shows its own "started debugging this browser" bar while it controls a tab, and it can't be hidden.
   Clicking Cancel detaches; the next action re-attaches.
-- Native Chrome popups (the "Check your saved passwords" / data-breach warning after a login, download bubbles,
-  print dialogs) float above the page as browser UI, so they aren't in `read_page` and the agent's clicks can't
-  reach them. The agent presses Escape to clear a breach dialog after a login, or hands off with `wait_for_user`.
-  To avoid the breach dialog entirely, use a test password that isn't in a breach list, or turn off Chrome's
-  "Warn you if passwords are exposed in a data breach".
+- Native Chrome popups (the "Check your saved passwords" / data-breach warning after a login, HTTP sign-in
+  prompts, print dialogs) float above the page as browser UI, so they aren't in `read_page` and clicks can't reach
+  them. Chrome Bridge notices instead: before a click, key or scroll it arms every frame of the tab, and if none
+  of them received the input (or the input stalls for 5 s) the result says **Input blocked** and tells the agent
+  to press Escape once, then hand off with `wait_for_user`. It never guesses from a screenshot. To avoid the breach
+  dialog entirely, use a test password that isn't in a breach list, or turn off Chrome's "Warn you if passwords
+  are exposed in a data breach".
