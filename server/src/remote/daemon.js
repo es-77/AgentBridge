@@ -301,7 +301,7 @@ function startLocalhostRun(gen) {
     '-o', 'PubkeyAuthentication=no', '-o', 'IdentitiesOnly=yes', // never offers the user's own ssh keys
     '-R', `80:127.0.0.1:${REMOTE_PORT}`, 'nokey@localhost.run',
   ], (line) => {
-    const m = /https:\/\/[a-z0-9-]+\.lhr\.life/.exec(line); // its address can change while it runs: follow it
+    const m = /https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.lhr\.life/.exec(line); // e.g. https://6ea76adcec5f66.app.lhr.life // its address can change while it runs: follow it
     if (m) tunnelUp(gen, m[0]);
   }, home);
 }
