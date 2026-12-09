@@ -481,6 +481,7 @@ await check('Claude Code hooks set the chip exactly: working, asking, idle', asy
 });
 
 await check('hooks raise a desktop notification for "your turn" and for a permission ask, cleared on the next prompt', async () => {
+  await sw.evaluate(() => new Promise((r) => chrome.storage.local.set({ notifyTurnEnd: true }, r))); // opt in: off by default
   const note = () => sw.evaluate((id) => new Promise((r) => chrome.notifications.getAll((n) => r(n[id] ? id : ''))), `cb-sess-${A_ID}`);
   await hook('prompt', { session_id: A_ID });
   assert(await soon(async () => !(await note())), 'a notification was left over before the test');
@@ -506,6 +507,7 @@ await check('another agent (Cursor): its name on the chip, and its hooks reach i
   const note = () => sw.evaluate((n) => new Promise((r) => chrome.notifications.getAll((all) => r(!!all[n]))), `cb-sess-${id}`);
   await hook('prompt', { conversation_id: 'c1', workspace_roots: [OUT] }, ['--agent', 'cursor']);
   assert(await soon(async () => /^[◐◓◑◒] Cursor · /u.test(await chipOf(kTab))), `after prompt: ${await chipOf(kTab)}`);
+  await sw.evaluate(() => new Promise((r) => chrome.storage.local.set({ notifyTurnEnd: true }, r))); // opt in: off by default
   await hook('stop', { conversation_id: 'c1', workspace_roots: [OUT], status: 'completed' }, ['--agent', 'cursor']);
   assert(await soon(async () => (await chipOf(kTab)).startsWith('💤 Cursor · ')), `after stop: ${await chipOf(kTab)}`);
   assert(await soon(note), 'no "Cursor finished" notification');

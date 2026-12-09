@@ -54,9 +54,10 @@ npm run hooks -- uninstall --agent cursor
   - a desktop notification says the same, with **Done** and **Show the tab** buttons.
 - Go to the tab when it suits you, do the step, press **Done**, and go back to your own work. The agent carries
   on from there. The banner stays through reloads and redirects, and only a real click counts.
-- **In the agent itself** (with the hooks): a desktop notification when a session that used this Chrome finishes
-  its turn (*"Gemini finished: your turn"*, with the start of its reply) or asks for permission. It clears itself
-  when the session starts working again.
+- **In the agent itself** (with the hooks): a desktop notification when a session that used this Chrome asks for
+  permission (*"Gemini is asking for permission"*). Clicking it jumps to that session's tab, and it clears itself
+  when the session starts working again. A separate "finished its turn" notification is **off by default** (it
+  fires after every reply, not only when it needs you); turn it on under the gear → Alerts if you want it.
 - If you don't answer within the wait time (10 minutes by default, at most 30), the agent asks you in chat instead.
 - **Nothing is left behind.** If the agent stops waiting (time ran out, or its session closed or crashed), the
   chip, title and banner go back to normal. If you still press **Done** on an old banner, it says *Not sent to
