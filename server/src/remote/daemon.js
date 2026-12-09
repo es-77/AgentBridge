@@ -32,7 +32,8 @@ import { findTranscript, safeTranscript, readTranscript } from './transcript.js'
 const require = createRequire(import.meta.url);
 const WEB_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'web');
 const AGENT_ICONS = path.join(PROJECT_DIR, 'extension', 'icons', 'agents');
-const TUNNEL = process.env.BRIDGE_REMOTE_TUNNEL !== 'off';
+const TUNNEL_MODE = ['off', 'cloudflare', 'localhost.run'].includes(process.env.BRIDGE_REMOTE_TUNNEL) ? process.env.BRIDGE_REMOTE_TUNNEL : 'auto';
+const TUNNEL = TUNNEL_MODE !== 'off';
 const TOKEN = getToken();
 const BUFFER_BYTES = 256 * 1024; // terminal output kept per session, replayed to a phone that opens it
 const CHAT_ITEMS = 200;
@@ -47,8 +48,8 @@ function load() {
 const state = { enabled: false, secret: rnd(), devices: [], ...load() };
 if (process.env.BRIDGE_REMOTE_ENABLE === '1') state.enabled = true; // started from the popup's switch, via the hub
 function save() {
-  const { enabled, secret, devices } = state;
-  fs.writeFileSync(REMOTE_FILE, JSON.stringify({ enabled, secret, devices }, null, 2) + '\n', { mode: 0o600 });
+  const { enabled, secret, devices, quick } = state;
+  fs.writeFileSync(REMOTE_FILE, JSON.stringify({ enabled, secret, devices, quick: quick || null }, null, 2) + '\n', { mode: 0o600 });
 }
 save();
 
@@ -174,41 +175,142 @@ setInterval(() => {
   for (const s of sessions.values()) if (s.kind === 'live' && !s.hold && Date.now() - (s.active || s.startedAt) > 12 * 3600 * 1000) sessions.delete(s.id);
 }, 10 * 60 * 1000).unref();
 
-// ---------------------------------------------------------------- tunnel (cloudflared quick tunnel)
-const tunnel = { url: '', status: 'off', error: '', proc: null, retry: 0 };
-function startTunnel() {
-  if (!TUNNEL || tunnel.proc || !state.enabled) return;
-  // Quick tunnels refuse to start when ~/.cloudflared/config.yml exists (the user may run named tunnels), so the
-  // child gets an empty home of its own. The user's cloudflared config is never read or changed.
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-bridge-cf-'));
-  tunnel.status = 'starting'; tunnel.error = ''; tunnel.url = '';
-  let proc;
-  try {
-    proc = spawn(process.env.BRIDGE_CLOUDFLARED || 'cloudflared', ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${REMOTE_PORT}`],
-      { env: { ...process.env, HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
-  } catch (e) { tunnel.status = 'error'; tunnel.error = e.message; return; }
-  tunnel.proc = proc;
-  const onLine = (chunk) => {
-    const m = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(String(chunk));
-    if (m && !tunnel.url) { tunnel.url = m[0]; tunnel.status = 'on'; tunnel.retry = 0; log('tunnel', tunnel.url); }
-  };
-  proc.stdout.on('data', onLine);
-  proc.stderr.on('data', onLine);
-  proc.on('error', (e) => {
-    tunnel.status = 'error';
-    tunnel.error = e.code === 'ENOENT' ? 'cloudflared is not installed. On a Mac: brew install cloudflared' : e.message;
-  });
-  proc.on('exit', () => {
-    fs.rmSync(home, { recursive: true, force: true });
-    tunnel.proc = null; tunnel.url = '';
-    if (tunnel.status !== 'error') tunnel.status = 'off';
-    // A dropped tunnel comes back with a new address; the popup shows the new link.
-    if (state.enabled && tunnel.status !== 'error' && tunnel.retry < 5) setTimeout(startTunnel, 2000 * 2 ** tunnel.retry++);
-  });
+// ---------------------------------------------------------------- tunnel (free, no account)
+// 1. Cloudflare Quick Tunnel: we ask Cloudflare for a free trycloudflare.com address ourselves, waiting up to 90 s
+//    (cloudflared's own request gives up at 15 s, and Cloudflare is often slower), then run cloudflared with it. The
+//    address is kept in the state file and reused after a restart while Cloudflare still accepts it.
+// 2. localhost.run over ssh (built into macOS and Linux): the fallback when cloudflared is missing or Cloudflare fails
+//    twice in a row. Its free addresses change now and then.
+// Each runs with an empty temporary home: the user's ~/.cloudflared and ~/.ssh are never read or changed.
+const tunnel = { url: '', status: 'off', error: '', provider: '', proc: null, retry: 0, busy: false };
+let tunnelGen = 0; // bumped by every stop, so steps of an older attempt give up
+let cfFails = 0;
+let cfMissing = false;
+const BIN_DIRS = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin'];
+function findBin(name) {
+  if (name.includes('/')) return fs.existsSync(name) ? name : '';
+  for (const d of [...(process.env.PATH || '').split(path.delimiter), ...BIN_DIRS]) {
+    if (d && fs.existsSync(path.join(d, name))) return path.join(d, name);
+  }
+  return '';
 }
+const nextProvider = () => (TUNNEL_MODE !== 'auto' ? TUNNEL_MODE : cfMissing || cfFails >= 2 ? 'localhost.run' : 'cloudflare');
+
+async function startTunnel() {
+  if (!TUNNEL || tunnel.proc || tunnel.busy || !state.enabled) return;
+  const gen = ++tunnelGen;
+  tunnel.busy = true;
+  tunnel.status = 'starting';
+  tunnel.url = '';
+  tunnel.provider = nextProvider();
+  try {
+    if (tunnel.provider === 'localhost.run') startLocalhostRun(gen);
+    else await startCloudflare(gen);
+  } catch (e) {
+    tunnelFailed(gen, e.message, e.missing);
+  } finally { tunnel.busy = false; }
+}
+
+function tunnelFailed(gen, why, missing = false) {
+  if (gen !== tunnelGen) return;
+  tunnel.proc = null;
+  tunnel.url = '';
+  if (tunnel.provider === 'cloudflare') { cfFails++; if (missing) cfMissing = true; } else cfFails = 0;
+  if (!state.enabled) { tunnel.status = 'off'; return; }
+  if (missing && TUNNEL_MODE !== 'auto') { tunnel.status = 'error'; tunnel.error = why; return; }
+  tunnel.status = 'starting';
+  const next = nextProvider();
+  const wait = next !== tunnel.provider ? 1000 : Math.min(60000, 2000 * 2 ** tunnel.retry++);
+  tunnel.error = `${why}; ${next !== tunnel.provider ? `trying ${next}` : 'trying again'} in ${Math.max(1, Math.round(wait / 1000))} s`;
+  log('tunnel', tunnel.provider, tunnel.error);
+  setTimeout(startTunnel, wait).unref?.();
+}
+function tunnelUp(gen, url) {
+  if (gen !== tunnelGen || tunnel.url === url) return;
+  tunnel.url = url;
+  tunnel.status = 'on';
+  tunnel.retry = 0;
+  tunnel.error = '';
+  if (tunnel.provider === 'cloudflare') cfFails = 0;
+  log('tunnel', tunnel.provider, url);
+}
+// Run a tunnel program; lines go to onLine; when it ends, the attempt has failed (a stop bumps the generation first).
+function runTunnel(gen, bin, args, onLine, home) {
+  const proc = spawn(bin, args, { env: { ...process.env, HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
+  tunnel.proc = proc;
+  let last = '';
+  const read = (chunk) => { for (const l of String(chunk).split('\n')) if (l.trim()) { last = l.trim(); onLine(l); } };
+  proc.stdout.on('data', read);
+  proc.stderr.on('data', read);
+  let ended = false;
+  const end = (why) => {
+    if (ended) return;
+    ended = true;
+    fs.rmSync(home, { recursive: true, force: true });
+    if (tunnel.proc === proc) tunnelFailed(gen, why);
+  };
+  proc.on('error', (e) => end(e.message));
+  proc.on('exit', () => end(`${tunnel.provider} stopped${last ? `: ${last.replace(/^\S+Z\s+\w+\s+/, '').slice(0, 120)}` : ''}`));
+  return proc;
+}
+
+async function startCloudflare(gen) {
+  const bin = findBin(process.env.BRIDGE_CLOUDFLARED || 'cloudflared');
+  if (!bin) throw Object.assign(new Error('cloudflared is not installed (brew install cloudflared)'), { missing: true });
+  let q = state.quick;
+  if (!q) {
+    tunnel.error = 'Asking Cloudflare for a free address (it can take a minute)';
+    let res;
+    try {
+      res = await fetch('https://api.trycloudflare.com/tunnel', {
+        method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'cloudflared/chrome-bridge' }, signal: AbortSignal.timeout(90000),
+      });
+    } catch (e) { throw new Error(/abort|timeout/i.test(e.name + e.message) ? 'Cloudflare did not answer in 90 s' : `Cloudflare: ${e.message}`); }
+    if (!res.ok) throw new Error(`Cloudflare answered ${res.status}`);
+    const j = await res.json().catch(() => ({}));
+    const t = j.result || j;
+    if (!t.id || !t.secret || !/^[a-z0-9-]+\.trycloudflare\.com$/.test(String(t.hostname))) throw new Error('Cloudflare gave no address');
+    if (gen !== tunnelGen) return;
+    q = { id: t.id, secret: t.secret, account: t.account_tag, hostname: t.hostname };
+    state.quick = q;
+    save();
+  }
+  tunnel.error = 'Connecting to Cloudflare';
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-bridge-cf-'));
+  const cred = path.join(home, 'tunnel.json');
+  fs.writeFileSync(cred, JSON.stringify({ AccountTag: q.account, TunnelSecret: q.secret, TunnelID: q.id }), { mode: 0o600 });
+  let registered = false;
+  const proc = runTunnel(gen, bin, ['tunnel', '--no-autoupdate', '--credentials-file', cred, 'run', '--url', `http://127.0.0.1:${REMOTE_PORT}`, q.id], (line) => {
+    if (/Registered tunnel connection/.test(line)) { registered = true; tunnelUp(gen, `https://${q.hostname}`); }
+  }, home);
+  // Not connected within 40 s: the saved address is probably gone; drop it and ask for a new one next time.
+  setTimeout(() => {
+    if (!registered && tunnel.proc === proc) { state.quick = null; save(); proc.kill(); }
+  }, 40000).unref();
+  proc.on('exit', () => { if (!registered && state.quick?.id === q.id) { state.quick = null; save(); } });
+}
+
+function startLocalhostRun(gen) {
+  const ssh = findBin('ssh');
+  if (!ssh) throw new Error('ssh is not installed');
+  tunnel.error = 'Connecting to localhost.run';
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-bridge-lhr-'));
+  runTunnel(gen, ssh, [
+    '-F', '/dev/null', '-T', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=30',
+    '-o', 'ServerAliveCountMax=3', '-o', 'StrictHostKeyChecking=accept-new', '-o', `UserKnownHostsFile=${path.join(home, 'known_hosts')}`,
+    '-o', 'PubkeyAuthentication=no', '-o', 'IdentitiesOnly=yes', // never offers the user's own ssh keys
+    '-R', `80:127.0.0.1:${REMOTE_PORT}`, 'nokey@localhost.run',
+  ], (line) => {
+    const m = /https:\/\/[a-z0-9-]+\.lhr\.life/.exec(line); // its address can change while it runs: follow it
+    if (m) tunnelUp(gen, m[0]);
+  }, home);
+}
+
 function stopTunnel() {
+  tunnelGen++;
   const p = tunnel.proc;
-  tunnel.proc = null; tunnel.url = ''; tunnel.status = 'off';
+  Object.assign(tunnel, { proc: null, url: '', status: 'off', error: '', provider: '', retry: 0 });
+  cfFails = 0;
   if (p) p.kill();
 }
 const link = () => (tunnel.url ? `${tunnel.url}/#k=${state.secret}` : '');
@@ -337,7 +439,7 @@ const readBody = (req) => new Promise((resolve) => {
 async function status() {
   const l = link();
   return {
-    running: true, enabled: state.enabled, tunnel: { status: TUNNEL ? tunnel.status : 'disabled', url: tunnel.url, error: tunnel.error },
+    running: true, enabled: state.enabled, tunnel: { status: TUNNEL ? tunnel.status : 'disabled', url: tunnel.url, error: tunnel.error, provider: tunnel.provider },
     link: l, qr: l ? await QRCode.toString(l, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) : '',
     sessions: sessionList(),
     pending: [...pending.values()].map(({ id, name, code, at }) => ({ id, name, code, at })),

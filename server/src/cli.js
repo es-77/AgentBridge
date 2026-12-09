@@ -66,7 +66,7 @@ async function remote(sub, arg) {
     }
     case 'status': case undefined: {
       console.log(`Remote access: ${st.enabled ? 'on' : 'off'}   tunnel: ${st.tunnel.status}${st.tunnel.error ? ` (${st.tunnel.error})` : ''}`);
-      console.log(`Sessions: ${st.sessions.length ? '' : 'none (start one with: bridge run claude)'}`);
+      console.log(`Sessions: ${st.sessions.length ? '' : 'none (Claude Code sessions appear after their next turn)'}`);
       for (const s of st.sessions) console.log(`  ${s.title.padEnd(32)} ${s.status}`);
       if (st.pending.length) console.log(`Waiting to pair: ${st.pending.map((p) => `${p.name} (code ${p.code})`).join(', ')}  → bridge remote approve <code>`);
       console.log(`Approved phones: ${st.devices.length}`);

@@ -166,7 +166,7 @@ render();
 // by the extension's own origin. Nothing here is reachable from the phone side.
 const GUIDE = 'https://github.com/shayan2772/chrome-bridge/blob/main/docs/REMOTE.md';
 let remote = null;
-let showQr = false;
+let showQr = null; // null: shown until the first phone is approved
 let armedRotate = 0;
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
@@ -205,7 +205,7 @@ function renderRemote() {
   const waiting = remote.sessions.filter((s) => s.status === 'waiting').length;
   const t = remote.tunnel;
   $('rsub').textContent = !on ? 'Off · no phone can connect'
-    : t.status === 'starting' ? 'Opening the secure link…'
+    : t.status === 'starting' ? (t.error ? `${t.error}` : 'Opening the secure link…')
     : t.status === 'error' ? `Link failed: ${t.error || 'cloudflared stopped'}`
     : t.status === 'disabled' ? 'Tunnel is turned off (BRIDGE_REMOTE_TUNNEL)'
     : waiting ? `${waiting} session${waiting === 1 ? '' : 's'} waiting for your phone · ${remote.devices.length} phone${remote.devices.length === 1 ? '' : 's'}`
@@ -223,9 +223,10 @@ function renderRemote() {
     const host = new URL(remote.link).host;
     const copy = el('button', { className: 'btn', textContent: 'Copy link' });
     copy.onclick = async () => { await navigator.clipboard.writeText(remote.link); copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy link'; }, 1500); };
-    const qr = el('button', { className: 'btn', textContent: showQr ? 'Hide QR' : 'QR', onclick: () => { showQr = !showQr; renderRemote(); } });
+    const qrOpen = showQr ?? remote.devices.length === 0;
+    const qr = el('button', { className: 'btn', textContent: qrOpen ? 'Hide QR' : 'QR', onclick: () => { showQr = !qrOpen; renderRemote(); } });
     rows.push(el('div', { className: 'linkrow' }, el('code', { textContent: host, title: 'The link also carries a secret, so share it only with your own phone' }), copy, qr));
-    if (showQr) rows.push(el('div', { className: 'qr' }, el('img', { alt: 'QR code of the remote link', src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(remote.qr) })));
+    if (qrOpen) rows.push(el('div', { className: 'qr' }, el('img', { alt: 'QR code of the remote link', src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(remote.qr) })));
   }
   for (const d of remote.devices) {
     const seen = d.lastSeen ? ` · ${ago(d.lastSeen)} ago` : '';

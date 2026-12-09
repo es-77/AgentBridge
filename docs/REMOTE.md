@@ -14,8 +14,9 @@ the phone, there's no app to install, and there's no command to run: switch it o
 ## Set it up (once)
 
 1. Install [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)
-   (`brew install cloudflared` on a Mac). It makes the free, temporary `https://….trycloudflare.com` address your
-   phone opens. No Cloudflare account is needed.
+   (`brew install cloudflared` on a Mac). It makes the free `https://….trycloudflare.com` address your phone opens.
+   No Cloudflare account is needed. Without cloudflared, Chrome Bridge falls back to
+   [localhost.run](https://localhost.run) over `ssh`, which every Mac already has (also free, no account).
 2. Install the hooks: `cd server && npm run hooks -- install`. They are how the phone sees a session and how your
    messages reach it. The Stop hook gets a 4-hour time limit, because it may wait for your phone. Sessions that
    are already open pick the new limit up without a restart (checked with Claude Code 2.1.334).
@@ -92,18 +93,23 @@ It runs in your terminal exactly as before. On the phone it gets a **Terminal** 
   token and the extension. It refuses anything that came through Cloudflare.
 - **The secret stays out of logs.** It travels in the `#k=` part of the link, which browsers don't send to the
   server. The phone page keeps it and removes it from the address bar.
+- **The tunnel** carries the page and its WebSocket over HTTPS, and Cloudflare or localhost.run end the HTTPS, as
+  with any tunnel. Neither needs an account. The localhost.run connection never offers your own ssh keys.
 - Transcripts are read only from Claude Code's own folder (`~/.claude/projects`). State is kept in
-  `server/.remote.json` (mode 600, git-ignored). Your own `~/.cloudflared` config is never read: cloudflared runs
-  with an empty temporary home.
+  `server/.remote.json` (mode 600, git-ignored), with the tunnel's address so it can be reused after a restart.
+  Your own `~/.cloudflared` and `~/.ssh` are never read: the tunnel programs run with an empty temporary home.
 
 Anyone holding an approved phone can instruct your agents, so remove phones you no longer use.
 
 ## Other limits
 
-- **The address changes** when cloudflared restarts (after a network drop or reboot). A new address is a new
-  site to the phone's browser, so it asks to pair again. Take the new link from the popup.
+- **Getting an address can take a minute.** Cloudflare's free service is sometimes slow; Chrome Bridge waits up to
+  90 s, retries, and after two failures switches to localhost.run. The popup says what it is doing.
+- **The address can change.** Chrome Bridge reuses its Cloudflare address after a restart while Cloudflare still
+  accepts it; otherwise you get a new one, and localhost.run's free addresses change now and then. A new address is
+  a new site to the phone's browser, so it asks to pair again. Take the new link from the popup.
 - Remote access stays on across restarts. The first agent session that starts brings it back.
-- It is a Quick Tunnel: fine for personal use, with no uptime promise.
+- Both are free services with no uptime promise: fine for personal use.
 
 ## Ports and settings
 
@@ -112,7 +118,7 @@ Anyone holding an approved phone can instruct your agents, so remove phones you 
 | Phone side (tunnelled) | hub port + 1 = 8766 | `BRIDGE_REMOTE_PORT` |
 | Admin side (this computer) | hub port + 2 = 8767 | `BRIDGE_REMOTE_ADMIN_PORT` |
 | State file | `server/.remote.json` | `BRIDGE_REMOTE_FILE` |
-| Tunnel | on | `BRIDGE_REMOTE_TUNNEL=off` (local network testing only) |
-| cloudflared binary | `cloudflared` on PATH | `BRIDGE_CLOUDFLARED` |
+| Tunnel | `auto`: Cloudflare, then localhost.run | `BRIDGE_REMOTE_TUNNEL=cloudflare`, `localhost.run` or `off` (testing only) |
+| cloudflared binary | `cloudflared` on PATH or in Homebrew | `BRIDGE_CLOUDFLARED` |
 | Longest wait per turn | just under 4 h | `BRIDGE_HOLD_MAX_S` (keep it below the Stop hook's limit) |
 | Starting it from the hub | on | `BRIDGE_REMOTE_AUTOSTART=off` |
