@@ -55,3 +55,8 @@ the feature-by-feature list in [replica/features.csv](../replica/features.csv).
 - Local machine only. Driving a browser on another computer would need a relay.
 - Chrome shows its own "started debugging this browser" bar while it controls a tab, and it can't be hidden.
   Clicking Cancel detaches; the next action re-attaches.
+- Native Chrome popups (the "Check your saved passwords" / data-breach warning after a login, download bubbles,
+  print dialogs) float above the page as browser UI, so they aren't in `read_page` and the agent's clicks can't
+  reach them. The agent presses Escape to clear a breach dialog after a login, or hands off with `wait_for_user`.
+  To avoid the breach dialog entirely, use a test password that isn't in a breach list, or turn off Chrome's
+  "Warn you if passwords are exposed in a data breach".
