@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0e1014">
+<title>Chrome Bridge Remote</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/vendor/xterm.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="bar">
+  <button id="back" class="icon" hidden aria-label="Back to sessions">‹</button>
+  <div class="who" id="who"><span class="mark"></span><b>Chrome Bridge</b></div>
+  <span id="net" class="net" title="Connection"></span>
+</header>
+
+<main>
+  <!-- Pairing / errors -->
+  <section id="v-msg" class="center" hidden>
+    <div class="code" id="code"></div>
+    <h1 id="msg-title"></h1>
+    <p id="msg-text"></p>
+  </section>
+
+  <!-- Session list -->
+  <section id="v-list" hidden>
+    <ul id="sessions" class="cards"></ul>
+    <div id="empty" class="empty" hidden>
+      <div class="big">⌁</div>
+      <p>No sessions yet.</p>
+      <code>bridge run claude</code>
+    </div>
+  </section>
+
+  <!-- One session -->
+  <section id="v-session" hidden>
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="chat">Chat</button>
+      <button role="tab" data-tab="terminal">Terminal</button>
+    </div>
+    <div class="panel" id="p-chat" role="tabpanel"><ol id="chat" class="chat"></ol></div>
+    <div class="panel" id="p-terminal" role="tabpanel"><div id="term-wrap"><div id="term"></div></div></div>
+    <footer class="composer">
+      <div class="keys" id="keys">
+        <button data-key="enter">Enter</button><button data-key="esc">Esc</button>
+        <button data-key="1">1</button><button data-key="2">2</button><button data-key="3">3</button>
+        <button data-key="up">↑</button><button data-key="down">↓</button><button data-key="tab">Tab</button>
+        <button data-key="ctrlc" class="warn">Ctrl‑C</button>
+      </div>
+      <form id="send">
+        <textarea id="text" rows="1" placeholder="Message the agent" enterkeyhint="send" autocomplete="off"></textarea>
+        <button type="submit" aria-label="Send">↑</button>
+      </form>
+    </footer>
+  </section>
+</main>
+<script src="/vendor/xterm.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

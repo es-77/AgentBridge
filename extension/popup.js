@@ -160,3 +160,82 @@ chrome.storage.local.get(DEFAULTS).then((s) => showView(s.popupView, false));
 chrome.storage.onChanged.addListener(render);
 setInterval(render, 15000); // keep the "12s ago" times fresh
 render();
+
+// ---------------------------------------------------------------- remote access (phone), from the local remote service
+// The service runs only on this computer (started by `bridge run <agent>` or `bridge remote on`); it accepts this popup
+// by the extension's own origin. Nothing here is reachable from the phone side.
+const GUIDE = 'https://github.com/shayan2772/chrome-bridge/blob/main/docs/REMOTE.md';
+let remote = null;
+let showQr = false;
+let armedRotate = 0;
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+
+async function remoteCall(method, route, body) {
+  const { port } = await chrome.storage.local.get(DEFAULTS); // the remote service's admin port is the hub port + 2 (8767)
+  const r = await fetch(`http://127.0.0.1:${port + 2}${route}`, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  if (!r.ok) throw new Error(`remote ${r.status}`);
+  return r.json();
+}
+async function refreshRemote() {
+  try { remote = await remoteCall('POST', '/status', {}); } catch { remote = null; } // POST carries the extension's Origin; GET does not
+  renderRemote();
+}
+async function remoteAct(route, body) {
+  try { remote = await remoteCall('POST', route, body); } catch { await refreshRemote(); return; }
+  renderRemote();
+}
+
+function renderRemote() {
+  const sw = $('rswitch');
+  const body = $('rbody');
+  const on = !!remote?.enabled;
+  sw.classList.toggle('on', on);
+  sw.classList.toggle('off-disabled', !remote);
+  sw.setAttribute('aria-checked', String(on));
+  if (!remote) {
+    $('rsub').textContent = 'Not running on this computer';
+    const note = el('div', { className: 'note' });
+    note.innerHTML = 'Start your agent with <code>bridge run claude</code> (or run <code>bridge remote on</code>), then switch this on. ';
+    note.append(el('a', { href: GUIDE, target: '_blank', textContent: 'How it works' }));
+    return body.replaceChildren(note);
+  }
+  const live = remote.sessions.filter((s) => s.status !== 'ended').length;
+  const t = remote.tunnel;
+  $('rsub').textContent = !on ? 'Off · no phone can connect'
+    : t.status === 'starting' ? 'Opening the secure link…'
+    : t.status === 'error' ? `Link failed: ${t.error || 'cloudflared stopped'}`
+    : t.status === 'disabled' ? 'Tunnel is turned off (BRIDGE_REMOTE_TUNNEL)'
+    : `${live} session${live === 1 ? '' : 's'} · ${remote.devices.length} phone${remote.devices.length === 1 ? '' : 's'} approved`;
+  if (!on) return body.replaceChildren();
+
+  const rows = [];
+  for (const p of remote.pending) {
+    const allow = el('button', { className: 'btn go', textContent: 'Allow', onclick: () => remoteAct('/approve', { id: p.id }) });
+    const deny = el('button', { className: 'btn quiet', textContent: 'Deny', onclick: () => remoteAct('/deny', { id: p.id }) });
+    rows.push(el('div', { className: 'req', title: 'Allow only if your phone shows the same code' },
+      el('span', { className: 'code', textContent: p.code }), el('span', { className: 'who', textContent: `${p.name} wants access. Same code on your phone?` }), allow, deny));
+  }
+  if (remote.link) {
+    const host = new URL(remote.link).host;
+    const copy = el('button', { className: 'btn', textContent: 'Copy link' });
+    copy.onclick = async () => { await navigator.clipboard.writeText(remote.link); copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy link'; }, 1500); };
+    const qr = el('button', { className: 'btn', textContent: showQr ? 'Hide QR' : 'QR', onclick: () => { showQr = !showQr; renderRemote(); } });
+    rows.push(el('div', { className: 'linkrow' }, el('code', { textContent: host, title: 'The link also carries a secret, so share it only with your own phone' }), copy, qr));
+    if (showQr) rows.push(el('div', { className: 'qr' }, el('img', { alt: 'QR code of the remote link', src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(remote.qr) })));
+  }
+  for (const d of remote.devices) {
+    const seen = d.lastSeen ? ` · ${ago(d.lastSeen)} ago` : '';
+    rows.push(el('div', { className: 'dev' }, el('span', { textContent: d.name }), el('small', { textContent: seen.slice(3) }),
+      el('button', { className: 'btn quiet', textContent: 'Remove', title: 'This phone will have to be approved again', onclick: () => remoteAct('/revoke', { id: d.id }) })));
+  }
+  const rotate = el('button', { className: 'btn quiet', textContent: Date.now() - armedRotate < 4000 ? 'Click again to confirm' : 'New link' });
+  rotate.title = 'Make a new link; the old one stops working on every phone';
+  rotate.onclick = () => {
+    if (Date.now() - armedRotate < 4000) { armedRotate = 0; remoteAct('/rotate'); } else { armedRotate = Date.now(); renderRemote(); setTimeout(renderRemote, 4100); }
+  };
+  rows.push(el('div', { className: 'linkrow' }, el('span', { className: 'note', style: 'flex:1', textContent: 'Approved phones reconnect by themselves.' }), rotate));
+  body.replaceChildren(...rows);
+}
+$('rswitch').onclick = () => { if (remote) remoteAct('/enable', { on: !remote.enabled }); };
+// Every 2 s while it runs, so a phone asking to pair shows up quickly; every 6 s while it is not running.
+(async function poll() { await refreshRemote(); setTimeout(poll, remote ? 2000 : 6000); })();

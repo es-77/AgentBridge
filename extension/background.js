@@ -961,6 +961,41 @@ const mouse = (tabId, type, x, y, o = {}) => cdp(tabId, 'Input.dispatchMouseEven
   modifiers: o.modifiers || 0, ...(o.deltaX !== undefined ? { deltaX: o.deltaX, deltaY: o.deltaY } : {}),
 });
 
+// ---------------------------------------------------------------- native popups
+// Chrome's own popups (a password data-breach warning, a sign-in prompt, a permission or print dialog) sit above the
+// page as browser UI. They swallow the input we send (or stall it), never appear in read_page and may not appear in
+// our screenshots, so the agent clicks again and again. Before a click, key or scroll we make sure every frame has
+// content.js (which notes each input it receives); afterwards we ask whether any frame got it.
+async function armInput(tabId) {
+  try {
+    const res = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => !!window.__chromeBridge });
+    const missing = res.filter((r) => !r.result).map((r) => r.frameId);
+    if (missing.length) await chrome.scripting.executeScript({ target: { tabId, frameIds: missing }, files: ['content.js'] }).catch(() => {});
+  } catch {}
+}
+
+// 'ok' (a frame got it), 'blocked' (no frame did) or 'unknown' (can't tell: a new page loaded, or a frame we
+// couldn't read).
+async function inputVerdict(tabId, tIn) {
+  const since = tIn - 30;
+  try {
+    const res = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      func: (t) => window.__chromeBridge ? window.__chromeBridge.call('inputSince', { t }) : null,
+      args: [since],
+    });
+    const vals = res.map((r) => r.result?.value ?? null);
+    if (vals.some((v) => v?.got)) return 'ok';
+    const top = res.find((r) => r.frameId === 0)?.result?.value;
+    if (!top || vals.includes(null) || top.born > tIn) return 'unknown'; // the action loaded a new page
+    return 'blocked';
+  } catch { return 'unknown'; }
+}
+
+const POPUP_NOTE = 'Input blocked: no part of the page received this. Something outside the page is on top of it, most likely a native Chrome popup (a password or data-breach warning after a login, a sign-in prompt, a permission or print dialog). It is not in read_page and may not show in screenshots. Press Escape once (computer key "Escape"); if that is blocked too, call wait_for_user and ask the user to close the Chrome popup, then continue. (If the screenshot shows this action did work, ignore this.)';
+const HANG_MS = 5000;
+const PROBED = new Set(['left_click', 'right_click', 'double_click', 'triple_click', 'left_click_drag', 'key', 'scroll']);
+
 async function click(tabId, x, y, button, count, modifiers) {
   const mask = { left: 1, right: 2, middle: 4 }[button];
   await mouse(tabId, 'mouseMoved', x, y, { modifiers });
@@ -1144,7 +1179,10 @@ const TOOLS = {
     const bg = !tab.active; // nobody is watching a background tab, so don't wait for the pointer to glide
     let text;
     let t0 = Date.now();
-    switch (action) {
+    const probe = PROBED.has(action);
+    if (probe) await armInput(tabId);
+    const tIn = Date.now();
+    const act = (async () => { switch (action) {
       case 'left_click': case 'right_click': case 'double_click': case 'triple_click': {
         const [x, y] = need();
         await show(tabId, { x, y, click: true, noWait: bg, label: say || action.replace('_', ' ').replace(/^./, (c) => c.toUpperCase()) });
@@ -1206,9 +1244,16 @@ const TOOLS = {
       }
       default:
         throw new Error(`Unknown computer action "${action}"`);
+    } })();
+    // A native Chrome popup can stall CDP input instead of dropping it: don't hang with it.
+    const hung = await Promise.race([act.then(() => false), sleep(HANG_MS).then(() => true)]);
+    if (hung) {
+      act.catch(() => {});
+      return { text: `${action} was sent, but the page did not take it within ${HANG_MS / 1000} s.\n\n${POPUP_NOTE}` };
     }
+    const verdict = probe ? await inputVerdict(tabId, tIn) : 'ok';
     if (action !== 'scroll') await settle(tabId, t0, settleOpts(s));
-    return { text };
+    return { text: verdict === 'blocked' ? `${text}\n\n${POPUP_NOTE}` : text };
   },
 
   async wait_for_user({ sessionId, tabId, message, timeout_s }) {

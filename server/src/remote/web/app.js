@@ -1,0 +1,220 @@
+// Chrome Bridge Remote: the phone side. Talks to the remote service on the computer over one WebSocket.
+// The link's secret (#k=…) is read once, kept on this site only, and removed from the address bar.
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const KEYS = { enter: '\r', esc: '\x1b', up: '\x1b[A', down: '\x1b[B', tab: '\t', ctrlc: '\x03', 1: '1', 2: '2', 3: '3' };
+  const STATUS = { working: 'Working', idle: 'Your turn', asking: 'Asking', ended: 'Ended' };
+
+  const hash = new URLSearchParams(location.hash.slice(1));
+  if (hash.get('k')) {
+    localStorage.setItem('cb-k', hash.get('k'));
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+  const k = localStorage.getItem('cb-k');
+  let dev = null;
+  try { dev = JSON.parse(localStorage.getItem('cb-device')); } catch {}
+  if (!dev?.id) dev = { id: crypto.randomUUID(), token: '' };
+  const saveDev = () => localStorage.setItem('cb-device', JSON.stringify(dev));
+  saveDev();
+
+  const ua = navigator.userAgent;
+  const devName = () => {
+    const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : 'Device';
+    const br = /Edg\//.test(ua) ? 'Edge' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
+    return `${os} · ${br}`;
+  };
+
+  let ws = null;
+  let ready = false;
+  let retry = 0;
+  let sessions = [];
+  let openId = null;
+  let term = null;
+
+  // ------------------------------------------------------------ views and address (?s=<id>&tab=chat|terminal)
+  const show = (view) => {
+    for (const v of ['v-msg', 'v-list', 'v-session']) $(v).hidden = v !== view;
+    $('back').hidden = view !== 'v-session';
+  };
+  const message = (title, text, code = '') => {
+    $('msg-title').textContent = title;
+    $('msg-text').textContent = text;
+    $('code').textContent = code;
+    show('v-msg');
+  };
+  const route = () => {
+    const p = new URLSearchParams(location.search);
+    return { s: p.get('s'), tab: p.get('tab') === 'terminal' ? 'terminal' : 'chat' };
+  };
+  const go = (s, tab = 'chat', push = true) => {
+    history[push ? 'pushState' : 'replaceState'](null, '', s ? `?s=${encodeURIComponent(s)}&tab=${tab}` : location.pathname);
+    render();
+  };
+  addEventListener('popstate', render);
+  $('back').onclick = () => go(null);
+  for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => go(route().s, b.dataset.tab, false);
+
+  const send = (m) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
+  const logo = (s) => {
+    if (!s.logo) { const m = document.createElement('span'); m.className = 'mark'; return m; }
+    const img = document.createElement('img');
+    img.src = `/agents/${encodeURIComponent(s.agent)}.svg`;
+    img.alt = '';
+    img.onerror = () => { img.style.visibility = 'hidden'; };
+    return img;
+  };
+  const pill = (status) => {
+    const p = document.createElement('span');
+    p.className = `pill ${status}`;
+    p.textContent = STATUS[status] || status;
+    return p;
+  };
+
+  function header(s) {
+    const who = $('who');
+    who.replaceChildren();
+    if (!s) {
+      const m = document.createElement('span'); m.className = 'mark';
+      const b = document.createElement('b'); b.textContent = 'Chrome Bridge';
+      return who.append(m, b);
+    }
+    const b = document.createElement('b'); b.textContent = s.title;
+    who.append(logo(s), b, pill(s.status));
+  }
+
+  function render() {
+    if (!ready) return;
+    const { s, tab } = route();
+    const sess = s && sessions.find((x) => x.id === s);
+    if (!sess) {
+      if (openId) { send({ type: 'close' }); openId = null; }
+      header(null);
+      show('v-list');
+      const list = $('sessions');
+      list.replaceChildren(...sessions.map((x) => {
+        const li = document.createElement('li');
+        if (x.status === 'ended') li.className = 'ended';
+        const t = document.createElement('span'); t.className = 't'; t.textContent = x.title;
+        const l = document.createElement('span'); l.className = 'l'; l.textContent = x.last || (x.status === 'ended' ? 'Ended' : 'No replies yet');
+        li.append(logo(x), t, pill(x.status), l);
+        li.onclick = () => go(x.id);
+        return li;
+      }));
+      $('empty').hidden = sessions.length > 0;
+      return;
+    }
+    header(sess);
+    show('v-session');
+    if (openId !== sess.id) {
+      openId = sess.id;
+      $('chat').replaceChildren();
+      term?.dispose(); term = null;
+      send({ type: 'open', id: sess.id });
+    }
+    for (const b of document.querySelectorAll('[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
+    $('p-chat').hidden = tab !== 'chat';
+    $('p-terminal').hidden = tab !== 'terminal';
+    const ended = sess.status === 'ended';
+    for (const el of document.querySelectorAll('#keys button, #send button, #text')) el.disabled = ended;
+    $('text').placeholder = ended ? 'This session has ended' : 'Message the agent';
+    if (tab === 'terminal') requestAnimationFrame(scaleTerm);
+    else scrollChat(true);
+  }
+
+  // ------------------------------------------------------------ chat
+  function chatItem(item) {
+    const li = document.createElement('li');
+    li.className = item.role;
+    li.textContent = item.text;
+    return li;
+  }
+  function scrollChat(force) {
+    const p = $('p-chat');
+    if (force || p.scrollHeight - p.scrollTop - p.clientHeight < 120) p.scrollTop = p.scrollHeight;
+  }
+  function setChat(items) {
+    const ol = $('chat');
+    if (!items.length) {
+      const li = document.createElement('li');
+      li.className = 'none';
+      li.textContent = 'Your prompts and the agent\'s replies show here once its hooks are installed (npm run hooks -- install). The Terminal tab always works.';
+      return ol.replaceChildren(li);
+    }
+    ol.replaceChildren(...items.map(chatItem));
+    scrollChat(true);
+  }
+
+  // ------------------------------------------------------------ terminal (the computer's size; the font scales to fit)
+  function ensureTerm(cols, rows) {
+    if (!term) {
+      term = new Terminal({ cols, rows, fontSize: 12, scrollback: 4000, cursorBlink: false, fontFamily: 'ui-monospace, Menlo, monospace', theme: { background: '#0e1014' } });
+      term.open($('term'));
+      term.onData((d) => send({ type: 'input', id: openId, data: d }));
+    } else if (term.cols !== cols || term.rows !== rows) {
+      term.resize(cols, rows);
+    }
+    scaleTerm();
+  }
+  function scaleTerm() {
+    if (!term || $('p-terminal').hidden) return;
+    const width = $('term-wrap').clientWidth - 16;
+    term.options.fontSize = Math.max(8, Math.min(14, Math.floor(width / (term.cols * 0.6))));
+  }
+  addEventListener('resize', scaleTerm);
+
+  // ------------------------------------------------------------ composer
+  const text = $('text');
+  const grow = () => { text.style.height = 'auto'; text.style.height = `${Math.min(140, text.scrollHeight)}px`; };
+  text.addEventListener('input', grow);
+  text.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('send').requestSubmit(); }
+  });
+  $('send').onsubmit = (e) => {
+    e.preventDefault();
+    if (!openId) return;
+    send({ type: 'send', id: openId, text: text.value });
+    text.value = '';
+    grow();
+  };
+  for (const b of document.querySelectorAll('[data-key]')) b.onclick = () => openId && send({ type: 'input', id: openId, data: KEYS[b.dataset.key] });
+
+  // ------------------------------------------------------------ connection
+  const CLOSED = {
+    4401: ['This link no longer works', 'Get the current link from your computer: bridge remote link (or the Chrome Bridge popup).'],
+    4403: ['Remote access is off', 'Turn it on from your computer: bridge remote on.'],
+    4408: ['Not approved in time', 'Reload this page to try again.'],
+    4429: ['Too many attempts', 'Wait a few minutes, then reload.'],
+  };
+  function connect() {
+    ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+    ws.onopen = () => send({ type: 'hello', k, device: { id: dev.id, token: dev.token, name: devName() } });
+    ws.onmessage = (e) => {
+      let m;
+      try { m = JSON.parse(e.data); } catch { return; }
+      if (m.type === 'pairing') message('Approve this phone', `On your computer, open the Chrome Bridge popup and tap Allow, or run: bridge remote approve ${m.code}`, m.code);
+      else if (m.type === 'paired') { dev.token = m.token; saveDev(); }
+      else if (m.type === 'ready') { ready = true; retry = 0; $('net').classList.add('on'); render(); }
+      else if (m.type === 'sessions') { sessions = m.list; render(); }
+      else if (m.type === 'screen' && m.id === openId) { ensureTerm(m.cols, m.rows); term.reset(); term.write(m.data); }
+      else if (m.type === 'out' && m.id === openId && term) term.write(m.data);
+      else if (m.type === 'resize' && m.id === openId) ensureTerm(m.cols, m.rows);
+      else if (m.type === 'chat' && m.id === openId) setChat(m.items);
+      else if (m.type === 'chat-add' && m.id === openId) {
+        $('chat').querySelector('.none')?.remove();
+        $('chat').append(chatItem(m.item));
+        scrollChat(false);
+      }
+    };
+    ws.onclose = (e) => {
+      $('net').classList.remove('on');
+      ready = false;
+      openId = null;
+      const why = CLOSED[e.code];
+      if (why) return message(e.reason === 'denied on the computer' ? 'This phone was denied' : why[0], why[1]);
+      setTimeout(connect, Math.min(10000, 500 * 2 ** retry++));
+    };
+  }
+
+  if (!k) message('Open the full link', 'Open the remote link from your computer; it ends with #k=…. Run "bridge remote link" there to see it again.');
+  else { message('Connecting…', ''); connect(); }
+})();

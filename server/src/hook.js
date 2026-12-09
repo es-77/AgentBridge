@@ -7,7 +7,7 @@
 //   --agent <name>   for agents other than Claude Code (their session id comes from the project folder)
 // It never fails the hook: no hub, a bad input or a timeout all just exit 0.
 import http from 'node:http';
-import { PORT, getToken } from './config.js';
+import { PORT, REMOTE_ADMIN_PORT, getToken } from './config.js';
 import { agentKey, sessionFor } from './agent.js';
 
 const args = process.argv.slice(2);
@@ -48,12 +48,24 @@ function send() {
   const said = data.message || data.last_assistant_message || data.prompt_response || data.text
     || (event === 'ask' && data.tool_name ? `Allow ${data.tool_name}?` : '');
   const message = String(said || '').replace(/\s+/g, ' ').trim().slice(0, 240);
-  const body = JSON.stringify({ sessionId, state, message });
-  const req = http.request({
-    host: '127.0.0.1', port: PORT, path: '/session-status', method: 'POST', timeout: 800,
-    headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'x-bridge-token': token },
-  }, (res) => { res.resume(); res.on('end', done); });
-  req.on('error', done);
-  req.on('timeout', () => { req.destroy(); done(); });
-  req.end(body);
+  const posts = [post(PORT, '/session-status', { sessionId, state, message }, token)];
+  // Started with `bridge run`: the phone's chat view gets the prompt and the full reply (src/remote/).
+  if (process.env.BRIDGE_PTY) {
+    const text = event === 'prompt' ? data.prompt || '' : String(said || '');
+    posts.push(post(REMOTE_ADMIN_PORT, '/hook', { pty: process.env.BRIDGE_PTY, event, state, text: text.trim().slice(0, 4000) }, token));
+  }
+  Promise.allSettled(posts).then(done);
+}
+
+function post(port, route, payload, token) {
+  return new Promise((resolve) => {
+    const body = JSON.stringify(payload);
+    const req = http.request({
+      host: '127.0.0.1', port, path: route, method: 'POST', timeout: 800,
+      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'x-bridge-token': token },
+    }, (res) => { res.resume(); res.on('end', resolve); });
+    req.on('error', resolve);
+    req.on('timeout', () => { req.destroy(); resolve(); });
+    req.end(body);
+  });
 }

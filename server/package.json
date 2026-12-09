@@ -5,21 +5,27 @@
   "type": "module",
   "description": "MCP server that lets any coding agent drive your real Chrome through the Chrome Bridge extension",
   "bin": {
-    "chrome-bridge": "src/index.js"
+    "chrome-bridge": "src/index.js",
+    "bridge": "src/cli.js"
   },
   "scripts": {
     "start": "node src/index.js",
     "token": "node src/token.js",
-    "test": "node test/e2e.mjs",
+    "test": "node test/e2e.mjs && node test/remote.mjs",
     "smoke": "node test/smoke.mjs",
     "icons": "node scripts/build-icons.mjs",
     "readme-images": "node scripts/build-readme-images.mjs",
-    "hooks": "node scripts/hooks.mjs"
+    "hooks": "node scripts/hooks.mjs",
+    "postinstall": "node scripts/postinstall.mjs",
+    "remote": "node src/cli.js remote"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@xterm/xterm": "^6.0.0",
     "gifenc": "^1.0.3",
+    "node-pty": "^1.1.0",
     "pngjs": "^7.0.0",
+    "qrcode": "^1.5.4",
     "ws": "^8.23.1"
   },
   "devDependencies": {

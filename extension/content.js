@@ -649,7 +649,18 @@
     });
   }
 
-  const fns = { readPage, find, formInput, pageText, refPoint, scrollToRef, setFiles, dropFiles, overlay, attention, attentionRect, askTexts, extract, ping, frameOwners };
+  // ------------------------------------------------------------ input arrival
+  // The last time this frame really received a mouse, key or wheel event (our CDP input is trusted, like a
+  // user's). background.js asks after each click or key: when no frame got it, something outside the page, such
+  // as a native Chrome popup, swallowed it.
+  let lastInput = 0;
+  for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click', 'contextmenu', 'keydown', 'keyup', 'wheel']) {
+    addEventListener(type, () => { lastInput = Date.now(); }, { capture: true, passive: true });
+  }
+  const born = performance.timeOrigin;
+  function inputSince({ t = 0 } = {}) { return { got: lastInput >= t, born, top: window === window.top }; }
+
+  const fns = { readPage, find, formInput, pageText, refPoint, scrollToRef, setFiles, dropFiles, overlay, attention, attentionRect, askTexts, extract, ping, frameOwners, inputSince };
 
   window.__chromeBridge = {
     async call(fn, args) {
