@@ -162,7 +162,7 @@ setInterval(render, 15000); // keep the "12s ago" times fresh
 render();
 
 // ---------------------------------------------------------------- remote access (phone), from the local remote service
-// The service runs only on this computer (started by `bridge run <agent>` or `bridge remote on`); it accepts this popup
+// The service runs only on this computer (the hub starts it when the switch below is turned on); it accepts this popup
 // by the extension's own origin. Nothing here is reachable from the phone side.
 const GUIDE = 'https://github.com/shayan2772/chrome-bridge/blob/main/docs/REMOTE.md';
 let remote = null;

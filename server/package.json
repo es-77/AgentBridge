@@ -17,7 +17,9 @@
     "readme-images": "node scripts/build-readme-images.mjs",
     "hooks": "node scripts/hooks.mjs",
     "postinstall": "node scripts/postinstall.mjs",
-    "remote": "node src/cli.js remote"
+    "remote": "node src/cli.js remote",
+    "remote-images": "node scripts/build-remote-images.mjs",
+    "setup": "node scripts/setup.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

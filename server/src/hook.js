@@ -4,6 +4,7 @@
 // Codex, Gemini CLI and Cursor; `npm run hooks -- install --agent <name>` (server/scripts/hooks.mjs) wires it up:
 //   hook.js prompt   a turn starts            hook.js stop   the agent finished and waits for you
 //   hook.js ask      a permission prompt      hook.js notification   Claude/Gemini notification (permission or idle)
+//   hook.js tool     after each tool call (Claude Code): hands over a waiting phone message mid-task
 //   --agent <name>   for agents other than Claude Code (their session id comes from the project folder)
 // It never fails the hook: no hub, a bad input or a timeout all just exit 0.
 //
@@ -45,6 +46,7 @@ function send() {
   const sessionId = agent === 'claude'
     ? data.session_id || process.env.CLAUDE_CODE_SESSION_ID
     : sessionFor(agent, data.cwd || data.workspace_roots?.[0] || process.cwd());
+  if (event === 'tool') return takeMidTask(sessionId);
   const permission = /permission|approv|allow/i.test(String(data.message || '')) || data.notification_type === 'ToolPermission';
   const state = event === 'prompt' ? 'working'
     : event === 'stop' ? 'idle'
@@ -72,6 +74,21 @@ function send() {
     }));
   }
   Promise.allSettled(posts).then(done);
+}
+
+// After a tool call: if the phone sent something while Claude works, give it to Claude now, the way typing in the
+// editor mid-task does, instead of at the end of the turn. Runs after every tool call, so it stays quick: one local
+// request (refused at once when remote access isn't running) and nothing else.
+async function takeMidTask(sessionId) {
+  if (agent !== 'claude' || !sessionId || !attended || process.env.BRIDGE_PTY) return done();
+  let token;
+  try { token = getToken(); } catch { return done(); }
+  const r = await post(REMOTE_ADMIN_PORT, '/take', { session: sessionId }, token, 600);
+  if (typeof r?.message === 'string' && r.message) {
+    const additionalContext = `The user sent this from their phone (Chrome Bridge remote access) while you were working. Treat it like a message they typed now:\n\n${r.message}`;
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext } }) + '\n');
+  }
+  process.exit(0);
 }
 
 // Wait for the phone. Each request waits up to 25 s on the remote service; ask again until a message, a release

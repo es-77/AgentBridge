@@ -29,6 +29,7 @@
   let retry = 0;
   let sessions = [];
   let openId = null;
+  let agentLabel = 'Agent'; // the open session's agent, e.g. Claude, shown on its bubbles
   let term = null;
 
   // ------------------------------------------------------------ views and address (?s=<id>&tab=chat|terminal)
@@ -95,7 +96,7 @@
         const li = document.createElement('li');
         if (x.status === 'ended') li.className = 'ended';
         const t = document.createElement('span'); t.className = 't'; t.textContent = x.title;
-        const l = document.createElement('span'); l.className = 'l'; l.textContent = x.last || (x.status === 'ended' ? 'Ended' : 'No replies yet');
+        const l = document.createElement('span'); l.className = 'l'; l.textContent = plain(x.last) || (x.status === 'ended' ? 'Ended' : 'No replies yet');
         li.append(logo(x), t, pill(x.status), l);
         li.onclick = () => go(x.id);
         return li;
@@ -104,6 +105,7 @@
       return;
     }
     header(sess);
+    agentLabel = (sess.title || '').split(' · ')[0] || 'Agent';
     show('v-session');
     if (openId !== sess.id) {
       openId = sess.id;
@@ -147,10 +149,114 @@
   }
 
   // ------------------------------------------------------------ chat
+  // ------------------------------------------------------------ markdown for Claude's replies
+  // Built as DOM nodes, never as an HTML string, so nothing in a reply can add markup or script to the page.
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  };
+  const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*|__[^_\n]+__)|(\*[^*\s][^*\n]*\*|\b_[^_\n]+_\b)|(\[[^\]\n]+\]\((https?:\/\/[^\s)]+)\))|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g;
+  function inline(text, into) {
+    let last = 0;
+    for (const m of text.matchAll(INLINE)) {
+      if (m.index > last) into.append(text.slice(last, m.index));
+      const t = m[0];
+      if (m[1]) into.append(el('code', null, t.slice(1, -1)));
+      else if (m[2]) inline(t.slice(2, -2), into.appendChild(el('strong')));
+      else if (m[3]) inline(t.slice(1, -1), into.appendChild(el('em')));
+      else {
+        const a = el('a', null, m[4] ? t.slice(1, t.indexOf('](')) : t);
+        a.href = m[5] || t;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        into.append(a);
+      }
+      last = m.index + t.length;
+    }
+    if (last < text.length) into.append(text.slice(last));
+    return into;
+  }
+  // A reply's markdown as one plain line, for the session list's preview.
+  const plain = (t) => String(t || '').replace(/```[\s\S]*?(```|$)/g, ' ').replace(/^\s*(#{1,6}|[-*+]|\d+[.)]|>)\s+/gm, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/(\*\*|__|`|\*)/g, '').replace(/\s+/g, ' ').trim();
+  const cells = (row) => row.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+  function markdown(text) {
+    const out = document.createDocumentFragment();
+    const lines = text.replace(/\r/g, '').split('\n');
+    let para = [];
+    const flush = () => {
+      if (!para.length) return;
+      const p = el('p');
+      para.forEach((l, i) => { if (i) p.append(el('br')); inline(l, p); });
+      out.append(p);
+      para = [];
+    };
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      let m;
+      if ((m = line.match(/^\s*(```|~~~)/))) {
+        flush();
+        const fence = m[1];
+        const code = [];
+        while (++i < lines.length && !lines[i].trimStart().startsWith(fence)) code.push(lines[i]);
+        out.appendChild(el('pre')).append(el('code', null, code.join('\n')));
+      } else if ((m = line.match(/^(#{1,6})\s+(.*)/))) {
+        flush();
+        out.append(inline(m[2], el('h4', `h${Math.min(m[1].length, 3)}`)));
+      } else if (/^\s*([-*_])\s*(\1\s*){2,}$/.test(line)) {
+        flush();
+        out.append(el('hr'));
+      } else if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] || '')) {
+        flush();
+        const table = el('table');
+        const head = table.appendChild(el('thead')).appendChild(el('tr'));
+        for (const c of cells(line)) head.append(inline(c, el('th')));
+        const body = table.appendChild(el('tbody'));
+        i++;
+        while (i + 1 < lines.length && /^\s*\|/.test(lines[i + 1])) {
+          const tr = body.appendChild(el('tr'));
+          for (const c of cells(lines[++i])) tr.append(inline(c, el('td')));
+        }
+        out.appendChild(el('div', 'tablewrap')).append(table);
+      } else if ((m = line.match(/^\s*([-*+]|\d+[.)])\s+(.*)/))) {
+        flush();
+        const ordered = /\d/.test(m[1]);
+        const list = el(ordered ? 'ol' : 'ul');
+        if (ordered && parseInt(m[1], 10) > 1) list.start = parseInt(m[1], 10);
+        let item = inline(m[2], list.appendChild(el('li')));
+        while (i + 1 < lines.length) {
+          const next = lines[i + 1];
+          const n = next.match(/^\s*([-*+]|\d+[.)])\s+(.*)/);
+          if (n && /\d/.test(n[1]) === ordered && !/^\s{2,}/.test(next)) { item = inline(n[2], list.appendChild(el('li'))); i++; }
+          else if (n || /^\s{2,}\S/.test(next)) { item.append(el('br')); inline(next.trim(), item); i++; } // nested or wrapped
+          else break;
+        }
+        out.append(list);
+      } else if ((m = line.match(/^\s*>\s?(.*)/))) {
+        flush();
+        const q = el('blockquote');
+        inline(m[1], q);
+        while (i + 1 < lines.length && (m = lines[i + 1].match(/^\s*>\s?(.*)/))) { q.append(el('br')); inline(m[1], q); i++; }
+        out.append(q);
+      } else if (!line.trim()) flush();
+      else para.push(line);
+    }
+    flush();
+    return out;
+  }
+
   function chatItem(item) {
     const li = document.createElement('li');
     li.className = item.role;
-    li.textContent = item.text;
+    // Who said it and when, on top of each bubble, so one message is easy to tell from the next.
+    const who = item.role === 'agent' ? agentLabel : item.role === 'you' ? 'You' : '';
+    const time = item.at ? new Date(item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+    if (who) li.append(el('span', 'from', time ? `${who} · ${time}` : who));
+    if (item.role === 'agent') { li.classList.add('md'); li.append(markdown(item.text)); }
+    else if (who) li.append(item.text);
+    else li.textContent = item.text;
     if (item.note === 'queued') li.append(Object.assign(document.createElement('span'), { className: 'note', textContent: 'Queued' }));
     return li;
   }
@@ -217,7 +323,7 @@
     ws.onmessage = (e) => {
       let m;
       try { m = JSON.parse(e.data); } catch { return; }
-      if (m.type === 'pairing') message('Approve this phone', `On your computer, open the Chrome Bridge popup and tap Allow, or run: bridge remote approve ${m.code}`, m.code);
+      if (m.type === 'pairing') message('Approve this phone', `On your computer, open the Chrome Bridge popup. If it shows the same code, press Allow.`, m.code);
       else if (m.type === 'paired') { dev.token = m.token; saveDev(); }
       else if (m.type === 'ready') { ready = true; retry = 0; $('net').classList.add('on'); render(); }
       else if (m.type === 'sessions') { sessions = m.list; render(); }
@@ -241,6 +347,6 @@
     };
   }
 
-  if (!k) message('Open the full link', 'Open the remote link from your computer; it ends with #k=…. Run "bridge remote link" there to see it again.');
+  if (!k) message('Open the full link', 'Open the remote link from your computer; it ends with #k=…. The Chrome Bridge popup shows it again (Copy link or QR).');
   else { message('Connecting…', ''); connect(); }
 })();

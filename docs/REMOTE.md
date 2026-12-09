@@ -6,20 +6,25 @@ Follow your Claude Code sessions from any phone browser and send them messages. 
 already have open, in VS Code or a terminal; you don't start new ones. No Claude or other account is needed on
 the phone, there's no app to install, and there's no command to run: switch it on in the Chrome Bridge popup.
 
-| Pair | Sessions | Chat | Terminal (`bridge run`) |
+![Switch on Remote access in the popup and scan the QR, see every open session, read the reply and answer it](images/remote.webp)
+
+| The popup | Pair | Sessions | Chat |
 |---|---|---|---|
-| <img src="images/remote-pair.webp" width="190" alt="Pairing: a 4-digit code to match on the computer"> | <img src="images/remote-list.webp" width="190" alt="Session list with status"> | <img src="images/remote-chat.webp" width="190" alt="Chat view of prompts and replies"> | <img src="images/remote-term.webp" width="190" alt="The live terminal with quick keys"> |
-| A 4-digit code you match on the computer | Your sessions, with their status | Your prompts and the agent's replies | Optional: a live terminal |
+| <img src="images/remote-popup.webp" width="190" alt="The popup's Remote access card: the switch, a phone asking to pair with its code, the link and its QR"> | <img src="images/remote-pair.webp" width="190" alt="Pairing: a 4-digit code to match on the computer"> | <img src="images/remote-list.webp" width="190" alt="Session list with status: waiting for you, working, idle"> | <img src="images/remote-chat.webp" width="190" alt="Chat: your prompt and Claude's reply with a list and code"> |
+| The switch, the link and its QR, and a phone asking to pair | A 4-digit code you match on the computer | Every open session, with its status | Your prompts and Claude's replies, with formatting |
 
 ## Set it up (once)
 
-1. Install [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)
+`./setup.sh` at the repo root already did this. By hand:
+
+1. **The hooks:** `cd server && npm run hooks -- install`. They are how the phone sees a session and how your
+   messages reach it. The Stop hook gets a 4-hour time limit, because it may wait for your phone. Sessions that
+   are already open pick the new limit up without a restart (checked with Claude Code 2.1.334). The new
+   PostToolUse hook, for messages sent while Claude works, reaches sessions started after it was installed.
+2. **Optional, [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)**
    (`brew install cloudflared` on a Mac). It makes the free `https://….trycloudflare.com` address your phone opens.
    No Cloudflare account is needed. Without cloudflared, Chrome Bridge falls back to
    [localhost.run](https://localhost.run) over `ssh`, which every Mac already has (also free, no account).
-2. Install the hooks: `cd server && npm run hooks -- install`. They are how the phone sees a session and how your
-   messages reach it. The Stop hook gets a 4-hour time limit, because it may wait for your phone. Sessions that
-   are already open pick the new limit up without a restart (checked with Claude Code 2.1.334).
 
 ## Use it
 
@@ -30,16 +35,21 @@ the phone, there's no app to install, and there's no command to run: switch it o
    **Allow**. After that the phone reconnects by itself.
 
 On the phone, every Claude Code session shows up once it has run a turn: its title, its status and its last
-reply. Open one to read the conversation and send a message.
+reply. Open one to read the conversation and send a message. Claude's replies show with their formatting (bold,
+lists, code, tables, links); the phone page builds them as plain page elements, so a reply can never add script
+to it.
 
 ### How a message reaches a session
 
-Nothing outside VS Code or a terminal can type into a session. What Claude Code does allow is its Stop hook,
-which runs each time the session finishes a turn. So while remote access is on:
+Nothing outside VS Code or a terminal can type into a session. What Claude Code does allow is hooks: the Stop
+hook runs each time the session finishes a turn, and the PostToolUse hook after each tool Claude uses. So while
+remote access is on:
 
 - **A session that finishes a turn waits for your phone** (status *Waiting for you*). A message you send goes
   straight in, as Claude's next instruction, and Claude carries on.
-- **A session that is working** keeps your message in a queue and gets it as soon as it finishes the current step.
+- **A session that is working** gets your message after its next tool call, the way a message typed in VS Code
+  mid-task does, and takes it into account right away. If it uses no more tools, the message goes in when it
+  finishes.
 - **A session that finished before remote access was on** isn't waiting. Your message is queued and goes in the
   next time that session runs. To be sure a session will be reachable, switch remote access on before you leave.
 - **Hand back** on the phone ends the wait. On the computer, **Esc** in the session does the same, and
@@ -67,6 +77,8 @@ Bridge's own terminal:
 cd server && npm link            # once; or: alias bridge="node /absolute/path/to/chrome-bridge/server/src/cli.js"
 bridge run claude                # or codex, gemini, any command with its arguments
 ```
+
+<img src="images/remote-term.webp" width="220" alt="The live terminal on the phone, with quick keys" align="right">
 
 It runs in your terminal exactly as before. On the phone it gets a **Terminal** tab with the real screen, quick keys
 (Enter, Esc, 1 2 3 for menus, arrows, Tab, Ctrl-C), and messages typed straight into it at any time.

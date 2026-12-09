@@ -2,6 +2,11 @@
 
 [← Back to the README](../README.md)
 
+**The quick way:** `./setup.sh` at the repo root (or `cd server && npm install && npm run setup` on Windows) does
+steps 1, 3 and 4 below for Claude Code, and offers them for Cursor, Codex, Gemini CLI and Qoder when it finds
+them. It backs up each file it changes, and running it again is harmless. Step 2 is the only one left to you.
+
+By hand:
 
 1. **Install the server** (Node 18+):
    ```bash

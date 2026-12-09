@@ -12,13 +12,27 @@ import { fileURLToPath } from 'node:url';
 
 const HOOK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src/hook.js');
 const home = os.homedir();
+// The node to run the hook with. A version-free path where there is one (Homebrew's /opt/homebrew/bin/node rather
+// than .../Cellar/node/25.9.0/bin/node), so the hooks keep working after Node is upgraded.
+const NODE = (() => {
+  const real = (f) => { try { return fs.realpathSync(f); } catch { return ''; } };
+  const versioned = /Cellar|\.nvm|fnm|volta|\/v?\d+\.\d+\.\d+/i;
+  if (!versioned.test(process.execPath)) return process.execPath;
+  const mine = real(process.execPath);
+  for (const dir of (process.env.PATH || '').split(path.delimiter)) {
+    const f = path.join(dir, process.platform === 'win32' ? 'node.exe' : 'node');
+    if (dir && real(f) === mine && !versioned.test(f)) return f;
+  }
+  return process.execPath;
+})();
 
 // Claude Code, Codex and Gemini CLI share one shape: { hooks: { Event: [ { matcher?, hooks: [ {type, command} ] } ] } }.
 // Cursor: { version: 1, hooks: { event: [ { command } ] } }.
 const AGENTS = {
   claude: {
     file: process.env.CLAUDE_SETTINGS_FILE || path.join(home, '.claude', 'settings.json'), shape: 'nested',
-    events: { UserPromptSubmit: 'prompt', Stop: 'stop', Notification: 'notification' },
+    // PostToolUse hands a phone message to Claude mid-task (remote access); it returns at once when there is none.
+    events: { UserPromptSubmit: 'prompt', Stop: 'stop', Notification: 'notification', PostToolUse: 'tool' },
     // The Stop hook may wait for your phone while remote access is on (src/hook.js holds up to just under this).
     timeouts: { Stop: 4 * 3600 },
     note: 'They apply to Claude Code sessions started from now on.',
@@ -82,7 +96,7 @@ for (const [name, a] of Object.entries(AGENTS)) {
   if (cmd === 'install') {
     const agentArg = name === 'claude' ? '' : ` --agent ${name}`;
     for (const [ev, arg] of Object.entries(a.events)) {
-      const command = `"${process.execPath}" "${HOOK}" ${arg}${agentArg}`;
+      const command = `"${NODE}" "${HOOK}" ${arg}${agentArg}`;
       if (a.shape === 'flat') (hooks[ev] ||= []).push({ command });
       else (hooks[ev] ||= []).push({ ...(a.matcher ? { matcher: a.matcher } : {}), hooks: [{ type: 'command', command, timeout: a.timeouts?.[ev] || a.timeout || 5 }] });
     }
