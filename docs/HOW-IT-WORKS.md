@@ -33,9 +33,10 @@
 
 **Remote access** ([REMOTE.md](REMOTE.md)) is a separate, optional background service that the hub starts when
 the popup's switch is on. The hooks tell it about every Claude Code session and where its transcript is, so the
-phone can read the conversation. A phone message goes in through the session's Stop hook: while remote access is
-on, a session that finishes a turn waits for the phone, and the message comes back to Claude as the hook's
-"keep going" reason. A cloudflared Quick Tunnel exposes only the service's phone side.
+phone can read the conversation. A phone message goes in through the session's hooks: while remote access is
+on, a session that finishes a turn waits for the phone, and the message comes back to Claude as the Stop hook's
+"keep going" reason; a session that is working gets it after its next tool call, as PostToolUse context. A free
+Cloudflare Quick Tunnel (or localhost.run) exposes only the service's phone side.
 
 ## Files
 
@@ -63,7 +64,8 @@ on, a session that finishes a turn waits for the phone, and the message comes ba
 | `server/src/remote/transcript.js`, `control.js` | Reading a Claude Code transcript into chat; starting the remote service from the hub or the CLI |
 | `server/src/remote/web/` | The phone page: sessions, Chat and Terminal tabs, message box and quick keys |
 | `server/test/` | End-to-end tests (`e2e.mjs`, `remote.mjs`) and live smoke test |
-| `server/scripts/` | Builds the extension icons and the README images |
+| `setup.sh`, `server/scripts/setup.mjs` | The one-step setup: packages, MCP registration, hooks, `/bridge`, other agents, cloudflared check |
+| `server/scripts/` | Also: the hooks installer, and the builders of the extension icons and the README images (`build-remote-images.mjs` for the phone ones) |
 | `docs/images/` | README images |
 | `replica/` | The clean-room research: recon map and feature-by-feature comparison |
 

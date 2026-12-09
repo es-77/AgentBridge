@@ -14,7 +14,7 @@ other people find it.
 - 🫥 **Never takes over your screen:** it works in a background tab while you keep working
 - 🙋 **Hands you logins and CAPTCHAs:** a blinking chip and a **Done** button
 - 🔔 **Tells you when it's your turn:** a notification with a chime when an agent needs you
-- 📱 **Your sessions on your phone:** switch on Remote access, open the link, approve the phone. No Claude login there ([how](docs/REMOTE.md))
+- 📱 **Your open sessions on your phone:** the Claude Code sessions already running in VS Code or a terminal. Read them and reply from any phone browser, with no Claude login, app or account ([how](docs/REMOTE.md))
 - ⚡ **Fast:** about 0.3 s per click, with the screenshot included
 - 🔍 **Sees iframes and shadow DOM:** element refs keep working after React re-renders
 - 🧰 **25 tools:** the Claude in Chrome set, plus tables, PDFs, downloads and device emulation
@@ -24,19 +24,25 @@ other people find it.
 
 ## Quick start
 
-1. `cd server && npm install` (Node 18+)
-2. In `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and pick the `extension/` folder
-3. Add the server to your agent:
-
 ```bash
-claude mcp add chrome-bridge -s user -- node /absolute/path/to/chrome-bridge/server/src/index.js
+git clone https://github.com/shayan2772/chrome-bridge.git && cd chrome-bridge && ./setup.sh
 ```
 
-For **Cursor, Codex, Gemini CLI, Qoder** and other agents, see [docs/SETUP.md](docs/SETUP.md).
-Then ask in plain words: *"use chrome-bridge to open wikipedia.org and search for Lahore"*.
+That one step (Node 18+) puts everything in place, with no config to edit by hand:
 
-**Optional:** `cd server && npm run hooks -- install` gives exact status and the "your turn" notifications.
-Add `--agent cursor`, `codex` or `gemini` for those agents.
+- installs the server;
+- registers it with Claude Code for all your projects;
+- adds the hooks (exact status, "your turn" notifications, phone messages) and the `/bridge` command;
+- offers the same for Cursor, Codex, Gemini CLI and Qoder if they are on your computer;
+- checks for cloudflared, for the phone link.
+
+Every config file it changes gets a backup first, and running it again is harmless.
+
+The one thing Chrome makes you do yourself: in `chrome://extensions` (setup opens it), turn on **Developer mode**,
+click **Load unpacked** and pick the `extension/` folder (setup copies its path). Pin the orange icon.
+
+Then start a new Claude Code session and ask in plain words: *"use chrome-bridge to open wikipedia.org and search
+for Lahore"*. On Windows, or to set things up by hand, see [docs/SETUP.md](docs/SETUP.md).
 
 ## When it needs you
 
@@ -48,6 +54,24 @@ Add `--agent cursor`, `codex` or `gemini` for those agents.
 | Every agent session, with **Show** and **Stop**, plus a pause switch and the activity log | Six everyday settings, the rest under Advanced, saved automatically |
 
 **Group status:** ◐ working · 💤 your turn · 🔔 asking for permission · ⏸ stopped · 🟠 needs you
+
+## Your sessions on your phone
+
+![Three steps: switch on Remote access in the popup and scan the QR, see every open Claude Code session on the phone, read Claude's reply and answer it](docs/images/remote.webp)
+
+Leave your desk and keep going:
+
+- **The sessions you already have.** These are the Claude Code sessions open in VS Code or a terminal. Nothing new
+  is started, and there's no command to run.
+- **Switch it on** in the popup and scan the QR. The first time, allow the phone with a 4-digit code. No Claude
+  login, app or account is needed on the phone.
+- **Reply from the phone.** A session that has finished waits for you, and your message goes in as its next
+  prompt. A session that is still working gets your message after its next step, as if you had typed it in
+  VS Code.
+- **Free and automatic.** A free Cloudflare address, with no account, or localhost.run if cloudflared isn't
+  installed.
+
+Details and security: [docs/REMOTE.md](docs/REMOTE.md).
 
 ## How it works
 
@@ -63,7 +87,7 @@ Add `--agent cursor`, `codex` or `gemini` for those agents.
 | [Remote access](docs/REMOTE.md) | Follow your open sessions and send them messages from any phone browser, with no login there |
 | [Tools](docs/TOOLS.md) | All 25 tools |
 | [Safety](docs/SAFETY.md) | The hard rules it uses instead of AI classifiers |
-| [Tests and speed](docs/TESTING.md) | 87 end-to-end checks and timings for each action |
+| [Tests and speed](docs/TESTING.md) | 88 end-to-end checks and timings for each action |
 | [vs Claude in Chrome](docs/COMPARISON.md) | Feature by feature, plus the known gaps |
 
 ## Star history

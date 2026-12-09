@@ -517,6 +517,17 @@ const adminHttp = http.createServer(async (req, res) => {
       pushSessions();
       return;
     }
+    case 'POST /take': {
+      // A live session's after-tool hook: hand over phone messages that arrived while it works.
+      const s = sessions.get(liveId(body.session));
+      if (!s || !state.enabled || !s.queue.length) return json(res, 200, {}, req);
+      const text = s.queue.map((m) => m.text).join('\n\n');
+      for (const m of s.queue) m.delivered = true;
+      s.queue = [];
+      s.active = Date.now();
+      json(res, 200, { message: text }, req);
+      return pushChat(s);
+    }
     case 'POST /hook': {
       if (body.session) {
         // Any Claude Code session with the hooks (hook.js), started the usual way.

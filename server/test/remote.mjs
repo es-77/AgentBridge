@@ -211,6 +211,26 @@ try {
     assert(reply.reason.endsWith('also add a test'), JSON.stringify(reply));
   });
 
+  await check('a message sent while the session works reaches Claude after its next tool call', async () => {
+    const toolHook = () => {
+      const p = spawn(process.execPath, [path.join(DIR, 'src/hook.js'), 'tool'], {
+        env: { ...env, BRIDGE_PTY: '', CLAUDE_CODE_SESSION_ATTENDED: '', CLAUDE_CODE_ENTRYPOINT: 'cli' }, stdio: ['pipe', 'pipe', 'inherit'],
+      });
+      let out = '';
+      p.stdout.on('data', (d) => { out += d; });
+      p.stdin.end(JSON.stringify({ session_id: SID, tool_name: 'Bash' }));
+      return new Promise((r) => p.on('exit', () => r(out)));
+    };
+    assert((await within(toolHook(), 3000, 'tool hook')).trim() === '', 'a tool hook with nothing queued printed something');
+    ph.send({ type: 'send', id: liveId, text: 'use the blue one instead' });
+    await ph.waitFor((m) => m.type === 'chat' && m.id === liveId && m.items.some((i) => i.note === 'queued' && i.text === 'use the blue one instead'));
+    const reply = JSON.parse((await within(toolHook(), 3000, 'tool hook')).trim());
+    const ctx = reply.hookSpecificOutput;
+    assert(ctx.hookEventName === 'PostToolUse' && /phone/.test(ctx.additionalContext) && ctx.additionalContext.endsWith('use the blue one instead'), JSON.stringify(reply));
+    await ph.waitFor((m) => m.type === 'chat' && m.id === liveId && m.items.some((i) => i.text === 'use the blue one instead' && i.note !== 'queued'));
+    assert((await within(toolHook(), 3000, 'tool hook')).trim() === '', 'the message was handed over twice');
+  });
+
   await check('revoke makes a phone pair again; a new link stops the old one', async () => {
     await admin('POST', '/revoke', { id: 'd1' });
     const p = phone({ k: secret(), device: { id: 'd1', token } });
