@@ -378,6 +378,7 @@ function finishWait(tabId, how) {
   waits.delete(tabId);
   clearTimeout(w.timer);
   clearInterval(w.pulse);
+  clearInterval(w.reping);
   if (how !== 'closed') page(tabId, 'attention', { on: false }).catch(() => {});
   chrome.notifications?.clear(`cb-wait-${tabId}`).catch?.(() => {});
   restoreGroup(w.sessionId, w.gid, w.prevTitle).catch(() => {});
@@ -386,11 +387,37 @@ function finishWait(tabId, how) {
   return true;
 }
 
+// Play the chime. MV3 service workers can't play audio, so we keep one hidden offscreen page and message it.
+let offscreenReady = null;
+async function ensureOffscreen() {
+  if (!chrome.offscreen) return false;
+  if (await chrome.offscreen.hasDocument?.()) return true;
+  offscreenReady ||= chrome.offscreen.createDocument({
+    url: 'offscreen.html', reasons: ['AUDIO_PLAYBACK'], justification: 'Play the "needs you" alert chime.',
+  }).catch((e) => { if (!/single offscreen/i.test(String(e?.message))) offscreenReady = null; });
+  await offscreenReady;
+  return true;
+}
+async function playChime() {
+  const s = await getSettings();
+  if (!s.notifySound) return;
+  try { if (await ensureOffscreen()) chrome.runtime.sendMessage({ type: 'cb-play', src: 'sounds/needs-you.mp3' }).catch?.(() => {}); } catch {}
+}
+
 // Desktop notification for wait_for_user: Done hands back to Claude; the body or "Show the tab" opens the tab.
 // Both are the user's own clicks, so switching to the tab here is their choice, not Claude's.
 async function showTab(tabId) {
   const t = await chrome.tabs.update(tabId, { active: true }).catch(() => null);
   if (t) await chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
+}
+// Jump to a session's tab group (its active tab, or the first): used when its permission/turn-end alert is clicked.
+async function showSessionTab(sessionId) {
+  await loadGroups();
+  const gid = groupsCache[sessionId];
+  if (gid == null) return;
+  const tabs = await chrome.tabs.query({ groupId: gid }).catch(() => []);
+  const t = tabs.find((x) => x.active) || tabs[0];
+  if (t) await showTab(t.id);
 }
 function onNotifButton(id, idx) {
   const m = /^cb-wait-(\d+)$/.exec(id);
@@ -398,10 +425,13 @@ function onNotifButton(id, idx) {
   if (idx === 0) finishWait(Number(m[1]), 'done'); else showTab(Number(m[1]));
 }
 chrome.notifications?.onButtonClicked.addListener(onNotifButton);
-chrome.notifications?.onClicked.addListener((id) => {
+chrome.notifications?.onClicked.addListener(async (id) => {
   const m = /^cb-wait-(\d+)$/.exec(id);
-  if (m) showTab(Number(m[1]));
-  else if (id.startsWith('cb-sess-')) chrome.notifications.clear(id); // the reply happens in the agent, not here
+  if (m) { showTab(Number(m[1])); return; }           // CAPTCHA/login: go to the tab that needs you
+  if (id.startsWith('cb-sess-')) {                     // permission/turn-end: go to that session's tab, then clear
+    await showSessionTab(id.slice('cb-sess-'.length));
+    chrome.notifications.clear(id);
+  }
 });
 
 // A desktop notification when a session that used this Chrome finishes its turn (your reply is needed) or stops
@@ -424,6 +454,7 @@ async function sessionAlert(sessionId, prev, state, message) {
     contextMessage: `Chrome Bridge · ${sessionName(sessionId)}`,
     requireInteraction: ask, priority: ask ? 2 : 1,
   });
+  playChime();
 }
 self.__bridgeTest = { onNotifButton }; // lets the e2e test press the notification's Done button
 
@@ -460,13 +491,15 @@ async function waitForUser(sessionId, tabId, message, seconds) {
     chrome.action.setBadgeText({ text: '!' });
     chrome.action.setBadgeBackgroundColor({ color: '#ef4444' });
   }
-  if (s.notifyDesktop && chrome.notifications) {
-    chrome.notifications.create(`cb-wait-${tabId}`, {
-      type: 'basic', iconUrl: 'icons/icon-128.png', title: `${agentOf(sessionId)} needs you`, message: message || 'Please take over in this tab.',
-      contextMessage: `Chrome Bridge · ${sessionName(sessionId)}`, buttons: [{ title: `Done, hand back to ${agentOf(sessionId)}` }, { title: 'Show the tab' }],
-      requireInteraction: true, priority: 2,
-    }).catch(() => {});
-  }
+  // Post (and re-post) the desktop notification. Re-creating with the same id refreshes it, so it comes back
+  // instead of vanishing for good if the user missed the first banner (macOS auto-hides Banners after seconds).
+  const postNote = () => chrome.notifications?.create(`cb-wait-${tabId}`, {
+    type: 'basic', iconUrl: 'icons/icon-128.png', title: `${agentOf(sessionId)} needs you`, message: message || 'Please take over in this tab.',
+    contextMessage: `Chrome Bridge · ${sessionName(sessionId)}`, buttons: [{ title: `Done, hand back to ${agentOf(sessionId)}` }, { title: 'Show the tab' }],
+    requireInteraction: true, priority: 2,
+  }).catch(() => {});
+  if (s.notifyDesktop && chrome.notifications) postNote();
+  playChime();
   const gid = await groupFor(sessionId);
   const prevTitle = gid != null ? (await chrome.tabGroups.get(gid).catch(() => null))?.title : null;
   if (gid != null) await markAttention(gid, prevTitle || '');
@@ -479,9 +512,17 @@ async function waitForUser(sessionId, tabId, message, seconds) {
     const color = t?.active || !s.blinkChip ? 'red' : tick ? 'red' : 'yellow';
     chrome.tabGroups.update(gid, { color, title: flagFor(sessionId) }).catch(() => {});
   }, 700);
+  // Keep reminding: re-post the notification every 45 s while the user is away from the tab, so a missed banner
+  // isn't the end of it. Stops as soon as they're on the tab, or the wait ends (finishWait clears it).
+  const reping = setInterval(async () => {
+    const t = await chrome.tabs.get(tabId).catch(() => null);
+    if (t?.active) return;
+    if (s.notifyDesktop && chrome.notifications) postNote();
+    playChime();
+  }, 45000);
   return new Promise((resolve) => {
     const timer = setTimeout(() => finishWait(tabId, 'timeout'), seconds * 1000);
-    waits.set(tabId, { sessionId, gid, prevTitle, message, flash, resolve, timer, pulse });
+    waits.set(tabId, { sessionId, gid, prevTitle, message, flash, resolve, timer, pulse, reping });
   });
 }
 

@@ -52,6 +52,8 @@ export const FIELDS = [
   // The agent needs you
   { key: 'notifyDesktop', section: 'attention', type: 'bool', default: true, label: 'Desktop notification when the agent needs you',
     help: 'A system notification with a Done button, so you see it from any app.' },
+  { key: 'notifySound', section: 'attention', type: 'bool', default: true, label: 'Play a sound when the agent needs you',
+    help: 'A short chime when the agent is waiting for you (login, CAPTCHA, permission), repeated while you are away from the tab.' },
   { key: 'notifyTurnEnd', section: 'attention', type: 'bool', default: true, label: 'Notify when the agent finishes and waits for your reply',
     help: 'Only for agent sessions that used this Chrome. Needs the hooks (npm run hooks -- install --agent <name>).' },
   { key: 'notifyPermission', section: 'attention', type: 'bool', default: true, label: 'Notify when The agent asks for permission',
