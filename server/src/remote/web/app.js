@@ -3,7 +3,7 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const KEYS = { enter: '\r', esc: '\x1b', up: '\x1b[A', down: '\x1b[B', tab: '\t', ctrlc: '\x03', 1: '1', 2: '2', 3: '3' };
-  const STATUS = { working: 'Working', idle: 'Your turn', asking: 'Asking', ended: 'Ended' };
+  const STATUS = { working: 'Working', idle: 'Idle', waiting: 'Waiting for you', asking: 'Asking', ended: 'Ended' };
 
   const hash = new URLSearchParams(location.hash.slice(1));
   if (hash.get('k')) {
@@ -111,14 +111,39 @@
       term?.dispose(); term = null;
       send({ type: 'open', id: sess.id });
     }
-    for (const b of document.querySelectorAll('[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
-    $('p-chat').hidden = tab !== 'chat';
-    $('p-terminal').hidden = tab !== 'terminal';
+    // A live session (started the usual way) has no terminal here: chat only, and messages go in through its hook.
+    const live = sess.kind === 'live';
+    const view = live ? 'chat' : tab;
+    $('tabs').hidden = live;
+    $('keys').hidden = live;
+    for (const b of document.querySelectorAll('[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === view));
+    $('p-chat').hidden = view !== 'chat';
+    $('p-terminal').hidden = view !== 'terminal';
     const ended = sess.status === 'ended';
     for (const el of document.querySelectorAll('#keys button, #send button, #text')) el.disabled = ended;
     $('text').placeholder = ended ? 'This session has ended' : 'Message the agent';
-    if (tab === 'terminal') requestAnimationFrame(scaleTerm);
+    reach(live ? sess : null);
+    if (view === 'terminal') requestAnimationFrame(scaleTerm);
     else scrollChat(true);
+  }
+
+  // Whether a message reaches a live session now, later, or not until it runs again on the computer.
+  function reach(s) {
+    $('reach').hidden = !s;
+    if (!s) return;
+    const btn = $('reach-btn');
+    let text = '';
+    let action = '';
+    if (s.released) { text = 'Handed back to the computer.'; action = 'Control from phone'; }
+    else if (s.status === 'waiting') { text = 'Waiting for you: your message goes straight in.'; action = 'Hand back'; }
+    else if (s.status === 'working') text = 'Working. Your message goes in when it finishes this step.';
+    else if (s.status === 'asking') text = 'Asking for permission on the computer. Answer it there; your message waits.';
+    else text = 'Not waiting for the phone: it finished before remote access was on, or Esc was pressed on the computer. Your message goes in the next time it runs.';
+    if (s.queued) text += ` ${s.queued} queued.`;
+    $('reach').className = `reach${s.status === 'waiting' && !s.released ? ' go' : ''}`;
+    $('reach-text').textContent = text;
+    btn.textContent = action;
+    btn.onclick = () => send({ type: s.released ? 'control' : 'release', id: s.id });
   }
 
   // ------------------------------------------------------------ chat
@@ -126,6 +151,7 @@
     const li = document.createElement('li');
     li.className = item.role;
     li.textContent = item.text;
+    if (item.note === 'queued') li.append(Object.assign(document.createElement('span'), { className: 'note', textContent: 'Queued' }));
     return li;
   }
   function scrollChat(force) {
@@ -137,7 +163,7 @@
     if (!items.length) {
       const li = document.createElement('li');
       li.className = 'none';
-      li.textContent = 'Your prompts and the agent\'s replies show here once its hooks are installed (npm run hooks -- install). The Terminal tab always works.';
+      li.textContent = 'Your prompts and the agent\'s replies show here once its hooks are installed (npm run hooks -- install).';
       return ol.replaceChildren(li);
     }
     ol.replaceChildren(...items.map(chatItem));

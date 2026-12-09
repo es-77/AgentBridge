@@ -10,9 +10,10 @@ import { WebSocketServer, WebSocket } from 'ws';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Raised whenever the hub learns something new (v2: POST /session-status for the hooks; v3: agent names, hook session matching). A newer server that
-// joins an older hub asks it to hand over, so an update reaches everyone without killing other sessions.
-export const HUB_VERSION = Number(process.env.BRIDGE_HUB_VERSION) || 3;
+// Raised whenever the hub learns something new (v2: POST /session-status for the hooks; v3: agent names, hook session
+// matching; v4: starts remote access for the popup). A newer server that joins an older hub asks it to hand over, so an
+// update reaches everyone without killing other sessions.
+export const HUB_VERSION = Number(process.env.BRIDGE_HUB_VERSION) || 4;
 
 function sameToken(a, b) {
   const x = Buffer.from(String(a || ''));
@@ -43,6 +44,7 @@ export class Bridge {
         await this.listen();
         this.mode = 'hub';
         this.log(`hub listening on 127.0.0.1:${this.port}`);
+        this.startRemote(false);
         return;
       } catch (e) {
         if (e.code !== 'EADDRINUSE') throw e;
@@ -87,6 +89,16 @@ export class Bridge {
     }
     res.writeHead(426);
     res.end(`chrome-bridge hub v${HUB_VERSION}\n`);
+  }
+
+  // Remote access (src/remote/) runs as its own background process, so it outlives any one session. The hub starts
+  // it when remote access was left on, or when the popup's switch turns it on; nothing to run by hand.
+  async startRemote(enable) {
+    if (process.env.BRIDGE_REMOTE_AUTOSTART === 'off') return;
+    try {
+      const { ensureDaemon, remoteWasOn } = await import('./remote/control.js');
+      if (enable || remoteWasOn()) await ensureDaemon({ enable });
+    } catch (e) { this.log(`remote access: ${e.message}`); }
   }
 
   // A hook names a non-Claude session "<agent>:<folder hash>". If the server saw a different folder (Cursor may
@@ -169,6 +181,7 @@ export class Bridge {
           // The user's settings from the extension's settings page (upload rules, screenshots, wait times).
           for (const e of this.extensions.values()) if (e.ws === ws) e.config = msg.config || {};
         }
+        else if (msg.type === 'remote-start') this.startRemote(true); // the popup's Remote access switch
       } else if (role === 'client') {
         if (msg.type === 'call') {
           try {

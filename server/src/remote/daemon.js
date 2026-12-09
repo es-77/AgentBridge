@@ -1,6 +1,10 @@
 #!/usr/bin/env node
-// Chrome Bridge remote access: lets a phone (any browser, no Claude login) watch and drive the agent sessions that
-// were started with `bridge run <agent>`.
+// Chrome Bridge remote access: lets a phone (any browser, no Claude login) follow and drive your agent sessions.
+// Two kinds of session:
+// - live sessions: any Claude Code session with the Chrome Bridge hooks, started the usual way (VS Code, terminal).
+//   The phone reads its transcript; a phone message reaches it through its Stop hook, which waits for the phone
+//   when the session finishes a turn while remote access is on (hook.js), and hands the message to Claude.
+// - terminal sessions: started with `bridge run <agent>`, mirrored live, and typed into directly.
 //
 //   phone ──wss──> cloudflared quick tunnel ──> REMOTE_PORT (127.0.0.1)   the page + /ws, nothing else
 //   bridge run / hook.js / popup ──────────────> REMOTE_ADMIN_PORT (127.0.0.1, never tunnelled)
@@ -23,6 +27,7 @@ import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
 import { REMOTE_PORT, REMOTE_ADMIN_PORT, REMOTE_FILE, EXTENSION_IDS, PROJECT_DIR, getToken } from '../config.js';
 import { agentKey, agentName } from '../agent.js';
+import { findTranscript, safeTranscript, readTranscript } from './transcript.js';
 
 const require = createRequire(import.meta.url);
 const WEB_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'web');
@@ -40,6 +45,7 @@ function load() {
   try { return JSON.parse(fs.readFileSync(REMOTE_FILE, 'utf8')); } catch { return {}; }
 }
 const state = { enabled: false, secret: rnd(), devices: [], ...load() };
+if (process.env.BRIDGE_REMOTE_ENABLE === '1') state.enabled = true; // started from the popup's switch, via the hub
 function save() {
   const { enabled, secret, devices } = state;
   fs.writeFileSync(REMOTE_FILE, JSON.stringify({ enabled, secret, devices }, null, 2) + '\n', { mode: 0o600 });
@@ -53,14 +59,17 @@ const pending = new Map(); // pairing id -> { id, name, code, ip, ws, at }
 
 function publicSession(s) {
   const last = [...s.chat].reverse().find((c) => c.role === 'agent');
+  const live = s.kind === 'live';
   return {
-    id: s.id, agent: s.agent, agentName: agentName(s.agent), title: s.title, folder: path.basename(s.cwd || ''),
+    id: s.id, kind: live ? 'live' : 'terminal', agent: s.agent, agentName: agentName(s.agent),
+    title: live ? liveTitle(s) : s.title, folder: path.basename(s.cwd || ''),
     logo: /^[a-z]+$/.test(s.agent) && fs.existsSync(path.join(AGENT_ICONS, `${s.agent}.svg`)),
-    status: s.status, cols: s.cols, rows: s.rows, startedAt: s.startedAt, endedAt: s.endedAt || null,
-    last: last ? last.text.slice(0, 140) : '',
+    status: live && s.hold ? 'waiting' : s.status, cols: s.cols, rows: s.rows, startedAt: s.startedAt, endedAt: s.endedAt || null,
+    last: last ? last.text.slice(0, 140) : '', active: s.active || s.startedAt,
+    ...(live ? { queued: s.queue.length, released: s.released, reachable: !!s.hold || s.status === 'working' || s.status === 'asking' } : {}),
   };
 }
-const sessionList = () => [...sessions.values()].sort((a, b) => b.startedAt - a.startedAt).map(publicSession);
+const sessionList = () => [...sessions.values()].sort((a, b) => (b.active || b.startedAt) - (a.active || a.startedAt)).map(publicSession);
 const send = (ws, msg) => { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); };
 const toPhones = (msg, filter = () => true) => { for (const p of phones) if (filter(p)) send(p, msg); };
 const pushSessions = () => toPhones({ type: 'sessions', list: sessionList() });
@@ -80,6 +89,90 @@ function addChat(s, item) {
 setInterval(() => {
   for (const s of sessions.values()) if (s.endedAt && Date.now() - s.endedAt > 30 * 60 * 1000) sessions.delete(s.id);
 }, 60 * 1000).unref();
+
+// ---------------------------------------------------------------- live sessions (hooks + transcript)
+const HOLD_POLL_MS = 25 * 1000; // one /hold request waits this long; the hook asks again until its own limit
+const browserNames = new Map(); // agent session id -> name of its tab group in Chrome ("instagram.com")
+const liveId = (sid) => `s-${String(sid).replace(/[^\w-]/g, '').slice(0, 64)}`;
+function liveSession(sid, agent = 'claude') {
+  const id = liveId(sid);
+  let s = sessions.get(id);
+  if (!s) {
+    s = { id, kind: 'live', sid: String(sid), agent, chat: [], sent: [], queue: [], buf: '', cwd: '', transcript: '', aiTitle: '',
+      status: 'idle', startedAt: Date.now(), active: 0, hold: null, released: false };
+    sessions.set(id, s);
+  }
+  return s;
+}
+function liveTitle(s) {
+  const name = browserNames.get(s.sid)?.name || s.aiTitle || path.basename(s.cwd || '') || 'session';
+  return `${agentName(s.agent)} · ${name}`;
+}
+// The chat: the transcript, plus messages sent from the phone that it doesn't show yet.
+function refreshChat(s) {
+  if (s.agent === 'claude') {
+    if (!s.transcript) s.transcript = findTranscript(s.sid);
+    if (s.transcript) {
+      const r = readTranscript(s.transcript);
+      s.aiTitle = r.title || s.aiTitle;
+      s.cwd = s.cwd || r.cwd;
+      s.chat = r.items;
+    }
+  }
+  const shown = (t) => s.chat.some((i) => i.role === 'you' && i.text.includes(t));
+  s.sent = s.sent.filter((m) => !m.delivered || !shown(m.text)).slice(-50);
+  const merged = [...s.chat, ...s.sent.map(({ text, at, delivered }) => ({ role: 'you', text, at, note: delivered ? '' : 'queued' }))];
+  merged.sort((a, b) => a.at - b.at);
+  return merged;
+}
+function pushChat(s) {
+  const items = refreshChat(s);
+  toPhones({ type: 'chat', id: s.id, items }, (p) => p.open === s.id);
+  pushSessions();
+}
+function endHold(s, payload) {
+  const h = s.hold;
+  if (!h) return;
+  s.hold = null;
+  h.done = true;
+  clearTimeout(h.timer);
+  log('hold answered', s.sid, Object.keys(payload)[0], `${Date.now() - h.at} ms`);
+  json(h.res, 200, payload, h.req);
+}
+// Give the queued phone messages to the session's waiting Stop hook; Claude takes them as its next instruction.
+function deliver(s, h) {
+  const text = s.queue.map((m) => m.text).join('\n\n');
+  for (const m of s.queue) m.delivered = true;
+  s.queue = [];
+  s.status = 'working';
+  s.active = Date.now();
+  if (h) { s.hold = h; endHold(s, { message: text }); }
+  pushChat(s);
+}
+function releaseAll() {
+  for (const s of sessions.values()) if (s.kind === 'live') endHold(s, { release: true });
+  pushSessions();
+}
+// Names from the extension, and the sessions it knows about (so they show even before their next hook event).
+function takeBrowserSessions(list) {
+  if (!Array.isArray(list)) return;
+  for (const x of list.slice(0, 50)) {
+    const sid = String(x?.sessionId || '');
+    if (!sid) continue;
+    browserNames.set(sid, { name: String(x.name || '').slice(0, 60) });
+    const agent = agentKey(x.agent || '');
+    if (agent === 'claude' && !sessions.has(liveId(sid)) && findTranscript(sid)) {
+      const s = liveSession(sid, 'claude');
+      s.status = ['working', 'asking'].includes(x.state) ? x.state : 'idle';
+      s.active = Number(x.last) || 0;
+      refreshChat(s);
+    }
+  }
+}
+// Live sessions with no hook event for 12 hours are dropped from the list (their transcript stays on disk).
+setInterval(() => {
+  for (const s of sessions.values()) if (s.kind === 'live' && !s.hold && Date.now() - (s.active || s.startedAt) > 12 * 3600 * 1000) sessions.delete(s.id);
+}, 10 * 60 * 1000).unref();
 
 // ---------------------------------------------------------------- tunnel (cloudflared quick tunnel)
 const tunnel = { url: '', status: 'off', error: '', proc: null, retry: 0 };
@@ -159,11 +252,29 @@ phoneWss.on('connection', (ws, req) => {
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     if (!ws.authed) return hello(ws, m, ip, kill);
+    const live = sessions.get(m.id)?.kind === 'live' ? sessions.get(m.id) : null;
     if (m.type === 'open' && sessions.has(m.id)) {
       const s = sessions.get(m.id);
       ws.open = s.id;
+      if (live) return send(ws, { type: 'chat', id: s.id, items: refreshChat(s) });
       send(ws, { type: 'screen', id: s.id, data: s.buf, cols: s.cols, rows: s.rows });
       send(ws, { type: 'chat', id: s.id, items: s.chat });
+    } else if (live && m.type === 'send') {
+      const text = String(m.text || '').trim().slice(0, 20000);
+      if (!text) return;
+      const item = { text, at: Date.now(), delivered: false };
+      live.sent.push(item);
+      live.queue.push(item);
+      live.released = false; // writing to it takes it back for the phone
+      if (live.hold) deliver(live, live.hold); else pushChat(live);
+    } else if (live && m.type === 'release') {
+      live.released = true;
+      endHold(live, { release: true });
+      if (live.status !== 'working') live.status = 'idle';
+      pushSessions();
+    } else if (live && m.type === 'control') {
+      live.released = false;
+      pushSessions();
     } else if (m.type === 'close') {
       ws.open = null;
     } else if ((m.type === 'input' || m.type === 'send') && sessions.get(m.id)?.wrapper) {
@@ -245,10 +356,16 @@ const adminHttp = http.createServer(async (req, res) => {
   const body = req.method === 'POST' ? await readBody(req) : {};
   switch (`${req.method} ${url.pathname}`) {
     // POST too: Chrome sends the extension's Origin on an extension page's POST, not on its GET.
-    case 'GET /status': case 'POST /status': return json(res, 200, await status(), req);
+    case 'GET /status': case 'POST /status':
+      if (body.browserSessions) takeBrowserSessions(body.browserSessions);
+      return json(res, 200, await status(), req);
+    case 'POST /browser-sessions':
+      takeBrowserSessions(body.list);
+      pushSessions();
+      return json(res, 200, { ok: true }, req);
     case 'POST /enable': {
       state.enabled = !!body.on; save();
-      if (state.enabled) startTunnel(); else { stopTunnel(); for (const p of phones) p.close(4403, 'remote access is off'); }
+      if (state.enabled) startTunnel(); else { stopTunnel(); releaseAll(); for (const p of phones) p.close(4403, 'remote access is off'); }
       return json(res, 200, await status(), req);
     }
     case 'POST /approve': case 'POST /deny': {
@@ -274,7 +391,43 @@ const adminHttp = http.createServer(async (req, res) => {
       for (const p of phones) p.close(4401, 'new link');
       return json(res, 200, await status(), req);
     }
+    case 'POST /hold': {
+      // A live session's Stop hook waits here for the phone. Answers: { message } | { release } | { wait } (ask again).
+      const s = sessions.get(liveId(body.session));
+      if (!s || !state.enabled || s.released) return json(res, 200, { release: true }, req);
+      const h = { res, req, done: false, timer: null, at: Date.now() };
+      if (s.queue.length) return deliver(s, h);
+      if (s.hold) endHold(s, { wait: true }); // an older request from the same hook
+      s.hold = h;
+      s.status = 'idle';
+      h.timer = setTimeout(() => endHold(s, { wait: true }), HOLD_POLL_MS);
+      // The hook was stopped (Esc on the computer, or its time limit): the session is no longer waiting for the phone.
+      res.on('close', () => {
+        if (h.done) {
+          setTimeout(() => { if (!s.hold) pushSessions(); }, 3000).unref();
+          return;
+        }
+        h.done = true;
+        clearTimeout(h.timer);
+        log('hold dropped by the hook', s.sid, `${Date.now() - h.at} ms`);
+        if (s.hold === h) { s.hold = null; pushSessions(); }
+      });
+      pushSessions();
+      return;
+    }
     case 'POST /hook': {
+      if (body.session) {
+        // Any Claude Code session with the hooks (hook.js), started the usual way.
+        const s = liveSession(body.session, agentKey(body.agent || 'claude'));
+        if (body.transcript) s.transcript = safeTranscript(body.transcript) || s.transcript;
+        if (body.cwd) s.cwd = String(body.cwd).slice(0, 500);
+        s.active = Date.now();
+        if (body.event === 'prompt') s.status = 'working';
+        else if (body.state === 'asking') s.status = 'asking';
+        else if (body.state === 'idle') s.status = 'idle';
+        pushChat(s);
+        return json(res, 200, { hold: !!body.hold && state.enabled && !s.released }, req);
+      }
       const s = sessions.get(body.pty);
       if (!s) return json(res, 404, { error: 'no such session' }, req);
       const text = String(body.text || '').slice(0, 4000);

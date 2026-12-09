@@ -17,6 +17,17 @@ const SRC_EXT = path.resolve(HERE, '../../extension');
 const OUT = path.join(HERE, 'out');
 const PORT = 18765;
 const TOKEN = 'e2e-token-' + Math.random().toString(36).slice(2);
+// Remote access in this test keeps its own state, so a test hub never starts or changes a real one.
+const REMOTE_STATE = path.join(HERE, 'out', 'remote-popup-state.json');
+fs.rmSync(REMOTE_STATE, { force: true });
+// Stop a remote service a hub of this test started (also one left over from an aborted run, by the extension's origin).
+const stopTestRemote = async () => {
+  for (const headers of [{ 'x-bridge-token': TOKEN }, { origin: 'chrome-extension://dmehgchfmkfakmcdiadkakfifmmjojjc' }]) {
+    await fetch(`http://127.0.0.1:${PORT + 2}/enable`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: '{"on":false}' }).catch(() => {});
+    await fetch(`http://127.0.0.1:${PORT + 2}/stop`, { method: 'POST', headers }).catch(() => {});
+  }
+};
+await stopTestRemote();
 fs.mkdirSync(OUT, { recursive: true });
 
 let passed = 0;
@@ -109,7 +120,7 @@ assert(new URL(sw.url()).host === 'dmehgchfmkfakmcdiadkakfifmmjojjc', `unexpecte
 // ------------------------------------------------------------------ two MCP sessions
 async function mcp(name, sessionId = `test-${name}-${process.pid}`, extraEnv = {}) {
   const transport = new StdioClientTransport({
-    command: process.execPath, args: [SERVER], env: { ...process.env, BRIDGE_PORT: String(PORT), BRIDGE_TOKEN: TOKEN, BRIDGE_SESSION_ID: sessionId, BRIDGE_AGENT: 'claude', ...extraEnv }, stderr: 'pipe',
+    command: process.execPath, args: [SERVER], env: { ...process.env, BRIDGE_PORT: String(PORT), BRIDGE_TOKEN: TOKEN, BRIDGE_SESSION_ID: sessionId, BRIDGE_AGENT: 'claude', BRIDGE_REMOTE_FILE: REMOTE_STATE, BRIDGE_REMOTE_TUNNEL: 'off', ...extraEnv }, stderr: 'pipe',
   });
   const client = new Client({ name, version: '1' });
   await client.connect(transport);
@@ -617,26 +628,19 @@ await check('popup: the gear opens the settings inside the popup, and changes sa
   assert(!errors.length, errors.join('; '));
 });
 
-await check('popup: Remote access shows how to start it, turns on, and a phone is approved from the popup', async () => {
+await check('popup: the Remote switch starts remote access with no command, and a phone is approved from the popup', async () => {
   const id = new URL(sw.url()).host;
   const pg = await ctx.newPage();
   const errors = [];
   pg.on('pageerror', (e) => errors.push(e.message));
   await pg.setViewportSize({ width: 360, height: 600 });
   await pg.goto(`chrome-extension://${id}/popup.html`);
-  await pg.locator('#rbody', { hasText: 'bridge run claude' }).waitFor({ timeout: 4000 });
-  // The remote service on the test hub's port + 1 / + 2, with no tunnel and its own state file.
-  const state = path.join(OUT, 'remote-popup-state.json');
-  fs.rmSync(state, { force: true });
-  const daemon = spawn(process.execPath, [path.resolve(HERE, '../src/remote/daemon.js')], { env: { ...process.env, BRIDGE_PORT: String(PORT), BRIDGE_TOKEN: TOKEN, BRIDGE_REMOTE_FILE: state, BRIDGE_REMOTE_TUNNEL: 'off' }, stdio: 'ignore' });
+  await pg.locator('#rsub', { hasText: 'Off' }).waitFor({ timeout: 4000 });
   try {
-    const up = async () => (await fetch(`http://127.0.0.1:${PORT + 2}/status`, { headers: { 'x-bridge-token': TOKEN } }).catch(() => ({}))).status === 200;
-    assert(await soon(up, 5000), 'the remote service did not start');
-    await pg.reload();
-    await pg.locator('#rsub', { hasText: 'Off' }).waitFor({ timeout: 4000 });
+    // Not running: the switch asks the hub (an agent session's server) to start it, already on.
     await pg.click('#rswitch');
-    await pg.locator('#rsub', { hasText: 'Tunnel is turned off' }).waitFor({ timeout: 4000 });
-    const secret = JSON.parse(fs.readFileSync(state, 'utf8')).secret;
+    await pg.locator('#rsub', { hasText: 'Tunnel is turned off' }).waitFor({ timeout: 8000 });
+    const secret = JSON.parse(fs.readFileSync(REMOTE_STATE, 'utf8')).secret;
     const phone = new WebSocket(`ws://127.0.0.1:${PORT + 1}/ws`);
     const got = [];
     phone.on('message', (m) => got.push(JSON.parse(m)));
@@ -654,7 +658,7 @@ await check('popup: Remote access shows how to start it, turns on, and a phone i
     assert(fits, 'the Remote card does not fit the 360 px popup');
     assert(!errors.length, errors.join('; '));
   } finally {
-    daemon.kill();
+    await stopTestRemote();
     await pg.close();
   }
 });
@@ -923,7 +927,7 @@ await check('hub hand-over: session B keeps working after session A exits', asyn
 let C = null;
 await check('a newer server takes the hub over from an older one, and both keep working', async () => {
   const hubBanner = async () => { try { return await (await fetch(`http://127.0.0.1:${PORT}/`)).text(); } catch { return ''; } };
-  assert((await hubBanner()).includes('v3'), `hub before: ${await hubBanner()}`);
+  assert((await hubBanner()).includes('v4'), `hub before: ${await hubBanner()}`);
   C = await mcp('session-C', `test-session-C-${process.pid}`, { BRIDGE_HUB_VERSION: '99' });
   assert(await soon(async () => (await hubBanner()).includes('v99'), 15000), `hub never handed over: ${await hubBanner()}`);
   let okB = false, okC = false;
@@ -937,6 +941,7 @@ await check('a newer server takes the hub over from an older one, and both keep 
 
 await C?.close();
 await B.close();
+await stopTestRemote();
 await ctx.close();
 web.close();
 fs.rmSync(profile, { recursive: true, force: true });

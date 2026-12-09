@@ -19,6 +19,8 @@ const AGENTS = {
   claude: {
     file: process.env.CLAUDE_SETTINGS_FILE || path.join(home, '.claude', 'settings.json'), shape: 'nested',
     events: { UserPromptSubmit: 'prompt', Stop: 'stop', Notification: 'notification' },
+    // The Stop hook may wait for your phone while remote access is on (src/hook.js holds up to just under this).
+    timeouts: { Stop: 4 * 3600 },
     note: 'They apply to Claude Code sessions started from now on.',
   },
   codex: {
@@ -82,7 +84,7 @@ for (const [name, a] of Object.entries(AGENTS)) {
     for (const [ev, arg] of Object.entries(a.events)) {
       const command = `"${process.execPath}" "${HOOK}" ${arg}${agentArg}`;
       if (a.shape === 'flat') (hooks[ev] ||= []).push({ command });
-      else (hooks[ev] ||= []).push({ ...(a.matcher ? { matcher: a.matcher } : {}), hooks: [{ type: 'command', command, timeout: a.timeout || 5 }] });
+      else (hooks[ev] ||= []).push({ ...(a.matcher ? { matcher: a.matcher } : {}), hooks: [{ type: 'command', command, timeout: a.timeouts?.[ev] || a.timeout || 5 }] });
     }
   }
   if (a.shape === 'flat') settings.version ??= 1;

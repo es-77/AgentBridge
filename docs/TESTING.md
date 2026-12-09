@@ -5,7 +5,7 @@
 ## Test
 
 ```bash
-cd server && npm test             # 75 end-to-end checks + 9 remote-access checks in Playwright's Chromium
+cd server && npm test             # 75 end-to-end checks + 12 remote-access checks in Playwright's Chromium
 npm run smoke                     # a short live run against your own Chrome (opens and closes one tab)
 npm run readme-images             # rebuilds the images in docs/images/ (WebP, ~40 KB each)
 ```
@@ -19,12 +19,13 @@ npm run readme-images             # rebuilds the images in docs/images/ (WebP, ~
   notifications, **a Cursor session with its own name on the chip and Cursor-style hook input**, Stop and Resume
   from the popup, the settings, native-popup detection (input that never arrives, input that stalls), the
   popup's Remote card, and the hub hand-overs. `remote.mjs` covers remote access: pairing, approval, the phone
-  page, chat from the hooks, revoke, new link, lockout and the admin port's refusals.
+  page, chat from the hooks, sessions started the usual way (transcript, waiting for the phone, hand back,
+  queue, headless runs never waiting), revoke, new link, lockout and the admin port's refusals.
 - It uses its own port, so it never touches a Chrome Bridge you have running.
 
 ## Results
 
-**Tests:** 75 of 75 end-to-end checks and 9 of 9 remote-access checks pass (2026-12-09). Used day to day with Claude Code. The Cursor, Codex and
+**Tests:** 75 of 75 end-to-end checks and 12 of 12 remote-access checks pass (2026-12-09). Used day to day with Claude Code. The Cursor, Codex and
 Gemini CLI setups and hooks follow each agent's documentation as of December 2026; the e2e test covers a Cursor
 session and Cursor's hook input.
 

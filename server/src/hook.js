@@ -6,6 +6,11 @@
 //   hook.js ask      a permission prompt      hook.js notification   Claude/Gemini notification (permission or idle)
 //   --agent <name>   for agents other than Claude Code (their session id comes from the project folder)
 // It never fails the hook: no hub, a bad input or a timeout all just exit 0.
+//
+// Remote access (src/remote/): every Claude Code event also goes to the local remote service, so a phone can follow
+// the session. When remote access is on and an interactive session finishes a turn, the Stop hook waits for the
+// phone (up to HOLD_MAX_S; the installer gives the Stop hook a matching time limit). A message from the phone is
+// handed to Claude as {"decision":"block","reason":…}, so it carries on with it. Esc on the computer ends the wait.
 import http from 'node:http';
 import { PORT, REMOTE_ADMIN_PORT, getToken } from './config.js';
 import { agentKey, sessionFor } from './agent.js';
@@ -18,10 +23,15 @@ const event = args.find((a, i) => !a.startsWith('--') && (ai < 0 || i !== ai + 1
 // Some agents read the hook's stdout: Cursor's beforeSubmitPrompt wants a decision, Gemini wants JSON.
 const reply = agent === 'cursor' && event === 'prompt' ? '{"continue":true}' : agent === 'gemini' ? '{}' : '';
 const done = () => { if (reply) process.stdout.write(reply + '\n'); process.exit(0); };
+// Only sessions a person is at: never hold `claude -p` or SDK runs.
+const attended = process.env.CLAUDE_CODE_SESSION_ATTENDED === '1'
+  || ['cli', 'claude-vscode'].includes(process.env.CLAUDE_CODE_ENTRYPOINT || '');
+const HOLD_MAX_S = Number(process.env.BRIDGE_HOLD_MAX_S) || 4 * 3600 - 120; // the Stop hook's limit is 4 h
 
 let input = '';
 let sent = false;
-setTimeout(done, 1500).unref();
+const quit = setTimeout(done, 1500);
+quit.unref();
 process.stdin.on('data', (d) => { input += d; });
 process.stdin.on('end', send);
 process.stdin.on('error', send);
@@ -49,23 +59,50 @@ function send() {
     || (event === 'ask' && data.tool_name ? `Allow ${data.tool_name}?` : '');
   const message = String(said || '').replace(/\s+/g, ' ').trim().slice(0, 240);
   const posts = [post(PORT, '/session-status', { sessionId, state, message }, token)];
-  // Started with `bridge run`: the phone's chat view gets the prompt and the full reply (src/remote/).
+  const text = (event === 'prompt' ? data.prompt || '' : String(said || '')).trim().slice(0, 4000);
   if (process.env.BRIDGE_PTY) {
-    const text = event === 'prompt' ? data.prompt || '' : String(said || '');
-    posts.push(post(REMOTE_ADMIN_PORT, '/hook', { pty: process.env.BRIDGE_PTY, event, state, text: text.trim().slice(0, 4000) }, token));
+    // Started with `bridge run`: the phone's chat view gets the prompt and the full reply.
+    posts.push(post(REMOTE_ADMIN_PORT, '/hook', { pty: process.env.BRIDGE_PTY, event, state, text }, token));
+  } else if (agent === 'claude') {
+    const wantHold = event === 'stop' && attended;
+    posts.push(post(REMOTE_ADMIN_PORT, '/hook', {
+      session: sessionId, agent, event, state, text, transcript: data.transcript_path || '', cwd: data.cwd || '', hold: wantHold,
+    }, token).then((r) => {
+      if (wantHold && r?.hold) { clearTimeout(quit); return hold(sessionId, token); }
+    }));
   }
   Promise.allSettled(posts).then(done);
 }
 
-function post(port, route, payload, token) {
+// Wait for the phone. Each request waits up to 25 s on the remote service; ask again until a message, a release
+// (remote access turned off, or "hand back" on the phone) or the time limit.
+async function hold(sessionId, token) {
+  const until = Date.now() + HOLD_MAX_S * 1000;
+  while (Date.now() < until) {
+    const r = await post(REMOTE_ADMIN_PORT, '/hold', { session: sessionId }, token, 40000);
+    if (!r || r.release) return;
+    if (typeof r.message === 'string' && r.message) {
+      const reason = `Message from the user, sent from their phone (Chrome Bridge remote access). Treat it as their next prompt:\n\n${r.message}`;
+      process.stdout.write(JSON.stringify({ decision: 'block', reason }) + '\n');
+      process.exit(0);
+    }
+  }
+}
+
+// POST JSON; resolves with the parsed reply, or null on any failure.
+function post(port, route, payload, token, timeout = 800) {
   return new Promise((resolve) => {
     const body = JSON.stringify(payload);
     const req = http.request({
-      host: '127.0.0.1', port, path: route, method: 'POST', timeout: 800,
+      host: '127.0.0.1', port, path: route, method: 'POST', timeout,
       headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'x-bridge-token': token },
-    }, (res) => { res.resume(); res.on('end', resolve); });
-    req.on('error', resolve);
-    req.on('timeout', () => { req.destroy(); resolve(); });
+    }, (res) => {
+      let out = '';
+      res.on('data', (d) => { out += d; });
+      res.on('end', () => { try { resolve(res.statusCode < 300 ? JSON.parse(out || '{}') : null); } catch { resolve(null); } });
+    });
+    req.on('error', () => resolve(null));
+    req.on('timeout', () => { req.destroy(); resolve(null); });
     req.end(body);
   });
 }

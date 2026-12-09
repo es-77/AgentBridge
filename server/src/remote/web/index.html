@@ -31,19 +31,20 @@
     <div id="empty" class="empty" hidden>
       <div class="big">⌁</div>
       <p>No sessions yet.</p>
-      <code>bridge run claude</code>
+      <p class="sub">Claude Code sessions show up here once they run a turn.</p>
     </div>
   </section>
 
   <!-- One session -->
   <section id="v-session" hidden>
-    <div class="tabs" role="tablist">
+    <div class="tabs" id="tabs" role="tablist">
       <button role="tab" data-tab="chat">Chat</button>
       <button role="tab" data-tab="terminal">Terminal</button>
     </div>
     <div class="panel" id="p-chat" role="tabpanel"><ol id="chat" class="chat"></ol></div>
     <div class="panel" id="p-terminal" role="tabpanel"><div id="term-wrap"><div id="term"></div></div></div>
     <footer class="composer">
+      <div class="reach" id="reach" hidden><span id="reach-text"></span><button id="reach-btn" type="button"></button></div>
       <div class="keys" id="keys">
         <button data-key="enter">Enter</button><button data-key="esc">Esc</button>
         <button data-key="1">1</button><button data-key="2">2</button><button data-key="3">3</button>
