@@ -1,0 +1,36 @@
+# Runs the whole test suite on Linux, Windows and macOS on every push and pull request, so a change that breaks
+# one system shows up straight away. Free for public repos.
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: server
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - name: Chromium for the tests
+        run: npx playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
+      - name: Setup runs (no agents installed here, so it only checks and explains)
+        run: node scripts/setup.mjs --no-others --no-open < /dev/null
+      - run: npm test

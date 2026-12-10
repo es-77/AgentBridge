@@ -96,7 +96,10 @@ for (const [name, a] of Object.entries(AGENTS)) {
   if (cmd === 'install') {
     const agentArg = name === 'claude' ? '' : ` --agent ${name}`;
     for (const [ev, arg] of Object.entries(a.events)) {
-      const command = `"${NODE}" "${HOOK}" ${arg}${agentArg}`;
+      // Forward slashes on Windows: the command runs in Git Bash or cmd, and both take C:/… paths, while a backslash
+      // would be an escape character in bash.
+      const slash = (f) => (process.platform === 'win32' ? f.replace(/\\/g, '/') : f);
+      const command = `"${slash(NODE)}" "${slash(HOOK)}" ${arg}${agentArg}`;
       if (a.shape === 'flat') (hooks[ev] ||= []).push({ command });
       else (hooks[ev] ||= []).push({ ...(a.matcher ? { matcher: a.matcher } : {}), hooks: [{ type: 'command', command, timeout: a.timeouts?.[ev] || a.timeout || 5 }] });
     }

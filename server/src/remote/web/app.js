@@ -1,16 +1,29 @@
 // Chrome Bridge Remote: the phone side. Talks to the remote service on the computer over one WebSocket.
-// The link's secret (#k=…) is read once, kept on this site only, and removed from the address bar.
+// Two ways it is served, same files:
+// - by the computer's tunnel itself: the link is https://<tunnel>/#k=<secret>;
+// - as the installable phone app on a fixed address (GitHub Pages): the link is <app>/#h=<tunnel host>&k=<secret>.
+//   Installed to the Home Screen, it gets notifications, and a new tunnel address reaches it inside one.
+// The secret and the computer's address are kept on this site only. Neither is ever sent to the app's host: they
+// travel in the #fragment.
 (() => {
   const $ = (id) => document.getElementById(id);
   const KEYS = { enter: '\r', esc: '\x1b', up: '\x1b[A', down: '\x1b[B', tab: '\t', ctrlc: '\x03', 1: '1', 2: '2', 3: '3' };
   const STATUS = { working: 'Working', idle: 'Idle', waiting: 'Waiting for you', asking: 'Asking', ended: 'Ended' };
 
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const hash = new URLSearchParams(location.hash.slice(1));
   if (hash.get('k')) {
     localStorage.setItem('cb-k', hash.get('k'));
-    history.replaceState(null, '', location.pathname + location.search);
+    if (hash.get('h')) localStorage.setItem('cb-host', JSON.stringify({ host: hash.get('h'), at: Date.now() }));
+    // In Safari, keep the link in the address bar: "Add to Home Screen" saves the address as it is, and the Home
+    // Screen app (which has its own storage on iOS) reads the computer's address and secret from it on first start.
+    if (standalone || !hash.get('h')) history.replaceState(null, '', location.pathname + location.search);
   }
   const k = localStorage.getItem('cb-k');
+  // The computer's address: the newest of the one from the link and one a notification brought (see sw.js).
+  let computer = null;
+  try { computer = JSON.parse(localStorage.getItem('cb-host')); } catch {}
   let dev = null;
   try { dev = JSON.parse(localStorage.getItem('cb-device')); } catch {}
   if (!dev?.id) dev = { id: crypto.randomUUID(), token: '' };
@@ -59,7 +72,7 @@
   const logo = (s) => {
     if (!s.logo) { const m = document.createElement('span'); m.className = 'mark'; return m; }
     const img = document.createElement('img');
-    img.src = `/agents/${encodeURIComponent(s.agent)}.svg`;
+    img.src = `${computer ? `${location.protocol}//${computer.host}` : ''}/agents/${encodeURIComponent(s.agent)}.svg`;
     img.alt = '';
     img.onerror = () => { img.style.visibility = 'hidden'; };
     return img;
@@ -325,20 +338,47 @@
 
   // ------------------------------------------------------------ connection
   const CLOSED = {
-    4401: ['This link no longer works', 'Get the current link from your computer: bridge remote link (or the Chrome Bridge popup).'],
-    4403: ['Remote access is off', 'Turn it on from your computer: bridge remote on.'],
+    4401: ['This link no longer works', 'Get the current link from the Chrome Bridge popup on your computer (Copy link or QR).'],
+    4403: ['Remote access is off', 'Switch on Remote access in the Chrome Bridge popup on your computer.'],
     4408: ['Not approved in time', 'Reload this page to try again.'],
     4429: ['Too many attempts', 'Wait a few minutes, then reload.'],
   };
+  const wsHost = () => computer?.host || location.host;
+  async function pushedAddress() {
+    try {
+      const r = await (await caches.open('chrome-bridge')).match('./computer-address');
+      const a = r && (await r.json());
+      if (a?.host && (!computer || a.at > computer.at)) { computer = a; localStorage.setItem('cb-host', JSON.stringify(a)); }
+    } catch {}
+  }
+  navigator.serviceWorker?.addEventListener('message', (e) => {
+    if (e.data?.type === 'address' && e.data.host && e.data.host !== computer?.host) {
+      computer = { host: e.data.host, at: Date.now() };
+      localStorage.setItem('cb-host', JSON.stringify(computer));
+      ws?.close(); // reconnects to the new address
+    } else if (e.data?.type === 'open' && e.data.url) {
+      const u = new URL(e.data.url);
+      history.pushState(null, '', u.pathname + u.search);
+      render();
+    }
+  });
   function connect() {
-    ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-    ws.onopen = () => send({ type: 'hello', k, device: { id: dev.id, token: dev.token, name: devName() } });
+    ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${wsHost()}/ws`);
+    ws.onopen = () => {
+      send({ type: 'hello', k, device: { id: dev.id, token: dev.token, name: devName() } });
+    };
     ws.onmessage = (e) => {
       let m;
       try { m = JSON.parse(e.data); } catch { return; }
       if (m.type === 'pairing') message('Approve this phone', `On your computer, open the Chrome Bridge popup. If it shows the same code, press Allow.`, m.code);
       else if (m.type === 'paired') { dev.token = m.token; saveDev(); }
-      else if (m.type === 'ready') { ready = true; retry = 0; $('net').classList.add('on'); render(); }
+      else if (m.type === 'ready') {
+        ready = true; retry = 0; $('net').classList.add('on');
+        vapidKey = m.vapidKey; pushOn = !!m.push; allTurns = !!m.allTurns;
+        send({ type: 'visible', on: document.visibilityState === 'visible' });
+        render(); notifUI(); resubscribe();
+      }
+      else if (m.type === 'push-state') { pushOn = m.on; allTurns = m.allTurns; notifUI(); }
       else if (m.type === 'sessions') { sessions = m.list; render(); }
       else if (m.type === 'screen' && m.id === openId) { ensureTerm(m.cols, m.rows); term.reset(); term.write(m.data); }
       else if (m.type === 'out' && m.id === openId && term) term.write(m.data);
@@ -356,10 +396,64 @@
       openId = null;
       const why = CLOSED[e.code];
       if (why) return message(e.reason === 'denied on the computer' ? 'This phone was denied' : why[0], why[1]);
-      setTimeout(connect, Math.min(10000, 500 * 2 ** retry++));
+      // The computer may have a new address that a notification brought meanwhile.
+      setTimeout(() => pushedAddress().then(connect), Math.min(10000, 500 * 2 ** retry++));
     };
   }
 
-  if (!k) message('Open the full link', 'Open the remote link from your computer; it ends with #k=…. The Chrome Bridge popup shows it again (Copy link or QR).');
-  else { message('Connecting…', ''); connect(); }
+  // ------------------------------------------------------------ notifications (Web Push)
+  // From the computer straight to this phone's push service. On an iPhone, only the Home Screen app can get them.
+  let vapidKey = '';
+  let pushOn = false;
+  let allTurns = false;
+  const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && isSecureContext;
+  const reg = canPush ? navigator.serviceWorker.register('sw.js').catch(() => null) : Promise.resolve(null);
+  const b64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
+  function notifUI() {
+    const box = $('notif');
+    const btn = $('notif-btn');
+    let text = '';
+    let action = '';
+    btn.className = '';
+    if (canPush && Notification.permission === 'denied') text = 'Notifications are blocked for this app in your phone\'s settings.';
+    else if (canPush && pushOn && Notification.permission === 'granted') { text = 'Notifications are on: replies, and when a session needs your OK.'; action = 'Turn off'; btn.className = 'quiet'; }
+    else if (canPush) { text = 'Get a notification when Claude replies or needs your OK.'; action = 'Turn on'; }
+    else if (iOS && !standalone) text = 'For notifications, add this to your Home Screen (Share → Add to Home Screen), then open it from there.';
+    else text = '';
+    box.hidden = !text || !ready;
+    $('notif-text').textContent = text;
+    btn.textContent = action;
+    $('notif-all').hidden = !(pushOn && canPush && Notification.permission === 'granted');
+    $('notif-all-box').checked = allTurns;
+  }
+  async function subscribe() {
+    const r = await reg;
+    if (!r || !vapidKey) return null;
+    const existing = await r.pushManager.getSubscription();
+    return existing || r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(vapidKey) });
+  }
+  // The browser may renew its subscription: send the current one each time this phone connects.
+  async function resubscribe() {
+    if (!canPush || !pushOn || Notification.permission !== 'granted') return;
+    try { const sub = await subscribe(); if (sub) send({ type: 'push', sub: sub.toJSON() }); } catch {}
+  }
+  $('notif-btn').onclick = async () => {
+    if (pushOn) {
+      send({ type: 'push', sub: null });
+      try { await (await (await reg)?.pushManager.getSubscription())?.unsubscribe(); } catch {}
+      return;
+    }
+    try {
+      if ((await Notification.requestPermission()) !== 'granted') return notifUI();
+      const sub = await subscribe();
+      if (sub) send({ type: 'push', sub: sub.toJSON() });
+    } catch (e) {
+      $('notif-text').textContent = `Couldn't turn on notifications: ${e.message}`;
+    }
+  };
+  $('notif-all-box').onchange = (e) => send({ type: 'push', allTurns: e.target.checked });
+  document.addEventListener('visibilitychange', () => send({ type: 'visible', on: document.visibilityState === 'visible' }));
+
+  if (!k) message('Open the full link', 'Scan the QR in the Chrome Bridge popup on your computer, or open the link it copies (it ends with #h=…&k=…).');
+  else { message('Connecting…', ''); pushedAddress().then(connect); }
 })();

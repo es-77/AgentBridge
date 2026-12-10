@@ -1,11 +1,12 @@
 // One-step setup: puts everything in place for Chrome Bridge on this computer, so nothing has to be edited by hand.
-//   ./setup.sh               (from the repo root; installs the server's packages first)
-//   npm run setup            (from server/, after npm install)
+//   ./setup.sh               (macOS, Linux: from the repo root; installs the server's packages first)
+//   setup.cmd                (Windows: the same)
+//   npm run setup            (from server/, after npm install; any system)
 // Flags: --yes  also set up every other agent found (Cursor, Codex, Gemini CLI, Qoder) and install cloudflared
 //               without asking · --no-others  only Claude Code · --no-open  don't open chrome://extensions
 // Safe to run again: whatever is already right is left alone. Each config file it changes gets a backup next to it
 // (<file>.bak-chrome-bridge), and only Chrome Bridge's own entries are added or updated.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,8 +26,12 @@ const ok = (m) => console.log(`  \x1b[32m✓\x1b[0m ${m}`);
 const skip = (m) => console.log(`  \x1b[2m–\x1b[0m ${m}`);
 const warn = (m) => console.log(`  \x1b[33m!\x1b[0m ${m}`);
 const title = (m) => console.log(`\n\x1b[1m${m}\x1b[0m`);
-const run = (cmd, a, opts = {}) => spawnSync(cmd, a, { encoding: 'utf8', ...opts });
-const has = (cmd) => run(process.platform === 'win32' ? 'where' : 'which', [cmd]).status === 0;
+const WIN = process.platform === 'win32';
+const MAC = process.platform === 'darwin';
+// On Windows, claude, npm and winget are often .cmd files, which need a shell to start.
+const run = (cmd, a, opts = {}) => spawnSync(cmd, a, { encoding: 'utf8', shell: WIN && cmd !== process.execPath, ...opts });
+const has = (cmd) => spawnSync(WIN ? 'where' : 'which', [cmd], { encoding: 'utf8' }).status === 0;
+const quote = (f) => (WIN ? `"${f}"` : f.includes(' ') ? `'${f}'` : f);
 let rl;
 async function ask(q, dflt = false) {
   if (YES) return true;
@@ -65,7 +70,7 @@ const [major] = process.versions.node.split('.').map(Number);
 if (major < 18) { warn(`Node ${process.versions.node} is too old: Chrome Bridge needs Node 18 or newer`); process.exit(1); }
 if (!fs.existsSync(path.join(SERVER, 'node_modules', '@modelcontextprotocol'))) {
   console.log('  installing packages…');
-  const r = run('npm', ['install', '--no-fund', '--no-audit'], { cwd: SERVER, stdio: 'inherit', shell: process.platform === 'win32' });
+  const r = run('npm', ['install', '--no-fund', '--no-audit'], { cwd: SERVER, stdio: 'inherit' });
   if (r.status !== 0) { warn('npm install failed; fix that and run setup again'); process.exit(1); }
 }
 ok(`packages installed (Node ${process.versions.node})`);
@@ -78,7 +83,7 @@ if (has('claude')) {
   if (registered && got.stdout.includes(INDEX)) ok('MCP server registered (all your projects)');
   else {
     if (registered) run('claude', ['mcp', 'remove', 'chrome-bridge', '-s', 'user']); // an older copy, somewhere else
-    const add = run('claude', ['mcp', 'add', 'chrome-bridge', '-s', 'user', '--', 'node', INDEX]);
+    const add = run('claude', ['mcp', 'add', 'chrome-bridge', '-s', 'user', '--', 'node', WIN ? quote(INDEX) : INDEX]);
     if (add.status === 0) ok(`MCP server ${registered ? 're-pointed to this folder' : 'registered'} (all your projects)`);
     else warn(`couldn't register the MCP server: ${(add.stderr || add.stdout).trim()}\n    Run: claude mcp add chrome-bridge -s user -- node "${INDEX}"`);
   }
@@ -134,25 +139,43 @@ for (const o of args.has('--no-others') ? [] : found) {
 
 // ------------------------------------------------------------------ 4. remote access (optional)
 title('4. Remote access (phone)');
-const cloudflared = has('cloudflared') || ['/opt/homebrew/bin/cloudflared', '/usr/local/bin/cloudflared'].some((f) => fs.existsSync(f));
+const cfPlaces = WIN
+  ? [process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'cloudflared', 'cloudflared.exe'),
+    process.env['ProgramFiles(x86)'] && path.join(process.env['ProgramFiles(x86)'], 'cloudflared', 'cloudflared.exe')]
+  : ['/opt/homebrew/bin/cloudflared', '/usr/local/bin/cloudflared', '/usr/bin/cloudflared'];
+const cloudflared = has('cloudflared') || cfPlaces.some((f) => f && fs.existsSync(f));
+// The installer each system has: Homebrew on a Mac, winget on Windows. Linux: Cloudflare's package, by hand.
+const installer = MAC && has('brew') ? ['brew', ['install', 'cloudflared'], 'Homebrew']
+  : WIN && has('winget') ? ['winget', ['install', '--id', 'Cloudflare.cloudflared', '-e', '--accept-source-agreements', '--accept-package-agreements'], 'winget']
+  : null;
+const howTo = MAC ? 'brew install cloudflared' : WIN ? 'winget install --id Cloudflare.cloudflared'
+  : 'see https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/ (a .deb, .rpm or single binary)';
 if (cloudflared) ok('cloudflared found: the phone link will be a free trycloudflare.com address (no account)');
-else if (process.platform === 'darwin' && has('brew') && await ask('Install cloudflared with Homebrew for a steadier phone link?', false)) {
-  const r = run('brew', ['install', 'cloudflared'], { stdio: 'inherit' });
-  if (r.status === 0) ok('cloudflared installed');
-  else warn('brew install cloudflared failed; remote access will use localhost.run over ssh instead');
-} else skip(`no cloudflared: remote access uses localhost.run over ssh instead (also free, no account)${process.platform === 'darwin' ? '. For a steadier link: brew install cloudflared' : ''}`);
+else if (installer && await ask(`Install cloudflared with ${installer[2]} for a steadier phone link?`, false)) {
+  const r = run(installer[0], installer[1], { stdio: 'inherit' });
+  if (r.status === 0) ok('cloudflared installed (a new terminal may be needed for it to be on PATH)');
+  else warn(`installing cloudflared failed; remote access will use localhost.run over ssh instead. By hand: ${howTo}`);
+} else skip(`no cloudflared: remote access uses localhost.run over ssh instead (also free, no account). For a steadier link: ${howTo}`);
+if (!cloudflared && !has('ssh')) warn(`no ssh either: install cloudflared (${howTo})${WIN ? ' or the OpenSSH client (Settings → Optional features)' : ''} for remote access`);
 
 // ------------------------------------------------------------------ 5. the extension (Chrome only lets you do this)
 title('5. The Chrome extension');
 let copied = false;
-if (process.platform === 'darwin') copied = run('pbcopy', [], { input: EXTENSION }).status === 0;
+const clip = MAC ? ['pbcopy', []] : WIN ? ['clip', []] : has('wl-copy') ? ['wl-copy', []] : has('xclip') ? ['xclip', ['-selection', 'clipboard']] : null;
+if (clip) copied = spawnSync(clip[0], clip[1], { input: EXTENSION, shell: WIN }).status === 0;
 console.log(`  Chrome only lets you add an unpacked extension yourself, once:
     1. Open chrome://extensions and turn on Developer mode (top right)
-    2. Click Load unpacked and pick this folder${copied ? ' (its path is on your clipboard: Cmd+Shift+G pastes it)' : ''}:
+    2. Click Load unpacked and pick this folder${copied ? ` (its path is on your clipboard${MAC ? ': Cmd+Shift+G pastes it' : ''})` : ''}:
        ${EXTENSION}
     3. Pin the orange icon`);
-if (!args.has('--no-open') && process.platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app')) {
-  run('open', ['-a', 'Google Chrome', 'chrome://extensions']);
+// Open chrome://extensions in Chrome (best effort: some setups don't let a program open chrome:// pages).
+if (!args.has('--no-open')) {
+  if (MAC && fs.existsSync('/Applications/Google Chrome.app')) run('open', ['-a', 'Google Chrome', 'chrome://extensions']);
+  else if (WIN) spawnSync('cmd', ['/c', 'start', '', 'chrome', 'chrome://extensions'], { stdio: 'ignore' });
+  else {
+    const chrome = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'].find(has);
+    if (chrome) spawn(chrome, ['chrome://extensions'], { stdio: 'ignore', detached: true }).unref();
+  }
 }
 
 title('Done');

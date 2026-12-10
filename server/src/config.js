@@ -18,6 +18,13 @@ export const CHOICE_FILE = path.join(SERVER_DIR, '.browser-choice.json');
 export const REMOTE_PORT = Number(process.env.BRIDGE_REMOTE_PORT) || PORT + 1; // 8766: the only port the tunnel exposes
 export const REMOTE_ADMIN_PORT = Number(process.env.BRIDGE_REMOTE_ADMIN_PORT) || PORT + 2; // 8767: this computer only (popup, CLI, hooks)
 export const REMOTE_FILE = process.env.BRIDGE_REMOTE_FILE || path.join(SERVER_DIR, '.remote.json');
+// The installable phone app (a PWA), served from a fixed address so it can be added to the Home Screen once and get
+// notifications, even when the tunnel's address changes. The page is only the app's code (GitHub Pages, built from
+// server/src/remote/web by .github/workflows/pages.yml); each phone connects to its own computer's tunnel, whose
+// address and secret travel in the link's #fragment and never reach GitHub. A fork sets its own Pages address here.
+// BRIDGE_REMOTE_APP=off: the phone opens the page the tunnel itself serves (no Home Screen app, no notifications).
+const APP_ENV = process.env.BRIDGE_REMOTE_APP;
+export const REMOTE_APP_URL = APP_ENV === 'off' ? '' : (APP_ENV || 'https://shayan2772.github.io/chrome-bridge/').replace(/\/?$/, '/');
 
 export function getToken() {
   if (process.env.BRIDGE_TOKEN) return process.env.BRIDGE_TOKEN.trim();

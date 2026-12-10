@@ -3,6 +3,7 @@
 // pairing / revoke / new link / lockout, the admin port's refusals, and the phone page itself in Chromium.
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
@@ -13,7 +14,8 @@ const OUT = path.join(DIR, 'test', 'out');
 fs.mkdirSync(OUT, { recursive: true });
 const STATE = path.join(OUT, 'remote-state.json');
 fs.rmSync(STATE, { force: true });
-const PHONE = 18766, ADMIN = 18767;
+const PHONE = 18766, ADMIN = 18767, APP = 18770;
+const PUSH_LOG = path.join(OUT, 'remote-push.log');
 const TOKEN = 'remote-test-token-0123456789abcdef';
 // A stand-in for ~/.claude: one session's transcript, as Claude Code writes it.
 const CLAUDE_HOME = path.join(OUT, 'claude-home');
@@ -41,7 +43,7 @@ fs.writeFileSync(TRANSCRIPT2, [
 ].map((e) => JSON.stringify(e)).join('\n') + '\n');
 
 // BRIDGE_REMOTE_HOLD=on covers waiting while a phone has the session open; the last check runs without it (default).
-const env = { ...process.env, BRIDGE_REMOTE_HOLD: 'on', CLAUDECODE: '1', BRIDGE_CLAUDE: path.join(DIR, 'test', 'fake-claude.mjs'), CLAUDE_CONFIG_DIR: CLAUDE_HOME, BRIDGE_REMOTE_PORT: String(PHONE), BRIDGE_REMOTE_ADMIN_PORT: String(ADMIN), BRIDGE_REMOTE_FILE: STATE, BRIDGE_REMOTE_TUNNEL: 'off', BRIDGE_TOKEN: TOKEN, BRIDGE_PORT: '18799' };
+const env = { ...process.env, BRIDGE_REMOTE_HOLD: 'on', CLAUDECODE: '1', BRIDGE_CLAUDE: path.join(DIR, 'test', 'fake-claude.mjs'), CLAUDE_CONFIG_DIR: CLAUDE_HOME, BRIDGE_REMOTE_PORT: String(PHONE), BRIDGE_REMOTE_ADMIN_PORT: String(ADMIN), BRIDGE_REMOTE_FILE: STATE, BRIDGE_REMOTE_TUNNEL: 'off', BRIDGE_REMOTE_APP: `http://127.0.0.1:${APP}/`, BRIDGE_REMOTE_PUSH_LOG: PUSH_LOG, BRIDGE_TOKEN: TOKEN, BRIDGE_PORT: '18799' };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 async function check(name, fn) {
@@ -75,6 +77,18 @@ function phone(hello) {
 }
 
 console.log('remote access e2e');
+// The installable phone app, as GitHub Pages serves it: a separate site from the computer's tunnel.
+fs.rmSync(PUSH_LOG, { force: true });
+const APP_DIR = path.join(OUT, 'app-dist');
+execFileSync(process.execPath, [path.join(DIR, 'scripts/build-app.mjs'), APP_DIR]);
+const appSite = http.createServer((req, res) => {
+  const f = path.join(APP_DIR, decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
+  if (!f.startsWith(APP_DIR) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+  const type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' }[path.extname(f)];
+  res.writeHead(200, { 'content-type': type || 'application/octet-stream' });
+  fs.createReadStream(f).pipe(res);
+}).listen(APP, '127.0.0.1');
+const pushes = () => (fs.existsSync(PUSH_LOG) ? fs.readFileSync(PUSH_LOG, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 const startDaemon = async () => {
   const d = spawn(process.execPath, [path.join(DIR, 'src/remote/daemon.js')], { env, stdio: ['ignore', 'inherit', 'inherit'] });
   for (let i = 0; i < 50; i++) { await sleep(100); if ((await admin('GET', '/status').catch(() => ({}))).code === 200) break; }
@@ -157,7 +171,7 @@ try {
     page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
     page.on('response', (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
     await page.goto(`http://127.0.0.1:${PHONE}/#k=${secret()}`);
-    const code = await page.locator('#code').textContent({ timeout: 4000 });
+    const code = await page.locator('#code', { hasText: /^\d{4}$/ }).textContent({ timeout: 4000 });
     assert(/^\d{4}$/.test(code), `pairing code: ${code}`);
     assert(!page.url().includes('#k='), 'the secret stayed in the address bar');
     const p = (await admin('GET', '/status')).body.pending.find((x) => x.code === code);
@@ -173,6 +187,39 @@ try {
     await page.reload();
     await page.locator('#term', { hasText: 'typed on the phone' }).waitFor({ timeout: 4000 });
     assert(!errors.length, `page errors: ${errors.join(' | ')}`);
+  });
+
+  await check('the installed phone app on its own site reaches the computer from the link, and only that site may connect', async () => {
+    assert((await admin('GET', '/status')).body.app === `http://127.0.0.1:${APP}/`, 'status does not name the phone app');
+    const stranger = new WebSocket(`ws://127.0.0.1:${PHONE}/ws`, { origin: 'https://someone-else.example' });
+    const refused = await new Promise((r) => { stranger.on('open', () => r(false)); stranger.on('error', () => r(true)); });
+    assert(refused, 'a page from another site opened the socket');
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, permissions: ['notifications'] });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('response', (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
+    await page.goto(`http://127.0.0.1:${APP}/#h=127.0.0.1:${PHONE}&k=${secret()}`);
+    const code = await page.locator('#code', { hasText: /^\d{4}$/ }).textContent({ timeout: 4000 });
+    assert(page.url().includes('#h='), 'the link left the address bar before it could be added to the Home Screen');
+    const p = (await admin('GET', '/status')).body.pending.find((x) => x.code === code);
+    await admin('POST', '/approve', { id: p.id });
+    await page.locator('#sessions li').first().waitFor({ timeout: 4000 });
+    // Headless Chrome answers "denied" for notifications whatever it is told; a phone shows "Turn on".
+    await page.locator('#notif:not([hidden])').waitFor({ timeout: 4000 });
+    const perm = await page.evaluate(() => Notification.permission);
+    const banner = await page.locator('#notif').innerText();
+    assert(perm === 'denied' ? /blocked/.test(banner) : /Turn on/.test(banner), `notifications banner (${perm}): ${banner}`);
+    assert(await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => !!r)), 'no service worker');
+    // A new tunnel address, as a notification brings it (sw.js stores it): the app uses it on the next connect.
+    const moved = `localhost:${PHONE}`;
+    await page.evaluate((host) => caches.open('chrome-bridge').then((c) => c.put('./computer-address', new Response(JSON.stringify({ host, at: Date.now() + 1000 })))), moved);
+    const next = page.waitForEvent('websocket', { predicate: (w) => w.url() === `ws://${moved}/ws`, timeout: 8000 }).catch(() => null);
+    await page.evaluate(() => { location.hash = ''; });
+    await page.reload();
+    assert(await next, 'the app did not move to the address the notification brought');
+    await page.locator('#sessions li').first().waitFor({ timeout: 4000 });
+    assert(!errors.length, `page errors: ${errors.join(' | ')}`);
+    await page.close();
   });
 
   // A Claude Code session started the usual way: only its hooks, no `bridge run`.
@@ -295,12 +342,33 @@ try {
     await ph.waitFor((m) => m.type === 'sessions' && m.list.some((x) => x.id === wakeId && x.status === 'idle' && !x.woken), 6000);
   });
 
+  await check('a phone turns notifications on (a real push service only) and gets none while it is on screen', async () => {
+    ph.send({ type: 'push', sub: { endpoint: 'https://evil.example/collect', keys: { p256dh: 'x', auth: 'y' } } });
+    assert((await ph.waitFor((m) => m.type === 'push-state')).on === false, 'accepted a push address that is not a push service');
+    ph.msgs.length = 0;
+    ph.send({ type: 'push', sub: { endpoint: 'https://fcm.googleapis.com/fcm/send/test-phone', keys: { p256dh: 'p', auth: 'a' } } });
+    assert((await ph.waitFor((m) => m.type === 'push-state')).on === true, 'the subscription was not kept');
+    assert(JSON.parse(fs.readFileSync(STATE, 'utf8')).devices.find((d) => d.id === 'd1').push, 'not saved');
+    assert(!pushes().length, `notified a phone that has the app on screen: ${JSON.stringify(pushes())}`);
+    ph.send({ type: 'visible', on: false }); // the phone is locked or in another app from here
+  });
+
   await check('a woken session asks for permission on the phone, and Allow lets it go on', async () => {
     ph.send({ type: 'send', id: wakeId, text: 'deploy it (needs permission)' });
     const asked = await ph.waitFor((m) => m.type === 'chat' && m.id === wakeId && m.items.some((i) => i.role === 'ask' && i.ask && i.text.includes('npm run deploy')), 6000);
     await ph.waitFor((m) => m.type === 'sessions' && m.list.some((x) => x.id === wakeId && x.status === 'asking'));
     ph.send({ type: 'permission', id: wakeId, ask: asked.items.find((i) => i.ask).ask, allow: true });
     await ph.waitFor((m) => m.type === 'chat' && m.id === wakeId && m.items.some((i) => i.role === 'agent' && i.text.endsWith('Deploy allowed.')), 6000);
+  });
+
+  await check('the permission ask and the reply to the phone\'s message arrive as notifications', async () => {
+    for (let i = 0; i < 20 && !pushes().some((x) => x.kind === 'reply'); i++) await sleep(100);
+    const got = pushes();
+    const ask = got.find((x) => x.kind === 'ask');
+    assert(ask && ask.device === 'd1' && /npm run deploy/.test(ask.body), `no permission notification: ${JSON.stringify(got)}`);
+    const reply = got.find((x) => x.kind === 'reply' && x.url.includes(encodeURIComponent(wakeId)));
+    assert(reply && reply.body.startsWith('Woken:') && reply.title === 'Landing page', `no reply notification: ${JSON.stringify(got)}`);
+    ph.send({ type: 'visible', on: true });
   });
 
   await check('a session waiting for the phone keeps waiting through a restart of the remote service', async () => {
@@ -374,6 +442,7 @@ try {
   });
 } finally {
   await browser?.close();
+  appSite.close();
   wrapper?.kill();
   daemon.kill();
 }

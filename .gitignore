@@ -3,3 +3,4 @@ recordings/
 server/test/out/
 .DS_Store
 pdfs/
+app-dist/
