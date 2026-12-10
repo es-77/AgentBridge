@@ -274,6 +274,30 @@ function answerAsk(s, a, allow, message = '') {
   pushChat(s);
 }
 
+// A session waits for the phone (its Stop hook holds) only while a phone has that session open. Otherwise the
+// computer would be blocked: VS Code shows the hook as Claude still busy and queues what you type until Esc. A
+// session nobody is looking at finishes normally, and a phone message later wakes it in the background instead.
+// Just after this service starts, phones are still reconnecting, so a waiting hook is kept for a moment.
+const STARTED = Date.now();
+// Off by default (his choice, 2026-12-10: "i dont want to stuck anything"): a finished session never waits, so the
+// computer is never blocked; a phone message for an idle session wakes it in the background right away instead.
+// BRIDGE_REMOTE_HOLD=on brings back waiting while a phone has the session open (the reply then shows in VS Code).
+const HOLD_ON = process.env.BRIDGE_REMOTE_HOLD === 'on';
+const phoneOpen = (s) => HOLD_ON && [...phones].some((p) => p.open === s.id);
+const watched = (s) => phoneOpen(s) || (HOLD_ON && Date.now() - STARTED < 15 * 1000);
+setTimeout(() => { for (const s of sessions.values()) if (s.kind === 'live') unwatch(s.id); }, 15 * 1000 + 500).unref();
+// A phone stopped looking at a session (opened another, went back to the list, closed the page or went to sleep):
+// if no other phone has it open, its waiting hook lets go, so the computer is free again.
+let stopping = false; // shutting down: phones are disconnected, but waiting hooks keep waiting for the next start
+function unwatch(id) {
+  if (stopping) return;
+  const s = id && sessions.get(id);
+  if (!s || s.kind !== 'live' || !s.hold || [...phones].some((p) => p.open === id)) return;
+  endHold(s, { release: true });
+  if (s.status !== 'working') s.status = 'idle';
+  pushSessions();
+}
+
 function endHold(s, payload) {
   const h = s.hold;
   if (!h) return;
@@ -500,7 +524,9 @@ phoneWss.on('connection', (ws, req) => {
     const live = sessions.get(m.id)?.kind === 'live' ? sessions.get(m.id) : null;
     if (m.type === 'open' && sessions.has(m.id)) {
       const s = sessions.get(m.id);
+      const before = ws.open;
       ws.open = s.id;
+      if (before !== s.id) unwatch(before);
       if (live) return send(ws, { type: 'chat', id: s.id, items: refreshChat(s) });
       send(ws, { type: 'screen', id: s.id, data: s.buf, cols: s.cols, rows: s.rows });
       send(ws, { type: 'chat', id: s.id, items: s.chat });
@@ -526,13 +552,15 @@ phoneWss.on('connection', (ws, req) => {
       live.released = false;
       pushSessions();
     } else if (m.type === 'close') {
+      const before = ws.open;
       ws.open = null;
+      unwatch(before);
     } else if ((m.type === 'input' || m.type === 'send') && sessions.get(m.id)?.wrapper) {
       const data = String(m.type === 'send' ? m.text : m.data).slice(0, 20000);
       send(sessions.get(m.id).wrapper, m.type === 'send' ? { type: 'send', text: data } : { type: 'input', data });
     }
   });
-  ws.on('close', () => { phones.delete(ws); for (const [id, p] of pending) if (p.ws === ws) pending.delete(id); });
+  ws.on('close', () => { phones.delete(ws); unwatch(ws.open); for (const [id, p] of pending) if (p.ws === ws) pending.delete(id); });
 });
 
 function hello(ws, m, ip, kill) {
@@ -651,7 +679,8 @@ const adminHttp = http.createServer(async (req, res) => {
         if (body.cwd) s.cwd = String(body.cwd).slice(0, 500);
         s.active = Date.now();
       }
-      if (!s || !state.enabled || s.released) return json(res, 200, { release: true }, req);
+      // Messages already waiting go in right away; otherwise wait only while a phone has this session open.
+      if (!s || !state.enabled || s.released || (!s.queue.length && !watched(s))) return json(res, 200, { release: true }, req);
       const h = { res, req, done: false, timer: null, at: Date.now() };
       if (s.queue.length) return deliver(s, h);
       if (s.hold) endHold(s, { wait: true }); // an older request from the same hook
@@ -711,7 +740,7 @@ const adminHttp = http.createServer(async (req, res) => {
         else if (body.state === 'asking') s.status = 'asking';
         else if (body.state === 'idle') { s.status = 'idle'; s.idleConfirmed = true; }
         pushChat(s);
-        return json(res, 200, { hold: !!body.hold && state.enabled && !s.released }, req);
+        return json(res, 200, { hold: !!body.hold && state.enabled && !s.released && (phoneOpen(s) || s.queue.length > 0) }, req);
       }
       const s = sessions.get(body.pty);
       if (!s) return json(res, 404, { error: 'no such session' }, req);
@@ -770,6 +799,7 @@ wrapperWss.on('connection', (ws) => {
 
 // ---------------------------------------------------------------- start / stop
 function shutdown() {
+  stopping = true;
   clearTimeout(saveTimer);
   try { save(); } catch {} // the live sessions, so the next start still knows them
   for (const s of sessions.values()) s.runner?.kill(); // a woken run would otherwise outlive this service unseen

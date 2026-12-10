@@ -143,7 +143,7 @@
     else if (s.status === 'waiting') { text = 'Waiting for you: your message goes straight in.'; action = 'Hand back'; }
     else if (s.status === 'working') text = s.woken ? 'Working, from your phone. A new message goes in after its next step.' : 'Working. Your message goes in after its next step.';
     else if (s.status === 'asking') text = s.woken ? 'Asking for permission: answer it below.' : 'Asking for permission on the computer. Answer it there; your message waits.';
-    else if (s.reachable) text = 'Idle. Your message wakes it: Claude carries on in this conversation, in the background.';
+    else if (s.reachable) text = 'Idle. Your message wakes it right away: Claude carries on in this conversation, in the background.';
     else text = 'Idle, and it can\'t be woken from here. Your message goes in the next time it runs.';
     if (s.queued) text += ` ${s.queued} queued.`;
     $('reach').className = `reach${s.status === 'waiting' && !s.released ? ' go' : ''}`;
