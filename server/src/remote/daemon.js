@@ -2,8 +2,10 @@
 // Chrome Bridge remote access: lets a phone (any browser, no Claude login) follow and drive your agent sessions.
 // Two kinds of session:
 // - live sessions: any Claude Code session with the Chrome Bridge hooks, started the usual way (VS Code, terminal).
-//   The phone reads its transcript; a phone message reaches it through its Stop hook, which waits for the phone
-//   when the session finishes a turn while remote access is on (hook.js), and hands the message to Claude.
+//   The phone reads its transcript. A phone message reaches it through its hooks (hook.js): the Stop hook waits for
+//   the phone when the session finishes a turn while remote access is on, and the PostToolUse hook hands messages
+//   over mid-task. A session that is idle with no hook waiting is woken here instead: `claude -p --resume <id>` in
+//   its folder continues the same conversation in the background, with permission prompts sent to the phone.
 // - terminal sessions: started with `bridge run <agent>`, mirrored live, and typed into directly.
 //
 //   phone ──wss──> cloudflared quick tunnel ──> REMOTE_PORT (127.0.0.1)   the page + /ws, nothing else
@@ -49,14 +51,20 @@ const state = { enabled: false, secret: rnd(), devices: [], ...load() };
 if (process.env.BRIDGE_REMOTE_ENABLE === '1') state.enabled = true; // started from the popup's switch, via the hub
 function save() {
   const { enabled, secret, devices, quick } = state;
-  fs.writeFileSync(REMOTE_FILE, JSON.stringify({ enabled, secret, devices, quick: quick || null }, null, 2) + '\n', { mode: 0o600 });
+  // The live sessions too (id, folder, transcript), so a restarted service still lists them and can wake them.
+  const live = [...sessions.values()]
+    .filter((x) => x.kind === 'live' && !x.endedAt && Date.now() - (x.active || x.startedAt) < 3 * 24 * 3600 * 1000)
+    .map(({ sid, agent, cwd, transcript, active }) => ({ sid, agent, cwd, transcript, active }));
+  fs.writeFileSync(REMOTE_FILE, JSON.stringify({ enabled, secret, devices, quick: quick || null, live: live.length ? live : state.live || [] }, null, 2) + '\n', { mode: 0o600 });
 }
-save();
+let saveTimer = null;
+const saveSoon = () => { if (!saveTimer) saveTimer = setTimeout(() => { saveTimer = null; save(); }, 3000); };
 
 // ---------------------------------------------------------------- sessions (one per `bridge run`)
 const sessions = new Map(); // id -> { id, agent, cmd, cwd, cols, rows, status, startedAt, endedAt, buf, chat, wrapper }
 const phones = new Set(); // authenticated phone sockets
 const pending = new Map(); // pairing id -> { id, name, code, ip, ws, at }
+save();
 
 function publicSession(s) {
   const last = [...s.chat].reverse().find((c) => c.role === 'agent');
@@ -67,7 +75,11 @@ function publicSession(s) {
     logo: /^[a-z]+$/.test(s.agent) && fs.existsSync(path.join(AGENT_ICONS, `${s.agent}.svg`)),
     status: live && s.hold ? 'waiting' : s.status, cols: s.cols, rows: s.rows, startedAt: s.startedAt, endedAt: s.endedAt || null,
     last: last ? last.text.slice(0, 140) : '', active: s.active || s.startedAt,
-    ...(live ? { queued: s.queue.length, released: s.released, reachable: !!s.hold || s.status === 'working' || s.status === 'asking' } : {}),
+    ...(live ? {
+      queued: s.queue.length, released: s.released, woken: !!s.runner,
+      // waiting: straight in · working: after its next step · idle: woken in the background (Claude Code only)
+      reachable: !!s.hold || s.status === 'working' || s.status === 'asking' || canWake(s),
+    } : {}),
   };
 }
 const sessionList = () => [...sessions.values()].sort((a, b) => (b.active || b.startedAt) - (a.active || a.startedAt)).map(publicSession);
@@ -100,11 +112,22 @@ function liveSession(sid, agent = 'claude') {
   let s = sessions.get(id);
   if (!s) {
     s = { id, kind: 'live', sid: String(sid), agent, chat: [], sent: [], queue: [], buf: '', cwd: '', transcript: '', aiTitle: '',
-      status: 'idle', startedAt: Date.now(), active: 0, hold: null, released: false };
+      status: 'idle', startedAt: Date.now(), active: 0, hold: null, released: false, runner: null, asks: new Map(), notes: [] };
     sessions.set(id, s);
+    saveSoon();
   }
   return s;
 }
+// The sessions this service knew before it was restarted: listed again, idle, and wakeable.
+for (const x of Array.isArray(state.live) ? state.live : []) {
+  if (!x?.sid || sessions.has(liveId(x.sid))) continue;
+  const s = liveSession(x.sid, agentKey(x.agent || 'claude'));
+  s.cwd = String(x.cwd || '');
+  s.transcript = safeTranscript(x.transcript) || '';
+  s.active = Number(x.active) || 0;
+  refreshChat(s);
+}
+const note = (s, text) => { s.notes.push({ role: 'system', text, at: Date.now() }); s.notes = s.notes.slice(-20); };
 function liveTitle(s) {
   const name = browserNames.get(s.sid)?.name || s.aiTitle || path.basename(s.cwd || '') || 'session';
   return `${agentName(s.agent)} · ${name}`;
@@ -122,7 +145,9 @@ function refreshChat(s) {
   }
   const shown = (t) => s.chat.some((i) => i.role === 'you' && i.text.includes(t));
   s.sent = s.sent.filter((m) => !m.delivered || !shown(m.text)).slice(-50);
-  const merged = [...s.chat, ...s.sent.map(({ text, at, delivered }) => ({ role: 'you', text, at, note: delivered ? '' : 'queued' }))];
+  const asks = [...(s.asks?.values() || [])].map(({ id, text, at }) => ({ role: 'ask', text, at, ask: id }));
+  const merged = [...s.chat, ...(s.notes || []), ...asks,
+    ...s.sent.map(({ text, at, delivered }) => ({ role: 'you', text, at, note: delivered ? '' : 'queued' }))];
   merged.sort((a, b) => a.at - b.at);
   return merged;
 }
@@ -131,6 +156,107 @@ function pushChat(s) {
   toPhones({ type: 'chat', id: s.id, items }, (p) => p.open === s.id);
   pushSessions();
 }
+// ---------------------------------------------------------------- waking an idle session
+// Claude Code has no way to type into an open session from outside, and an idle session with no hook waiting runs
+// nothing. So a phone message for it starts `claude -p --resume <session id>` in the session's folder: the same
+// conversation (same id, same transcript, full context) continues in the background, its reply shows on the phone,
+// and its permission prompts come to the phone (remote_permission, an MCP tool that only such a run has). The open
+// VS Code panel or terminal shows these turns after /resume.
+const CLAUDE_DIRS = [path.join(os.homedir(), '.local', 'bin'), path.join(os.homedir(), '.claude', 'local'), '/opt/homebrew/bin', '/usr/local/bin'];
+function claudeBin() {
+  if (process.env.BRIDGE_CLAUDE) return fs.existsSync(process.env.BRIDGE_CLAUDE) ? process.env.BRIDGE_CLAUDE : '';
+  for (const d of [...(process.env.PATH || '').split(path.delimiter), ...CLAUDE_DIRS]) {
+    const f = d && path.join(d, process.platform === 'win32' ? 'claude.exe' : 'claude');
+    if (f && fs.existsSync(f)) return f;
+  }
+  return '';
+}
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const WAKE = process.env.BRIDGE_REMOTE_WAKE !== 'off';
+function canWake(s) {
+  return WAKE && s.kind === 'live' && s.agent === 'claude' && UUID.test(s.sid) && !s.hold && !s.runner
+    && s.status !== 'working' && s.status !== 'asking' && !s.endedAt;
+}
+function wake(s) {
+  if (!state.enabled || !s.queue.length || !canWake(s)) return;
+  const bin = claudeBin();
+  if (!bin) {
+    note(s, 'Couldn\'t wake this session: the claude command wasn\'t found. Your message goes in the next time it runs.');
+    return pushChat(s);
+  }
+  refreshChat(s);
+  const cwd = s.cwd && fs.existsSync(s.cwd) ? s.cwd : os.homedir();
+  const text = s.queue.map((m) => m.text).join('\n\n');
+  for (const m of s.queue) m.delivered = true;
+  s.queue = [];
+  // A clean environment: none of the Claude Code session this service was started from (it would refuse to run
+  // "inside" it), and BRIDGE_REMOTE_RUN, which gives this run's Chrome Bridge server the remote_permission tool and
+  // lets its PostToolUse hook take phone messages mid-task.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDECODE|CLAUDE_CODE_|BRIDGE_PTY|BRIDGE_REMOTE_RUN)/.test(k)));
+  env.BRIDGE_REMOTE_RUN = s.sid;
+  const args = ['-p', '--resume', s.sid, '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'mcp__chrome-bridge__remote_permission'];
+  log('wake', s.sid, cwd);
+  let p;
+  try { p = spawn(bin, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] }); } catch (e) {
+    note(s, `Couldn't wake this session: ${e.message}`);
+    return pushChat(s);
+  }
+  s.runner = p;
+  s.released = false;
+  s.status = 'working';
+  s.active = Date.now();
+  p.stdin.end(text);
+  let errText = '';
+  let result = null;
+  let refresh = null;
+  const soon = () => { if (!refresh) refresh = setTimeout(() => { refresh = null; pushChat(s); }, 400); };
+  let line = '';
+  p.stdout.on('data', (d) => {
+    line += d;
+    let i;
+    while ((i = line.indexOf('\n')) >= 0) {
+      const one = line.slice(0, i);
+      line = line.slice(i + 1);
+      try { const e = JSON.parse(one); if (e.type === 'result') result = e; } catch {}
+      soon(); // the transcript has grown: show it
+    }
+  });
+  p.stderr.on('data', (d) => { errText = (errText + d).slice(-2000); });
+  p.on('error', (e) => { errText = e.message; });
+  p.on('close', (code) => {
+    clearTimeout(refresh);
+    s.runner = null;
+    if (s.status === 'working' || s.status === 'asking') s.status = 'idle';
+    for (const a of s.asks.values()) answerAsk(s, a, false, 'The run ended');
+    if (result?.is_error || (code && !result)) {
+      const why = (result?.result || errText || `exit code ${code}`).toString().trim().split('\n').slice(-3).join(' ').slice(0, 400);
+      note(s, `The background run stopped with an error: ${why}`);
+    }
+    log('wake done', s.sid, code);
+    pushChat(s);
+    if (s.queue.length) wake(s); // sent while it ran, after its last tool call
+  });
+  pushChat(s);
+}
+// A permission prompt from a woken run, answered on the phone.
+function describeAsk(tool, input = {}) {
+  const t = String(tool || 'a tool');
+  const v = input.command || input.file_path || input.url || input.path || input.pattern || input.query || '';
+  if (v) return `Allow ${t}: ${String(v).slice(0, 600)}`;
+  const raw = JSON.stringify(input);
+  return `Allow ${t}${raw && raw !== '{}' ? `: ${raw.slice(0, 600)}` : '?'}`;
+}
+function answerAsk(s, a, allow, message = '') {
+  if (a.done) return;
+  a.done = true;
+  clearTimeout(a.timer);
+  s.asks.delete(a.id);
+  if (!s.asks.size && s.status === 'asking') s.status = s.runner ? 'working' : 'idle';
+  json(a.res, 200, { allow: !!allow, message }, a.req);
+  note(s, `${allow ? 'Allowed' : 'Denied'}: ${a.text.replace(/^Allow /, '')}${message && !allow ? ` (${message})` : ''}`);
+  pushChat(s);
+}
+
 function endHold(s, payload) {
   const h = s.hold;
   if (!h) return;
@@ -368,7 +494,12 @@ phoneWss.on('connection', (ws, req) => {
       live.sent.push(item);
       live.queue.push(item);
       live.released = false; // writing to it takes it back for the phone
-      if (live.hold) deliver(live, live.hold); else pushChat(live);
+      if (live.hold) deliver(live, live.hold);
+      else if (canWake(live)) wake(live);
+      else pushChat(live);
+    } else if (live && m.type === 'permission') {
+      const a = live.asks.get(String(m.ask || ''));
+      if (a) answerAsk(live, a, m.allow === true, m.allow === true ? '' : 'denied from the phone');
     } else if (live && m.type === 'release') {
       live.released = true;
       endHold(live, { release: true });
@@ -495,7 +626,14 @@ const adminHttp = http.createServer(async (req, res) => {
     }
     case 'POST /hold': {
       // A live session's Stop hook waits here for the phone. Answers: { message } | { release } | { wait } (ask again).
-      const s = sessions.get(liveId(body.session));
+      let s = sessions.get(liveId(body.session));
+      // A hook that kept waiting through a restart of this service: know its session again.
+      if (!s && state.enabled && UUID.test(String(body.session || '')) && safeTranscript(body.transcript)) {
+        s = liveSession(body.session, agentKey(body.agent || 'claude'));
+        s.transcript = safeTranscript(body.transcript);
+        if (body.cwd) s.cwd = String(body.cwd).slice(0, 500);
+        s.active = Date.now();
+      }
       if (!s || !state.enabled || s.released) return json(res, 200, { release: true }, req);
       const h = { res, req, done: false, timer: null, at: Date.now() };
       if (s.queue.length) return deliver(s, h);
@@ -517,6 +655,19 @@ const adminHttp = http.createServer(async (req, res) => {
       pushSessions();
       return;
     }
+    case 'POST /permission': {
+      // remote_permission (index.js) in a woken run: show the prompt on the phone and wait for Allow or Deny.
+      const s = sessions.get(liveId(body.session));
+      if (!s || !state.enabled) return json(res, 200, { allow: false, message: 'Remote access is off' }, req);
+      const a = { id: rnd(6), text: describeAsk(body.tool, body.input), at: Date.now(), res, req, done: false, timer: null };
+      a.timer = setTimeout(() => answerAsk(s, a, false, 'no answer from the phone in 15 minutes'), 15 * 60 * 1000);
+      res.on('close', () => { if (!a.done) { a.done = true; clearTimeout(a.timer); s.asks.delete(a.id); pushChat(s); } });
+      s.asks.set(a.id, a);
+      s.status = 'asking';
+      s.active = Date.now();
+      pushChat(s);
+      return;
+    }
     case 'POST /take': {
       // A live session's after-tool hook: hand over phone messages that arrived while it works.
       const s = sessions.get(liveId(body.session));
@@ -535,6 +686,7 @@ const adminHttp = http.createServer(async (req, res) => {
         if (body.transcript) s.transcript = safeTranscript(body.transcript) || s.transcript;
         if (body.cwd) s.cwd = String(body.cwd).slice(0, 500);
         s.active = Date.now();
+        saveSoon();
         if (body.event === 'prompt') s.status = 'working';
         else if (body.state === 'asking') s.status = 'asking';
         else if (body.state === 'idle') s.status = 'idle';
@@ -598,6 +750,9 @@ wrapperWss.on('connection', (ws) => {
 
 // ---------------------------------------------------------------- start / stop
 function shutdown() {
+  clearTimeout(saveTimer);
+  try { save(); } catch {} // the live sessions, so the next start still knows them
+  for (const s of sessions.values()) s.runner?.kill(); // a woken run would otherwise outlive this service unseen
   stopTunnel();
   for (const p of phones) p.close(1001, 'stopping');
   setTimeout(() => process.exit(0), 100);

@@ -30,7 +30,17 @@ fs.writeFileSync(TRANSCRIPT, [
   { type: 'ai-title', aiTitle: 'Shop dark mode', sessionId: SID },
 ].map((e) => JSON.stringify(e)).join('\n') + '\n');
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: CLAUDE_HOME, BRIDGE_REMOTE_PORT: String(PHONE), BRIDGE_REMOTE_ADMIN_PORT: String(ADMIN), BRIDGE_REMOTE_FILE: STATE, BRIDGE_REMOTE_TUNNEL: 'off', BRIDGE_TOKEN: TOKEN, BRIDGE_PORT: '18799' };
+// A second session, idle with no hook waiting: the phone wakes it with (a stand-in for) claude -p --resume.
+const SID2 = '22222222-3333-4444-8555-666666666666';
+const TRANSCRIPT2 = path.join(CLAUDE_HOME, 'projects', '-tmp-wake', `${SID2}.jsonl`);
+fs.mkdirSync(path.dirname(TRANSCRIPT2), { recursive: true });
+fs.writeFileSync(TRANSCRIPT2, [
+  { type: 'user', message: { role: 'user', content: 'Build the landing page' }, timestamp: new Date(t0).toISOString(), cwd: OUT, sessionId: SID2 },
+  { type: 'assistant', message: { id: 'a1', role: 'assistant', content: [{ type: 'text', text: 'The landing page is done.' }] }, timestamp: new Date(t0 + 1000).toISOString() },
+  { type: 'ai-title', aiTitle: 'Landing page', sessionId: SID2 },
+].map((e) => JSON.stringify(e)).join('\n') + '\n');
+
+const env = { ...process.env, CLAUDECODE: '1', BRIDGE_CLAUDE: path.join(DIR, 'test', 'fake-claude.mjs'), CLAUDE_CONFIG_DIR: CLAUDE_HOME, BRIDGE_REMOTE_PORT: String(PHONE), BRIDGE_REMOTE_ADMIN_PORT: String(ADMIN), BRIDGE_REMOTE_FILE: STATE, BRIDGE_REMOTE_TUNNEL: 'off', BRIDGE_TOKEN: TOKEN, BRIDGE_PORT: '18799' };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 async function check(name, fn) {
@@ -64,8 +74,12 @@ function phone(hello) {
 }
 
 console.log('remote access e2e');
-const daemon = spawn(process.execPath, [path.join(DIR, 'src/remote/daemon.js')], { env, stdio: ['ignore', 'inherit', 'inherit'] });
-for (let i = 0; i < 50; i++) { await sleep(100); if ((await admin('GET', '/status').catch(() => ({}))).code === 200) break; }
+const startDaemon = async () => {
+  const d = spawn(process.execPath, [path.join(DIR, 'src/remote/daemon.js')], { env, stdio: ['ignore', 'inherit', 'inherit'] });
+  for (let i = 0; i < 50; i++) { await sleep(100); if ((await admin('GET', '/status').catch(() => ({}))).code === 200) break; }
+  return d;
+};
+let daemon = await startDaemon();
 let wrapper;
 let wrapperExit;
 let browser;
@@ -203,7 +217,17 @@ try {
     assert((await within(headless.exited, 4000, 'headless stop hook')).trim() === '', 'a headless run waited for the phone');
   });
 
+  // The session starts a turn on the computer (UserPromptSubmit): it is working, so phone messages wait for a hook.
+  const promptHook = async () => {
+    const p = spawn(process.execPath, [path.join(DIR, 'src/hook.js'), 'prompt'], {
+      env: { ...env, BRIDGE_PTY: '', CLAUDE_CODE_SESSION_ATTENDED: '', CLAUDE_CODE_ENTRYPOINT: 'cli' }, stdio: ['pipe', 'ignore', 'inherit'],
+    });
+    p.stdin.end(JSON.stringify({ session_id: SID, transcript_path: TRANSCRIPT, cwd: '/tmp/shop', prompt: 'also handle the footer' }));
+    await within(new Promise((r) => p.on('exit', r)), 3000, 'prompt hook');
+    await ph.waitFor((m) => m.type === 'sessions' && m.list.some((x) => x.id === liveId && x.status === 'working'));
+  };
   await check('a message sent while the session works waits in a queue and goes in when it finishes', async () => {
+    await promptHook();
     ph.send({ type: 'send', id: liveId, text: 'also add a test' });
     await ph.waitFor((m) => m.type === 'chat' && m.id === liveId && m.items.some((i) => i.note === 'queued' && i.text === 'also add a test'));
     const h = stopHook();
@@ -221,6 +245,7 @@ try {
       p.stdin.end(JSON.stringify({ session_id: SID, tool_name: 'Bash' }));
       return new Promise((r) => p.on('exit', () => r(out)));
     };
+    await promptHook();
     assert((await within(toolHook(), 3000, 'tool hook')).trim() === '', 'a tool hook with nothing queued printed something');
     ph.send({ type: 'send', id: liveId, text: 'use the blue one instead' });
     await ph.waitFor((m) => m.type === 'chat' && m.id === liveId && m.items.some((i) => i.note === 'queued' && i.text === 'use the blue one instead'));
@@ -229,6 +254,53 @@ try {
     assert(ctx.hookEventName === 'PostToolUse' && /phone/.test(ctx.additionalContext) && ctx.additionalContext.endsWith('use the blue one instead'), JSON.stringify(reply));
     await ph.waitFor((m) => m.type === 'chat' && m.id === liveId && m.items.some((i) => i.text === 'use the blue one instead' && i.note !== 'queued'));
     assert((await within(toolHook(), 3000, 'tool hook')).trim() === '', 'the message was handed over twice');
+  });
+
+  const wakeId = `s-${SID2}`;
+  await check('an idle session with no hook waiting is woken by a phone message: the same session, in the background', async () => {
+    const h = spawn(process.execPath, [path.join(DIR, 'src/hook.js'), 'stop'], {
+      env: { ...env, BRIDGE_PTY: '', CLAUDE_CODE_SESSION_ATTENDED: '', CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }, stdio: ['pipe', 'ignore', 'inherit'],
+    });
+    h.stdin.end(JSON.stringify({ session_id: SID2, transcript_path: TRANSCRIPT2, cwd: OUT }));
+    await within(new Promise((r) => h.on('exit', r)), 3000, 'stop hook');
+    await ph.waitFor((m) => m.type === 'sessions' && m.list.some((x) => x.id === wakeId && x.status === 'idle' && x.reachable));
+    ph.send({ type: 'open', id: wakeId });
+    ph.send({ type: 'send', id: wakeId, text: 'add a footer' });
+    await ph.waitFor((m) => m.type === 'sessions' && m.list.some((x) => x.id === wakeId && x.status === 'working' && x.woken));
+    const chat = await ph.waitFor((m) => m.type === 'chat' && m.id === wakeId && m.items.some((i) => i.role === 'agent' && i.text.startsWith('Woken:')), 6000);
+    const said = chat.items.find((i) => i.text.startsWith('Woken:')).text;
+    for (const want of [`resume=${SID2}`, `run=${SID2}`, 'nested=no', 'prompt-tool=true', `cwd=${fs.realpathSync(OUT)}`]) assert(said.includes(want), `${want} missing: ${said}`);
+    assert(chat.items.some((i) => i.role === 'you' && i.text === 'add a footer' && !i.note), JSON.stringify(chat.items.slice(-3)));
+    await ph.waitFor((m) => m.type === 'sessions' && m.list.some((x) => x.id === wakeId && x.status === 'idle' && !x.woken), 6000);
+  });
+
+  await check('a woken session asks for permission on the phone, and Allow lets it go on', async () => {
+    ph.send({ type: 'send', id: wakeId, text: 'deploy it (needs permission)' });
+    const asked = await ph.waitFor((m) => m.type === 'chat' && m.id === wakeId && m.items.some((i) => i.role === 'ask' && i.ask && i.text.includes('npm run deploy')), 6000);
+    await ph.waitFor((m) => m.type === 'sessions' && m.list.some((x) => x.id === wakeId && x.status === 'asking'));
+    ph.send({ type: 'permission', id: wakeId, ask: asked.items.find((i) => i.ask).ask, allow: true });
+    await ph.waitFor((m) => m.type === 'chat' && m.id === wakeId && m.items.some((i) => i.role === 'agent' && i.text.endsWith('Deploy allowed.')), 6000);
+  });
+
+  await check('a session waiting for the phone keeps waiting through a restart of the remote service', async () => {
+    const statusOf = async () => (await admin('GET', '/status').catch(() => ({ body: {} }))).body.sessions?.find((x) => x.id === liveId)?.status;
+    const h = stopHook();
+    for (let i = 0; i < 40 && (await statusOf()) !== 'waiting'; i++) await sleep(100);
+    assert((await statusOf()) === 'waiting', 'not waiting before the restart');
+    daemon.kill();
+    await new Promise((r) => daemon.on('exit', r));
+    await sleep(300);
+    daemon = await startDaemon();
+    for (let i = 0; i < 60 && (await statusOf()) !== 'waiting'; i++) await sleep(100);
+    assert((await statusOf()) === 'waiting', `after the restart: ${await statusOf()}`);
+    assert(!h.finished(), 'the Stop hook gave up when the service restarted');
+    ph = phone({ k: secret(), device: { id: 'd1', token } });
+    await ph.waitFor((m) => m.type === 'ready');
+    ph.send({ type: 'send', id: liveId, text: 'still there?' });
+    const reply = JSON.parse((await within(h.exited, 4000, 'stop hook')).trim());
+    assert(reply.reason.endsWith('still there?'), JSON.stringify(reply));
+    const known = (await admin('GET', '/status')).body.sessions.find((x) => x.id === wakeId);
+    assert(known && known.reachable, 'the restarted service forgot the idle session');
   });
 
   await check('revoke makes a phone pair again; a new link stops the old one', async () => {

@@ -108,3 +108,9 @@ section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .md table { border-collapse: collapse; font-size: .88em; }
 .md th, .md td { border: 1px solid var(--line); padding: .25em .5em; text-align: left; vertical-align: top; }
 .md th { background: #f6f7f9; }
+.chat > li.ask { white-space: pre-wrap; }
+.askrow { display: flex; gap: 8px; margin-top: 10px; }
+.askrow button { flex: 1; padding: 9px 12px; border-radius: 12px; font-weight: 600; font-size: 15px; }
+.askrow .allow { background: var(--accent); color: #fff; }
+.askrow .deny { background: var(--bg); border: 1px solid var(--line); color: var(--text); }
+.askrow button:disabled { opacity: .5; }

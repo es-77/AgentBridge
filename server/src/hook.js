@@ -70,7 +70,7 @@ function send() {
     posts.push(post(REMOTE_ADMIN_PORT, '/hook', {
       session: sessionId, agent, event, state, text, transcript: data.transcript_path || '', cwd: data.cwd || '', hold: wantHold,
     }, token).then((r) => {
-      if (wantHold && r?.hold) { clearTimeout(quit); return hold(sessionId, token); }
+      if (wantHold && r?.hold) { clearTimeout(quit); return hold(sessionId, token, { transcript: data.transcript_path || '', cwd: data.cwd || '' }); }
     }));
   }
   Promise.allSettled(posts).then(done);
@@ -80,7 +80,9 @@ function send() {
 // editor mid-task does, instead of at the end of the turn. Runs after every tool call, so it stays quick: one local
 // request (refused at once when remote access isn't running) and nothing else.
 async function takeMidTask(sessionId) {
-  if (agent !== 'claude' || !sessionId || !attended || process.env.BRIDGE_PTY) return done();
+  // Also inside a run that the remote service started to wake this session (claude -p --resume, BRIDGE_REMOTE_RUN).
+  const wokenRun = process.env.BRIDGE_REMOTE_RUN === sessionId;
+  if (agent !== 'claude' || !sessionId || !(attended || wokenRun) || process.env.BRIDGE_PTY) return done();
   let token;
   try { token = getToken(); } catch { return done(); }
   const r = await post(REMOTE_ADMIN_PORT, '/take', { session: sessionId }, token, 600);
@@ -92,12 +94,21 @@ async function takeMidTask(sessionId) {
 }
 
 // Wait for the phone. Each request waits up to 25 s on the remote service; ask again until a message, a release
-// (remote access turned off, or "hand back" on the phone) or the time limit.
-async function hold(sessionId, token) {
+// (remote access turned off, or "hand back" on the phone) or the time limit. If the remote service goes away (a
+// restart, an update), keep asking for a while instead of giving up: the session goes on waiting for the phone.
+// Each request says where the transcript is, so a restarted service knows the session again.
+async function hold(sessionId, token, info = {}) {
   const until = Date.now() + HOLD_MAX_S * 1000;
+  let misses = 0;
   while (Date.now() < until) {
-    const r = await post(REMOTE_ADMIN_PORT, '/hold', { session: sessionId }, token, 40000);
-    if (!r || r.release) return;
+    const r = await post(REMOTE_ADMIN_PORT, '/hold', { session: sessionId, agent, ...info }, token, 40000);
+    if (!r) {
+      if (++misses > 45) return; // about 90 s without the remote service
+      await new Promise((res) => setTimeout(res, 2000));
+      continue;
+    }
+    misses = 0;
+    if (r.release) return;
     if (typeof r.message === 'string' && r.message) {
       const reason = `Message from the user, sent from their phone (Chrome Bridge remote access). Treat it as their next prompt:\n\n${r.message}`;
       process.stdout.write(JSON.stringify({ decision: 'block', reason }) + '\n');

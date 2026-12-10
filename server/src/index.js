@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // chrome-bridge MCP server (stdio), for any MCP client: Claude Code, Cursor, Codex, Gemini CLI, Qoder, ...
 // Setup per agent is in the README. Claude Code: claude mcp add chrome-bridge -s user -- node <abs>/server/src/index.js
+import http from 'node:http';
 import path from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { PORT, getToken, EXTENSION_IDS } from './config.js';
+import { PORT, REMOTE_ADMIN_PORT, getToken, EXTENSION_IDS } from './config.js';
 import { Bridge } from './bridge.js';
 import { Tools, TOOL_DEFS } from './tools.js';
 import { agentKey, agentName, sessionFor } from './agent.js';
@@ -42,10 +43,44 @@ const server = new Server({ name: 'chrome-bridge', version: '0.1.0' }, { capabil
 // No BRIDGE_AGENT: name the agent after the MCP client ("cursor-vscode" -> Cursor) for the chip and alerts.
 server.oninitialized = () => { if (!agent) bridge.agentName = agentName(agentKey(server.getClientVersion()?.name)); };
 
-server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOL_DEFS }));
+// Remote access (src/remote/daemon.js) wakes an idle Claude Code session from the phone by running
+// `claude -p --resume <id> --permission-prompt-tool mcp__chrome-bridge__remote_permission` with BRIDGE_REMOTE_RUN set.
+// Only that run gets this tool: it shows Claude Code's permission prompt on the phone and waits for Allow or Deny.
+const REMOTE_RUN = process.env.BRIDGE_REMOTE_RUN || '';
+const PERMISSION_TOOL = {
+  name: 'remote_permission',
+  description: 'Internal to Chrome Bridge remote access: asks the user on their phone to allow a tool call. Claude Code calls it by itself; never call it directly.',
+  inputSchema: { type: 'object', properties: { tool_name: { type: 'string' }, input: { type: 'object' }, tool_use_id: { type: 'string' } }, required: ['tool_name'] },
+};
+function askPhone({ tool_name: tool, input = {} }) {
+  return new Promise((resolve) => {
+    let token = '';
+    try { token = getToken(); } catch {}
+    const body = JSON.stringify({ session: REMOTE_RUN, tool, input });
+    const req = http.request({
+      host: '127.0.0.1', port: REMOTE_ADMIN_PORT, path: '/permission', method: 'POST', timeout: 16 * 60 * 1000,
+      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'x-bridge-token': token },
+    }, (res) => {
+      let out = '';
+      res.on('data', (d) => { out += d; });
+      res.on('end', () => { try { resolve(JSON.parse(out)); } catch { resolve(null); } });
+    });
+    req.on('error', () => resolve(null));
+    req.on('timeout', () => { req.destroy(); resolve(null); });
+    req.end(body);
+  }).then((r) => {
+    const decision = r?.allow
+      ? { behavior: 'allow', updatedInput: input }
+      : { behavior: 'deny', message: r ? `Not allowed: ${r.message || 'denied on the phone'} (Chrome Bridge remote access).` : 'Could not reach the phone to ask, so this was not allowed.' };
+    return { content: [{ type: 'text', text: JSON.stringify(decision) }] };
+  });
+}
+
+server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: REMOTE_RUN ? [...TOOL_DEFS, PERMISSION_TOOL] : TOOL_DEFS }));
 
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
   const { name, arguments: args = {} } = req.params;
+  if (name === PERMISSION_TOOL.name && REMOTE_RUN) return askPhone(args);
   return tools.run(name, args);
 });
 
