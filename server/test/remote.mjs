@@ -428,7 +428,7 @@ try {
     const st = (await admin('GET', '/status')).body;
     const dev = st.devices[0];
     assert(dev, 'expected the page\'s device to still be approved');
-    wrapper.stdin.write('quit\n');
+    wrapper.stdin.write('quit\r'); // Enter is \r in a terminal (a Windows console ignores \n)
     const code = await within(wrapperExit, 5000, 'wrapper exit');
     assert(code === 3, `wrapper exit code ${code} (the agent's was 3)`);
     for (let i = 0; i < 20; i++) { const s = (await admin('GET', '/status')).body.sessions.find((x) => x.id === sessionId); if (s?.status === 'ended') return; await sleep(100); }
