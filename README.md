@@ -5,6 +5,12 @@
 **Let any coding agent drive your real, signed-in Chrome.** A Chrome extension plus a small local MCP server,
 modelled on Claude in Chrome but not tied to one agent.
 
+> 🆕 **New: your sessions on your phone.** Share the Claude Code sessions you already have open in VS Code or a
+> terminal with your phone. Read Claude's replies, send messages, and answer permission prompts with **Allow** /
+> **Deny**, all in the same session. Add the phone app to your Home Screen to get notifications when Claude replies
+> or needs your OK. It's free, needs no Claude login on the phone, and works with a Mac, Windows or Linux computer.
+> [See how it works ↓](#your-sessions-on-your-phone)
+
 ⭐ **If Chrome Bridge saves you time, [star the repo](https://github.com/shayan2772/chrome-bridge).** It helps
 other people find it.
 
@@ -14,7 +20,7 @@ other people find it.
 - 🫥 **Never takes over your screen:** it works in a background tab while you keep working
 - 🙋 **Hands you logins and CAPTCHAs:** a blinking chip and a **Done** button
 - 🔔 **Tells you when it's your turn:** a notification with a chime when an agent needs you
-- 📱 **Chat with your open sessions from your phone:** message any Claude Code session running in VS Code or a terminal and get Claude's reply on the phone, with a notification when it answers or needs your OK. No Claude login or account there, and your computer is never blocked. Works with a Mac, Windows or Linux computer ([how](docs/REMOTE.md))
+- 📱 **Session sharing on your phone (new):** message any Claude Code session running in VS Code or a terminal and get Claude's reply on the phone, with a notification when it answers or needs your OK. No Claude login or account there, and your computer is never blocked. Works with a Mac, Windows or Linux computer ([how](docs/REMOTE.md))
 - ⚡ **Fast:** about 0.3 s per click, with the screenshot included
 - 🔍 **Sees iframes and shadow DOM:** element refs keep working after React re-renders
 - 🧰 **25 tools:** the Claude in Chrome set, plus tables, PDFs, downloads and device emulation
