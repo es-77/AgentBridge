@@ -217,7 +217,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'wait_for',
-    description: 'Wait until something appears on the page (or, with gone: true, disappears), instead of taking screenshots to check: text, a CSS selector of a visible element, or a URL change. Looks in iframes too. Returns how long it took; errors after timeout_s.',
+    description: 'A short check for something on the page (or, with gone: true, its disappearance): text, a CSS selector of a visible element, or a URL change. Looks in iframes too. Always returns a picture: zoomed on the area where it appeared, or the whole page if it did not appear in time. Not appearing is not an error: look at the picture and decide the next move yourself. Keep it short (default 5 s, at most 30 s); never use it to sit through a long process.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -226,7 +226,7 @@ export const TOOL_DEFS = [
         selector: { type: 'string', description: 'CSS selector of an element that should be visible.' },
         url: { type: 'string', description: 'A part of the URL to wait for, e.g. "/checkout/done".' },
         gone: { type: 'boolean', description: 'Wait for it to disappear instead (a spinner, a "Loading…" text).' },
-        timeout_s: { type: 'number', description: 'Seconds to wait, default 10, at most 120.' },
+        timeout_s: { type: 'number', description: 'Seconds to check for, default 5, at most 30.' },
       },
       required: ['tabId'],
     },
@@ -436,7 +436,7 @@ export class Tools {
       const cfg = await this.config();
       timeout = (Math.min(cfg.waitMaxMin * 60, args.timeout_s ?? cfg.waitDefaultMin * 60) + 15) * 1000;
     }
-    if (name === 'wait_for') timeout = (Math.min(120, args.timeout_s ?? 10) + 15) * 1000;
+    if (name === 'wait_for') timeout = (Math.min(30, args.timeout_s ?? 5) + 20) * 1000;
     if (name === 'downloads') timeout = (Math.min(300, args.wait_s ?? 0) + 15) * 1000;
     const res = await this.ext(name, args, timeout);
     if (res.tabId != null) this.lastTabId = res.tabId;
