@@ -14,7 +14,7 @@ other people find it.
 - 🫥 **Never takes over your screen:** it works in a background tab while you keep working
 - 🙋 **Hands you logins and CAPTCHAs:** a blinking chip and a **Done** button
 - 🔔 **Tells you when it's your turn:** a notification with a chime when an agent needs you
-- 📱 **Your open sessions on your phone:** the Claude Code sessions already running in VS Code or a terminal. Read them and reply from any phone browser, with no Claude login, app or account ([how](docs/REMOTE.md))
+- 📱 **Chat with your open sessions from your phone:** message any Claude Code session running in VS Code or a terminal and get Claude's reply on the phone. No Claude login, app or account there, and your computer is never blocked ([how](docs/REMOTE.md))
 - ⚡ **Fast:** about 0.3 s per click, with the screenshot included
 - 🔍 **Sees iframes and shadow DOM:** element refs keep working after React re-renders
 - 🧰 **25 tools:** the Claude in Chrome set, plus tables, PDFs, downloads and device emulation
@@ -59,19 +59,23 @@ for Lahore"*. On Windows, or to set things up by hand, see [docs/SETUP.md](docs/
 
 ![Three steps: switch on Remote access in the popup and scan the QR, see every open Claude Code session on the phone, read Claude's reply and answer it](docs/images/remote.webp)
 
-Leave your desk and keep going:
+Leave your desk and keep chatting with Claude:
 
-- **The sessions you already have.** These are the Claude Code sessions open in VS Code or a terminal. Nothing new
-  is started, and there's no command to run.
+- **The sessions you already have.** Every Claude Code session open in VS Code or a terminal shows up, under the
+  same title as its VS Code tab. Nothing new is started, and there's no command to run.
 - **Switch it on** in the popup and scan the QR. The first time, allow the phone with a 4-digit code. No Claude
   login, app or account is needed on the phone.
-- **Reply from the phone, any time, and nothing gets stuck.** Your computer is never blocked waiting for the
-  phone.
-  - A working session gets your message after its next step.
-  - An idle session is woken right away: the same conversation continues in the background, and its permission
-    prompts come to your phone.
-- **Free and automatic.** A free Cloudflare address, with no account, or localhost.run if cloudflared isn't
+- **Send a message, get the reply on your phone.** Claude's replies show with their formatting: lists, code,
+  tables and links.
+  - A working session gets your message after its next step, as if you had typed it mid-task in VS Code.
+  - An idle session is woken right away and carries on in the same conversation, with its full context. Its
+    permission prompts come to the phone with **Allow** and **Deny**.
+- **Nothing gets stuck.** No session waits for the phone, so you can always type on the computer too.
+- **Free and automatic.** A free Cloudflare address with no account, or localhost.run if cloudflared isn't
   installed.
+
+Good to know: when the phone wakes an idle session, those turns show in its VS Code panel after you reopen it
+there with `/resume`. Use one place at a time for a session.
 
 Details and security: [docs/REMOTE.md](docs/REMOTE.md).
 
