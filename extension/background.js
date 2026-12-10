@@ -214,7 +214,12 @@ async function titleGroup(sessionId, gid) {
   const others = new Set((await chrome.tabGroups.query({})).filter((g) => g.id !== gid).map((g) => bareTitle(g.title)));
   let title = base;
   for (let i = 2; others.has(title); i++) title = `${base} ${i}`;
-  if (s.statusIcons) {
+  const pw = pageWaits.get(sessionId);
+  if (pw) {
+    // wait_for: say what the agent is waiting for on the page and how long it will wait at most.
+    const left = Math.max(0, Math.ceil((pw.until - Date.now()) / 1000));
+    title = `⏳ Waiting for ${pw.what} · ${left} s · ${title}`;
+  } else if (s.statusIcons) {
     const st = sessionState(sessionId, s);
     title = `${st === 'working' ? SPIN[frame % SPIN.length] : ICONS[st] || IDLE} ${title}`;
   }
@@ -230,7 +235,9 @@ async function titleGroup(sessionId, gid) {
 const SPIN = ['◐', '◓', '◑', '◒'];
 const IDLE = '💤';
 const ICONS = { idle: IDLE, asking: '🔔', stopped: '⏸' };
-const bareTitle = (t = '') => t.replace(/^(?:[◐◓◑◒]|💤|🔔|⏸) /u, '');
+const bareTitle = (t = '') => t.replace(/^⏳ Waiting for .* · \d+ s · /u, '').replace(/^(?:[◐◓◑◒]|💤|🔔|⏸) /u, '');
+// sessionId -> { what, until } while a wait_for runs (shown on the chip, counting down).
+const pageWaits = new Map();
 const busy = new Map(); // sessionId -> { inflight, last }
 const hookState = new Map(); // sessionId -> { state: 'working' | 'idle' | 'asking', at }
 let stoppedCache = null; // sessionId -> true, for sessions the user stopped in the popup
@@ -318,7 +325,7 @@ function paintStatus() {
       let working = false;
       for (const [sid, gid] of Object.entries(groupsCache)) {
         if (!(await chrome.tabGroups.get(gid).catch(() => null))) { delete groupsCache[sid]; delete namesCache[sid]; saveGroups(); continue; }
-        if (s.statusIcons && sessionState(sid, s) === 'working') working = true;
+        if ((s.statusIcons && sessionState(sid, s) === 'working') || pageWaits.has(sid)) working = true; // ticks the countdown too
         await titleGroup(sid, gid).catch(() => {});
       }
       await publishSessions(s).catch(() => {});
@@ -1410,6 +1417,12 @@ const TOOLS = {
     const what = [text && `text "${text}"`, selector && `element ${selector}`, url && `URL containing "${url}"`].filter(Boolean).join(' and ');
     const t0 = Date.now();
     let misses = 0;
+    const short = (x, n = 28) => (x.length > n ? `${x.slice(0, n - 1)}…` : x);
+    const label = text ? `"${short(text)}"` : selector ? short(selector) : `URL "${short(url)}"`;
+    pageWaits.set(sessionId, { what: gone ? `${label} to go` : label, until: t0 + secs * 1000 });
+    logActivity({ session: sessionName(sessionId), tool: 'wait_for', summary: `Waiting for ${what} to ${gone ? 'go away' : 'appear'} (up to ${secs} s)` });
+    paintStatus();
+    try {
     for (;;) {
       let hit = true;
       if (url) { const t = await chrome.tabs.get(tabId); hit = (t.url || t.pendingUrl || '').includes(url); }
@@ -1437,6 +1450,10 @@ const TOOLS = {
       if (gone && misses >= 2) return { text: `${what} is gone (after ${secsNow} s).` };
       if (Date.now() - t0 > secs * 1000) throw new Error(`Timed out after ${secs} s waiting for ${what} to ${gone ? 'go away' : 'appear'}.`);
       await sleep(250);
+    }
+    } finally {
+      pageWaits.delete(sessionId);
+      paintStatus();
     }
   },
 
