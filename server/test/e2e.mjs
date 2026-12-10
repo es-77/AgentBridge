@@ -458,19 +458,22 @@ await check('extract: biggest table as JSON, a table as CSV, a list with links',
   assert(/"text": "Apple"/.test(list) && /\/apple"/.test(list), list);
 });
 
-await check('wait_for: text that appears later, an element that goes away, a clear timeout, and its status on the chip', async () => {
+await check('wait_for: a short check that always returns a picture (focused on what appeared, or the page), and its status on the chip', async () => {
   await xjs(`document.getElementById('later').click(); 'ok'`);
   const gone = text(await call(A, 'wait_for', { tabId: xTab, selector: '#spin', gone: true, timeout_s: 5 }));
   assert(/is gone/.test(gone), gone);
-  const found = text(await call(A, 'wait_for', { tabId: xTab, text: 'arrived  LATE', timeout_s: 5 }));
-  assert(/^Found text/.test(found), found);
+  const foundRes = await call(A, 'wait_for', { tabId: xTab, text: 'arrived  LATE', timeout_s: 5 });
+  const found = text(foundRes);
+  assert(/Found text.*area around it/.test(found), found);
+  assert(foundRes.content.some((c) => c.type === 'image') && /Zoom ss_\d+: region/.test(found), `no focused picture: ${found}`);
   // While it waits, the chip says what for and counts down; the activity log has it too.
   const chip = () => sw.evaluate(async (id) => (await chrome.tabGroups.get((await chrome.tabs.get(id)).groupId)).title, xTab);
   const pending = call(A, 'wait_for', { tabId: xTab, text: 'never shows up', timeout_s: 2 });
   let during = '';
   for (let i = 0; i < 20 && !during.startsWith('⏳'); i++) { await new Promise((r) => setTimeout(r, 100)); during = await chip(); }
   const t = await pending;
-  assert(t.isError && /Timed out after 2 s/.test(text(t)), text(t));
+  // Not appearing is not an error: a picture of the page comes back, so the agent decides the next move.
+  assert(!t.isError && /Not there after 2 s/.test(text(t)) && t.content.some((c) => c.type === 'image'), text(t));
   assert(/^⏳ [12]s "never shows up" · Claude · /u.test(during), `chip while waiting: ${during}`);
   const after = await chip();
   assert(!after.startsWith('⏳'), `chip after the wait: ${after}`);

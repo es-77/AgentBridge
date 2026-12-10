@@ -1412,11 +1412,23 @@ const TOOLS = {
     const tab = await ownTab(sessionId, tabId);
     checkUrl(tab.url || '', s);
     if (!text && !selector && !url) throw new Error('wait_for needs text, selector or url.');
-    const secs = Math.min(120, Math.max(0.5, timeout_s ?? 10));
+    // Short on purpose: a brief check, then a picture, so the agent decides its next move instead of sitting still.
+    const secs = Math.min(30, Math.max(0.5, timeout_s ?? 5));
     const norm = (x) => String(x || '').replace(/\s+/g, ' ').trim().toLowerCase();
     const what = [text && `text "${text}"`, selector && `element ${selector}`, url && `URL containing "${url}"`].filter(Boolean).join(' and ');
     const t0 = Date.now();
     let misses = 0;
+    let found = null;
+    // A picture comes back either way: of the area where it appeared, or of the whole page when it did not.
+    const focus = async () => {
+      if (!found) return capture(tabId, { scale: 0.5 }).catch(() => null);
+      const [x0, y0, x1, y1] = found.rect;
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      const w = Math.max(x1 - x0 + 160, 640), h = Math.max(y1 - y0 + 120, 360);
+      const left = Math.max(0, Math.min(found.vw - w, cx - w / 2)), top = Math.max(0, Math.min(found.vh - h, cy - h / 2));
+      return capture(tabId, { region: [left, top, Math.min(found.vw, left + w), Math.min(found.vh, top + h)] })
+        .catch(() => capture(tabId, { scale: 0.5 }).catch(() => null));
+    };
     const short = (x, n = 28) => (x.length > n ? `${x.slice(0, n - 1)}…` : x);
     const label = text ? `"${short(text)}"` : selector ? short(selector) : `URL "${short(url)}"`;
     pageWaits.set(sessionId, { what: gone ? `${label} to go` : label, until: t0 + secs * 1000 });
@@ -1432,23 +1444,45 @@ const TOOLS = {
           func: (q, sel) => {
             const n = (x) => String(x || '').replace(/\s+/g, ' ').trim().toLowerCase();
             let okSel = true;
+            let el = null;
             if (sel) {
-              try { const e = document.querySelector(sel); okSel = !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'; } catch (err) { return { bad: err.message }; }
+              try { el = document.querySelector(sel); okSel = !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden'; } catch (err) { return { bad: err.message }; }
             }
-            return { ok: (!q || n(document.body?.innerText).includes(q)) && okSel };
+            const ok = (!q || n(document.body?.innerText).includes(q)) && okSel;
+            if (!ok) return { ok };
+            // Where it is, so the picture can focus on it: the element, or the element holding the text.
+            let box = el;
+            if (!el && q) {
+              const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+              for (let t = w.nextNode(); t; t = w.nextNode()) {
+                if (!n(t.textContent).includes(q) || !t.parentElement?.getClientRects().length) continue;
+                el = t.parentElement;
+                box = document.createRange(); // the text itself, not the whole block holding it
+                box.selectNodeContents(t);
+                break;
+              }
+            }
+            if (!el) return { ok };
+            let r = box.getBoundingClientRect();
+            if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) { el.scrollIntoView({ block: 'center', inline: 'nearest' }); r = box.getBoundingClientRect(); }
+            return { ok, rect: [r.left, r.top, r.right, r.bottom], vw: innerWidth, vh: innerHeight };
           },
           args: [text ? norm(text) : '', selector || ''],
         }).catch(() => []);
         const bad = res.find((r) => r.result?.bad);
         if (bad) throw new Error(`Bad selector ${selector}: ${bad.result.bad}`);
         hit = res.some((r) => r.result?.ok);
+        found = res.find((r) => r.result?.ok && r.result.rect && r.frameId === 0)?.result || null;
       }
       // "gone" needs two misses in a row, so a page that is mid-navigation does not count as gone
       misses = hit ? 0 : misses + 1;
       const secsNow = ((Date.now() - t0) / 1000).toFixed(1);
-      if (!gone && hit) return { text: `Found ${what} after ${secsNow} s.` };
-      if (gone && misses >= 2) return { text: `${what} is gone (after ${secsNow} s).` };
-      if (Date.now() - t0 > secs * 1000) throw new Error(`Timed out after ${secs} s waiting for ${what} to ${gone ? 'go away' : 'appear'}.`);
+      if (!gone && hit) return { text: `Found ${what} after ${secsNow} s.${found ? ' The picture shows the area around it.' : ' The picture shows the page.'}`, image: await focus() };
+      if (gone && misses >= 2) { found = null; return { text: `${what} is gone (after ${secsNow} s). The picture shows the page now.`, image: await focus() }; }
+      if (Date.now() - t0 > secs * 1000) {
+        found = null;
+        return { text: `Not ${gone ? 'gone' : 'there'} after ${secs} s: ${what}. The picture shows the page as it is now: decide the next step from it (act, scroll, or check again later) rather than waiting longer.`, image: await focus() };
+      }
       await sleep(250);
     }
     } finally {
