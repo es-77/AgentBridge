@@ -65,9 +65,11 @@ Leave your desk and keep going:
   is started, and there's no command to run.
 - **Switch it on** in the popup and scan the QR. The first time, allow the phone with a 4-digit code. No Claude
   login, app or account is needed on the phone.
-- **Reply from the phone.** A session that has finished waits for you, and your message goes in as its next
-  prompt. A session that is still working gets your message after its next step, as if you had typed it in
-  VS Code.
+- **Reply from the phone, any time.** What happens to your message depends on the session:
+  - A session that just finished waits for you, and your message goes in as its next prompt.
+  - A working session gets your message after its next step.
+  - An idle session is woken: the same conversation continues in the background, and its permission prompts
+    come to your phone.
 - **Free and automatic.** A free Cloudflare address, with no account, or localhost.run if cloudflared isn't
   installed.
 
@@ -87,7 +89,7 @@ Details and security: [docs/REMOTE.md](docs/REMOTE.md).
 | [Remote access](docs/REMOTE.md) | Follow your open sessions and send them messages from any phone browser, with no login there |
 | [Tools](docs/TOOLS.md) | All 25 tools |
 | [Safety](docs/SAFETY.md) | The hard rules it uses instead of AI classifiers |
-| [Tests and speed](docs/TESTING.md) | 88 end-to-end checks and timings for each action |
+| [Tests and speed](docs/TESTING.md) | 91 end-to-end checks and timings for each action |
 | [vs Claude in Chrome](docs/COMPARISON.md) | Feature by feature, plus the known gaps |
 
 ## Star history

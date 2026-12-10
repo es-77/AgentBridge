@@ -136,11 +136,12 @@
     const btn = $('reach-btn');
     let text = '';
     let action = '';
-    if (s.released) { text = 'Handed back to the computer.'; action = 'Control from phone'; }
+    if (s.released) { text = 'Handed back to the computer. A message from here takes it back.'; action = 'Control from phone'; }
     else if (s.status === 'waiting') { text = 'Waiting for you: your message goes straight in.'; action = 'Hand back'; }
-    else if (s.status === 'working') text = 'Working. Your message goes in when it finishes this step.';
-    else if (s.status === 'asking') text = 'Asking for permission on the computer. Answer it there; your message waits.';
-    else text = 'Not waiting for the phone: it finished before remote access was on, or Esc was pressed on the computer. Your message goes in the next time it runs.';
+    else if (s.status === 'working') text = s.woken ? 'Working, from your phone. A new message goes in after its next step.' : 'Working. Your message goes in after its next step.';
+    else if (s.status === 'asking') text = s.woken ? 'Asking for permission: answer it below.' : 'Asking for permission on the computer. Answer it there; your message waits.';
+    else if (s.reachable) text = 'Idle. Your message wakes it: Claude carries on in this conversation, in the background.';
+    else text = 'Idle, and it can\'t be woken from here. Your message goes in the next time it runs.';
     if (s.queued) text += ` ${s.queued} queued.`;
     $('reach').className = `reach${s.status === 'waiting' && !s.released ? ' go' : ''}`;
     $('reach-text').textContent = text;
@@ -257,6 +258,15 @@
     if (item.role === 'agent') { li.classList.add('md'); li.append(markdown(item.text)); }
     else if (who) li.append(item.text);
     else li.textContent = item.text;
+    if (item.role === 'ask' && item.ask) {
+      const row = el('div', 'askrow');
+      for (const [label, allow] of [['Allow', true], ['Deny', false]]) {
+        const b = el('button', allow ? 'allow' : 'deny', label);
+        b.onclick = () => { row.querySelectorAll('button').forEach((x) => { x.disabled = true; }); send({ type: 'permission', id: openId, ask: item.ask, allow }); };
+        row.append(b);
+      }
+      li.append(row);
+    }
     if (item.note === 'queued') li.append(Object.assign(document.createElement('span'), { className: 'note', textContent: 'Queued' }));
     return li;
   }

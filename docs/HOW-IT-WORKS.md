@@ -35,7 +35,9 @@
 the popup's switch is on. The hooks tell it about every Claude Code session and where its transcript is, so the
 phone can read the conversation. A phone message goes in through the session's hooks: while remote access is
 on, a session that finishes a turn waits for the phone, and the message comes back to Claude as the Stop hook's
-"keep going" reason; a session that is working gets it after its next tool call, as PostToolUse context. A free
+"keep going" reason; a session that is working gets it after its next tool call, as PostToolUse context; an idle session with no
+hook waiting is woken with `claude -p --resume <id>` in its folder, with its permission prompts sent to the phone
+through the `remote_permission` tool. A free
 Cloudflare Quick Tunnel (or localhost.run) exposes only the service's phone side.
 
 ## Files
