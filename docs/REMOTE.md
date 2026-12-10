@@ -43,15 +43,15 @@ to it.
 ### How a message reaches a session
 
 Nothing outside VS Code or a terminal can type into a session. What Claude Code does allow is hooks: the Stop
-hook runs each time the session finishes a turn, and the PostToolUse hook after each tool Claude uses. So while
-remote access is on:
+hook runs each time the session finishes a turn, and the PostToolUse hook after each tool Claude uses. Nothing
+ever waits for the phone, so the computer is never blocked: a finished session is free to type into, as usual.
+While remote access is on:
 
-- **A session that finishes a turn waits for your phone** (status *Waiting for you*). A message you send goes
-  straight in, as Claude's next instruction, and Claude carries on.
 - **A session that is working** gets your message after its next tool call, the way a message typed in VS Code
-  mid-task does, and takes it into account right away. If it uses no more tools, the message goes in when it
-  finishes.
-- **A session that is idle and not waiting** is woken. This covers a session that finished before remote access
+  mid-task does, and takes it into account right away. If it uses no more tools, the message goes in the moment
+  it finishes.
+- **A session that is idle** is woken right away. This includes one that finished a moment ago, one that
+  finished before remote access was on, and one that has been idle for hours. This covers a session that finished before remote access
   was on, one where Esc or *Hand back* ended the wait, and one that waited 4 hours.
   - Chrome Bridge runs `claude -p --resume <its session id>` in the session's folder. That is the same
     conversation, with the same id and full context, continued in the background, and Claude's reply shows on
@@ -59,25 +59,22 @@ remote access is on:
   - Its permission prompts come to the phone too, with **Allow** and **Deny**.
   - The open VS Code panel or terminal doesn't show these turns until you reopen the session there with
     `/resume`. If you type in the old panel without reopening it, it carries on from before the phone turns.
-- **Hand back** on the phone ends the wait. On the computer, **Esc** in the session does the same, and
-  switching Remote access off releases every session. A later message from the phone wakes the session again.
-- **A restart of the remote service** doesn't drop a waiting session. Its hook reconnects, and the service
-  remembers the sessions it knew.
-
-While a session waits for the phone, VS Code or the terminal shows it running its stop hook. Press Esc there to
-type on the computer again.
+- **If a woken session is also typed into on the computer** at the same moment, two runs work on the same
+  conversation. Use one place at a time.
+- **Optional, `BRIDGE_REMOTE_HOLD=on`:** a session you have open on the phone waits for you when it finishes a
+  turn (*Waiting for you*), so your message goes into the open VS Code session itself and shows there live. The
+  cost is that VS Code shows Claude as busy and queues what you type until you press Esc, or go back to the list
+  on the phone. **Hand back** on the phone ends the wait, and the wait survives a restart of the remote service.
 
 ### Limits
 
-- Claude Code stops honouring a Stop hook after it has kept the session going 8 times in a row without Claude
-  using a tool in between. Long chit-chat from the phone hits that cap. Raise it with the
-  `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` environment variable.
+- With `BRIDGE_REMOTE_HOLD=on`: Claude Code stops honouring a Stop hook after it has kept the session going 8
+  times in a row without a tool call in between (raise it with `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`).
 - Permission prompts of a session open on the computer are answered there; the phone shows that it is asking.
   Only a session the phone woke asks on the phone.
 - Waking needs the `claude` command (on PATH, in `~/.local/bin` or Homebrew; or set `BRIDGE_CLAUDE`). Turn waking
   off with `BRIDGE_REMOTE_WAKE=off`.
-- The wait lasts up to 4 hours per turn. After that the session simply goes idle.
-- Only interactive sessions wait for the phone. `claude -p` and SDK runs never do.
+- With `BRIDGE_REMOTE_HOLD=on`, the wait lasts up to 4 hours per turn, and only interactive sessions wait.
 - Claude Code only. Codex, Cursor and Gemini CLI aren't connected to the phone yet.
 
 ## Optional: a live terminal with `bridge run`
@@ -146,3 +143,5 @@ Anyone holding an approved phone can instruct your agents, so remove phones you 
 | cloudflared binary | `cloudflared` on PATH or in Homebrew | `BRIDGE_CLOUDFLARED` |
 | Longest wait per turn | just under 4 h | `BRIDGE_HOLD_MAX_S` (keep it below the Stop hook's limit) |
 | Starting it from the hub | on | `BRIDGE_REMOTE_AUTOSTART=off` |
+| Waking idle sessions | on | `BRIDGE_REMOTE_WAKE=off` |
+| Waiting while the phone has a session open | off | `BRIDGE_REMOTE_HOLD=on` |

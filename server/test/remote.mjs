@@ -40,7 +40,8 @@ fs.writeFileSync(TRANSCRIPT2, [
   { type: 'ai-title', aiTitle: 'Landing page', sessionId: SID2 },
 ].map((e) => JSON.stringify(e)).join('\n') + '\n');
 
-const env = { ...process.env, CLAUDECODE: '1', BRIDGE_CLAUDE: path.join(DIR, 'test', 'fake-claude.mjs'), CLAUDE_CONFIG_DIR: CLAUDE_HOME, BRIDGE_REMOTE_PORT: String(PHONE), BRIDGE_REMOTE_ADMIN_PORT: String(ADMIN), BRIDGE_REMOTE_FILE: STATE, BRIDGE_REMOTE_TUNNEL: 'off', BRIDGE_TOKEN: TOKEN, BRIDGE_PORT: '18799' };
+// BRIDGE_REMOTE_HOLD=on covers waiting while a phone has the session open; the last check runs without it (default).
+const env = { ...process.env, BRIDGE_REMOTE_HOLD: 'on', CLAUDECODE: '1', BRIDGE_CLAUDE: path.join(DIR, 'test', 'fake-claude.mjs'), CLAUDE_CONFIG_DIR: CLAUDE_HOME, BRIDGE_REMOTE_PORT: String(PHONE), BRIDGE_REMOTE_ADMIN_PORT: String(ADMIN), BRIDGE_REMOTE_FILE: STATE, BRIDGE_REMOTE_TUNNEL: 'off', BRIDGE_TOKEN: TOKEN, BRIDGE_PORT: '18799' };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 async function check(name, fn) {
@@ -186,7 +187,15 @@ try {
     return { p, exited, finished: () => p.exitCode !== null };
   };
   const liveId = `s-${SID}`;
+  await check('a session that finishes while nobody has it open on the phone finishes normally (the computer stays free)', async () => {
+    const h = stopHook();
+    assert((await within(h.exited, 3000, 'stop hook')).trim() === '', 'it waited with no phone looking');
+    await ph.waitFor((m) => m.type === 'sessions' && m.list.some((x) => x.id === liveId && x.status === 'idle' && x.reachable));
+  });
+
   await check('a session started the usual way shows on the phone with its transcript, and waits for the phone when it finishes', async () => {
+    ph.send({ type: 'open', id: liveId }); // the phone has it open: when it finishes, it waits for the phone
+    await sleep(100);
     const h = stopHook();
     const list = await ph.waitFor((m) => m.type === 'sessions' && m.list.some((x) => x.id === liveId && x.status === 'waiting'));
     const s = list.list.find((x) => x.id === liveId);
@@ -230,6 +239,14 @@ try {
     await within(new Promise((r) => p.on('exit', r)), 3000, 'prompt hook');
     await ph.waitFor((m) => m.type === 'sessions' && m.list.some((x) => x.id === liveId && x.status === 'working'));
   };
+  await check('going back to the list on the phone lets a waiting session go', async () => {
+    const h = stopHook();
+    await ph.waitFor((m) => m.type === 'sessions' && m.list.some((x) => x.id === liveId && x.status === 'waiting' && !x.released), 4000);
+    ph.send({ type: 'close' });
+    assert((await within(h.exited, 3000, 'stop hook')).trim() === '', 'it should have let go with nothing for Claude');
+    ph.send({ type: 'open', id: liveId });
+  });
+
   await check('a message sent while the session works waits in a queue and goes in when it finishes', async () => {
     await promptHook();
     ph.send({ type: 'send', id: liveId, text: 'also add a test' });
@@ -288,6 +305,8 @@ try {
 
   await check('a session waiting for the phone keeps waiting through a restart of the remote service', async () => {
     const statusOf = async () => (await admin('GET', '/status').catch(() => ({ body: {} }))).body.sessions?.find((x) => x.id === liveId)?.status;
+    ph.send({ type: 'open', id: liveId });
+    await sleep(100);
     const h = stopHook();
     for (let i = 0; i < 40 && (await statusOf()) !== 'waiting'; i++) await sleep(100);
     assert((await statusOf()) === 'waiting', 'not waiting before the restart');
@@ -305,6 +324,25 @@ try {
     assert(reply.reason.endsWith('still there?'), JSON.stringify(reply));
     const known = (await admin('GET', '/status')).body.sessions.find((x) => x.id === wakeId);
     assert(known && known.reachable, 'the restarted service forgot the idle session');
+  });
+
+  await check('by default nothing waits: a finished session is free even with the phone open, and a message wakes it', async () => {
+    daemon.kill();
+    await new Promise((r) => daemon.on('exit', r));
+    const keep = env.BRIDGE_REMOTE_HOLD;
+    delete env.BRIDGE_REMOTE_HOLD;
+    try {
+      daemon = await startDaemon();
+      await sleep(16000); // past the restart grace
+      ph = phone({ k: secret(), device: { id: 'd1', token } });
+      await ph.waitFor((m) => m.type === 'ready');
+      ph.send({ type: 'open', id: liveId });
+      await sleep(100);
+      const h = stopHook();
+      assert((await within(h.exited, 3000, 'stop hook')).trim() === '', 'a finished session waited');
+      ph.send({ type: 'send', id: liveId, text: 'one more thing' });
+      await ph.waitFor((m) => m.type === 'chat' && m.id === liveId && m.items.some((i) => i.role === 'agent' && i.text.startsWith('Woken:')), 6000);
+    } finally { env.BRIDGE_REMOTE_HOLD = keep; }
   });
 
   await check('revoke makes a phone pair again; a new link stops the old one', async () => {

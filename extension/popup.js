@@ -238,7 +238,7 @@ function renderRemote() {
   rotate.onclick = () => {
     if (Date.now() - armedRotate < 4000) { armedRotate = 0; remoteAct('/rotate'); } else { armedRotate = Date.now(); renderRemote(); setTimeout(renderRemote, 4100); }
   };
-  rows.push(el('div', { className: 'note', textContent: 'While this is on, a session that finishes waits for your phone. Press Esc in it, or switch this off, to type on the computer again.' }));
+  rows.push(el('div', { className: 'note', textContent: 'Nothing waits for the phone, so your computer stays free. A message from the phone goes into a working session after its next step, and wakes an idle one right away.' }));
   rows.push(el('div', { className: 'linkrow' }, el('span', { className: 'note', style: 'flex:1', textContent: 'Approved phones reconnect by themselves.' }), rotate));
   body.replaceChildren(...rows);
 }

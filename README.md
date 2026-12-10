@@ -65,11 +65,11 @@ Leave your desk and keep going:
   is started, and there's no command to run.
 - **Switch it on** in the popup and scan the QR. The first time, allow the phone with a 4-digit code. No Claude
   login, app or account is needed on the phone.
-- **Reply from the phone, any time.** What happens to your message depends on the session:
-  - A session that just finished waits for you, and your message goes in as its next prompt.
+- **Reply from the phone, any time, and nothing gets stuck.** Your computer is never blocked waiting for the
+  phone.
   - A working session gets your message after its next step.
-  - An idle session is woken: the same conversation continues in the background, and its permission prompts
-    come to your phone.
+  - An idle session is woken right away: the same conversation continues in the background, and its permission
+    prompts come to your phone.
 - **Free and automatic.** A free Cloudflare address, with no account, or localhost.run if cloudflared isn't
   installed.
 
