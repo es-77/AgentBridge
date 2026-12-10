@@ -177,8 +177,22 @@ function canWake(s) {
   return WAKE && s.kind === 'live' && s.agent === 'claude' && UUID.test(s.sid) && !s.hold && !s.runner
     && s.status !== 'working' && s.status !== 'asking' && !s.endedAt;
 }
+// Idle as far as this service knows, but not confirmed by a hook (it was just restarted) and its transcript moved in
+// the last 2 minutes: it may still be working on the computer, and a second run on the same conversation would
+// collide with it. Its own hooks take the message instead (after its next tool call, or when it finishes).
+function maybeBusy(s) {
+  if (s.idleConfirmed) return false;
+  try { return Date.now() - fs.statSync(s.transcript).mtimeMs < 2 * 60 * 1000; } catch { return false; }
+}
 function wake(s) {
   if (!state.enabled || !s.queue.length || !canWake(s)) return;
+  if (maybeBusy(s)) {
+    // Try again once that window has passed, in case it was idle after all.
+    clearTimeout(s.wakeLater);
+    s.wakeLater = setTimeout(() => wake(s), 2 * 60 * 1000 + 1000);
+    s.wakeLater.unref?.();
+    return pushChat(s);
+  }
   const bin = claudeBin();
   if (!bin) {
     note(s, 'Couldn\'t wake this session: the claude command wasn\'t found. Your message goes in the next time it runs.');
@@ -226,6 +240,7 @@ function wake(s) {
   p.on('close', (code) => {
     clearTimeout(refresh);
     s.runner = null;
+    s.idleConfirmed = true;
     if (s.status === 'working' || s.status === 'asking') s.status = 'idle';
     for (const a of s.asks.values()) answerAsk(s, a, false, 'The run ended');
     if (result?.is_error || (code && !result)) {
@@ -640,6 +655,7 @@ const adminHttp = http.createServer(async (req, res) => {
       if (s.hold) endHold(s, { wait: true }); // an older request from the same hook
       s.hold = h;
       s.status = 'idle';
+      s.idleConfirmed = true;
       h.timer = setTimeout(() => endHold(s, { wait: true }), HOLD_POLL_MS);
       // The hook was stopped (Esc on the computer, or its time limit): the session is no longer waiting for the phone.
       res.on('close', () => {
@@ -671,6 +687,8 @@ const adminHttp = http.createServer(async (req, res) => {
     case 'POST /take': {
       // A live session's after-tool hook: hand over phone messages that arrived while it works.
       const s = sessions.get(liveId(body.session));
+      // A tool call just ran, so the session is working (this service may have been restarted and not know it).
+      if (s && s.status !== 'working' && !s.hold) { s.status = 'working'; s.idleConfirmed = false; s.active = Date.now(); pushSessions(); }
       if (!s || !state.enabled || !s.queue.length) return json(res, 200, {}, req);
       const text = s.queue.map((m) => m.text).join('\n\n');
       for (const m of s.queue) m.delivered = true;
@@ -687,9 +705,9 @@ const adminHttp = http.createServer(async (req, res) => {
         if (body.cwd) s.cwd = String(body.cwd).slice(0, 500);
         s.active = Date.now();
         saveSoon();
-        if (body.event === 'prompt') s.status = 'working';
+        if (body.event === 'prompt') { s.status = 'working'; s.idleConfirmed = false; }
         else if (body.state === 'asking') s.status = 'asking';
-        else if (body.state === 'idle') s.status = 'idle';
+        else if (body.state === 'idle') { s.status = 'idle'; s.idleConfirmed = true; }
         pushChat(s);
         return json(res, 200, { hold: !!body.hold && state.enabled && !s.released }, req);
       }
