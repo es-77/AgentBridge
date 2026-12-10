@@ -302,6 +302,8 @@ await sw.evaluate(async (now) => {
   });
 }, now);
 const pop = await ctx.newPage();
+// Never show this computer's own remote access (its phones, its link): the card shows "Off", as on a fresh install.
+await pop.route('http://127.0.0.1:8767/**', (route) => route.abort());
 await pop.setViewportSize({ width: 360, height: 300 }); // fullPage grows it to the popup's real height
 await pop.goto(`chrome-extension://${EXT_ID}/popup.html`);
 await pop.waitForTimeout(300);

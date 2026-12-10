@@ -155,20 +155,21 @@ try {
     * { box-sizing: border-box; margin: 0; }
     body { font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif; color: #f4f4f5;
       background: radial-gradient(1200px 500px at 50% -10%, #2a1a0e 0%, #0c0c0e 60%); padding: 40px 44px 44px; -webkit-font-smoothing: antialiased; }
-    h1 { font-size: 30px; letter-spacing: -.02em; } h1 b { color: #fb923c; }
-    .sub { color: #a1a1aa; margin: 6px 0 30px; font-size: 16px; }
+    h1 { font-size: 38px; letter-spacing: -.025em; } h1 b { color: #fb923c; }
+    h1 .new { font-size: 13px; vertical-align: 6px; margin-left: 10px; padding: 4px 9px; border-radius: 99px; background: #f97316; color: #1c0a00; letter-spacing: .04em; }
+    .sub { color: #a1a1aa; margin: 8px 0 30px; font-size: 20px; }
     .row { display: flex; gap: 26px; align-items: flex-start; justify-content: center; }
     .step { display: flex; flex-direction: column; gap: 14px; align-items: center; }
-    .cap { display: flex; gap: 10px; align-items: center; font-size: 16px; font-weight: 600; }
+    .cap { display: flex; gap: 10px; align-items: center; font-size: 20px; font-weight: 700; }
     .n { width: 26px; height: 26px; border-radius: 50%; background: #f97316; color: #111; display: grid; place-items: center; font-size: 14px; }
-    .cap small { display: block; font-weight: 400; color: #a1a1aa; font-size: 13px; }
+    .cap small { display: block; font-weight: 400; color: #a1a1aa; font-size: 16px; }
     .card { width: 360px; border-radius: 14px; overflow: hidden; border: 1px solid #2a2a30; box-shadow: 0 20px 50px rgba(0,0,0,.5); }
     .card img { width: 100%; display: block; }
     .phone { width: 300px; padding: 10px; border-radius: 42px; background: #1b1b1f; border: 1px solid #34343b; box-shadow: 0 24px 60px rgba(0,0,0,.55); }
     .phone img { width: 100%; display: block; border-radius: 32px; }
   </style></head><body>
-    <h1>Your open Claude Code sessions, <b>on your phone</b></h1>
-    <div class="sub">The sessions already running in VS Code or a terminal. No Claude login on the phone, no app, no account.</div>
+    <h1>Your open Claude Code sessions, <b>on your phone</b><span class="new">NEW</span></h1>
+    <div class="sub">The sessions already running in VS Code or a terminal. No Claude login on the phone, and a notification when Claude replies or needs your OK.</div>
     <div class="row">
       <div class="step"><div class="cap"><span class="n">1</span><span>Switch on, scan the QR<small>in the Chrome Bridge popup</small></span></div>
         <div class="card"><img src="${img(shots.popup)}"></div></div>
