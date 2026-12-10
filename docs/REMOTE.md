@@ -34,8 +34,9 @@ the phone, there's no app to install, and there's no command to run: switch it o
 3. The first time, the phone shows a 4-digit code. Check that the popup shows the same code, then press
    **Allow**. After that the phone reconnects by itself.
 
-On the phone, every Claude Code session shows up once it has run a turn: its title, its status and its last
-reply. Open one to read the conversation and send a message. Claude's replies show with their formatting (bold,
+On the phone, every Claude Code session shows up once it has run a turn: its title (the same one as its tab in
+VS Code, so you can tell which is which), its status and its last reply. If it works in a Chrome tab group,
+the group's name shows underneath. Open one to read the conversation and send a message. Claude's replies show with their formatting (bold,
 lists, code, tables, links); the phone page builds them as plain page elements, so a reply can never add script
 to it.
 

@@ -97,7 +97,10 @@
         if (x.status === 'ended') li.className = 'ended';
         const t = document.createElement('span'); t.className = 't'; t.textContent = x.title;
         const l = document.createElement('span'); l.className = 'l'; l.textContent = plain(x.last) || (x.status === 'ended' ? 'Ended' : 'No replies yet');
-        li.append(logo(x), t, pill(x.status), l);
+        li.append(logo(x), t, pill(x.status));
+        // Its tab group in Chrome, when it has one, so it can be told apart there too.
+        if (x.chrome) li.append(el('span', 'c', `Chrome: ${x.chrome}`));
+        li.append(l);
         li.onclick = () => go(x.id);
         return li;
       }));
@@ -105,7 +108,7 @@
       return;
     }
     header(sess);
-    agentLabel = (sess.title || '').split(' · ')[0] || 'Agent';
+    agentLabel = sess.agentName || 'Agent';
     show('v-session');
     if (openId !== sess.id) {
       openId = sess.id;

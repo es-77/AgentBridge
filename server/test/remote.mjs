@@ -190,7 +190,11 @@ try {
     const h = stopHook();
     const list = await ph.waitFor((m) => m.type === 'sessions' && m.list.some((x) => x.id === liveId && x.status === 'waiting'));
     const s = list.list.find((x) => x.id === liveId);
-    assert(s.kind === 'live' && s.title === 'Claude · Shop dark mode', JSON.stringify(s));
+    assert(s.kind === 'live' && s.title === 'Shop dark mode' && s.agentName === 'Claude', JSON.stringify(s));
+    // Its tab group in Chrome has another name: the title stays the one VS Code shows, the group's name goes under it.
+    await admin('POST', '/browser-sessions', { list: [{ sessionId: SID, agent: 'claude', name: 'shop.example.com', state: 'idle' }] });
+    const named = await ph.waitFor((m) => m.type === 'sessions' && m.list.some((x) => x.id === liveId && x.chrome === 'shop.example.com'));
+    assert(named.list.find((x) => x.id === liveId).title === 'Shop dark mode', JSON.stringify(named.list.find((x) => x.id === liveId)));
     ph.send({ type: 'open', id: liveId });
     const chat = await ph.waitFor((m) => m.type === 'chat' && m.id === liveId);
     const texts = chat.items.map((i) => `${i.role}:${i.text}`);
