@@ -82,7 +82,9 @@ npm run hooks -- uninstall --agent cursor
   - **💤** when it has finished and is waiting for you (or is idle);
   - **🔔** when it is asking you for permission;
   - **⏸** when you stopped that session from the popup;
-  - **🟠 … needs you** when it is waiting for you to press **Done**.
+  - **🟠 … needs you** when it is waiting for you to press **Done**;
+  - **⏳ Waiting for "Approve" · 45 s** while the agent waits for something to appear on the page (`wait_for`):
+    what it waits for and the seconds left, at most 2 minutes. Nothing for you to do; it is in the activity log too.
 - **An orange glow** around the page while the agent works in that tab, **an orange pointer** that glides to each
   click, and **a label** saying what it is doing, e.g. *Clicks "Search flights"*. None of this blocks clicks or
   shows up in the agent's screenshots, and it fades out 5 s after the last action.

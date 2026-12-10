@@ -458,14 +458,24 @@ await check('extract: biggest table as JSON, a table as CSV, a list with links',
   assert(/"text": "Apple"/.test(list) && /\/apple"/.test(list), list);
 });
 
-await check('wait_for: text that appears later, an element that goes away, and a clear timeout', async () => {
+await check('wait_for: text that appears later, an element that goes away, a clear timeout, and its status on the chip', async () => {
   await xjs(`document.getElementById('later').click(); 'ok'`);
   const gone = text(await call(A, 'wait_for', { tabId: xTab, selector: '#spin', gone: true, timeout_s: 5 }));
   assert(/is gone/.test(gone), gone);
   const found = text(await call(A, 'wait_for', { tabId: xTab, text: 'arrived  LATE', timeout_s: 5 }));
   assert(/^Found text/.test(found), found);
-  const t = await call(A, 'wait_for', { tabId: xTab, text: 'never shows up', timeout_s: 1 });
-  assert(t.isError && /Timed out after 1 s/.test(text(t)), text(t));
+  // While it waits, the chip says what for and counts down; the activity log has it too.
+  const chip = () => sw.evaluate(async (id) => (await chrome.tabGroups.get((await chrome.tabs.get(id)).groupId)).title, xTab);
+  const pending = call(A, 'wait_for', { tabId: xTab, text: 'never shows up', timeout_s: 2 });
+  let during = '';
+  for (let i = 0; i < 20 && !during.startsWith('⏳'); i++) { await new Promise((r) => setTimeout(r, 100)); during = await chip(); }
+  const t = await pending;
+  assert(t.isError && /Timed out after 2 s/.test(text(t)), text(t));
+  assert(/^⏳ Waiting for "never shows up" · [12] s · Claude · /u.test(during), `chip while waiting: ${during}`);
+  const after = await chip();
+  assert(!after.startsWith('⏳'), `chip after the wait: ${after}`);
+  const log = await sw.evaluate(async () => (await chrome.storage.session.get('activity')).activity || []);
+  assert(log.some((e) => e.tool === 'wait_for' && /never shows up.*up to 2 s/.test(e.summary)), JSON.stringify(log.slice(0, 3)));
 });
 
 await check('downloads lists the file a click downloaded, with its path', async () => {
