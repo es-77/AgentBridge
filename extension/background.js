@@ -216,9 +216,9 @@ async function titleGroup(sessionId, gid) {
   for (let i = 2; others.has(title); i++) title = `${base} ${i}`;
   const pw = pageWaits.get(sessionId);
   if (pw) {
-    // wait_for: say what the agent is waiting for on the page and how long it will wait at most.
+    // wait_for: the seconds left and what it waits for, first, because Chrome cuts long chip names short.
     const left = Math.max(0, Math.ceil((pw.until - Date.now()) / 1000));
-    title = `⏳ Waiting for ${pw.what} · ${left} s · ${title}`;
+    title = `⏳ ${left}s ${pw.what} · ${title}`;
   } else if (s.statusIcons) {
     const st = sessionState(sessionId, s);
     title = `${st === 'working' ? SPIN[frame % SPIN.length] : ICONS[st] || IDLE} ${title}`;
@@ -235,7 +235,7 @@ async function titleGroup(sessionId, gid) {
 const SPIN = ['◐', '◓', '◑', '◒'];
 const IDLE = '💤';
 const ICONS = { idle: IDLE, asking: '🔔', stopped: '⏸' };
-const bareTitle = (t = '') => t.replace(/^⏳ Waiting for .* · \d+ s · /u, '').replace(/^(?:[◐◓◑◒]|💤|🔔|⏸) /u, '');
+const bareTitle = (t = '') => t.replace(/^⏳ \d+s .*? · /u, '').replace(/^(?:[◐◓◑◒]|💤|🔔|⏸) /u, '');
 // sessionId -> { what, until } while a wait_for runs (shown on the chip, counting down).
 const pageWaits = new Map();
 const busy = new Map(); // sessionId -> { inflight, last }

@@ -471,7 +471,7 @@ await check('wait_for: text that appears later, an element that goes away, a cle
   for (let i = 0; i < 20 && !during.startsWith('⏳'); i++) { await new Promise((r) => setTimeout(r, 100)); during = await chip(); }
   const t = await pending;
   assert(t.isError && /Timed out after 2 s/.test(text(t)), text(t));
-  assert(/^⏳ Waiting for "never shows up" · [12] s · Claude · /u.test(during), `chip while waiting: ${during}`);
+  assert(/^⏳ [12]s "never shows up" · Claude · /u.test(during), `chip while waiting: ${during}`);
   const after = await chip();
   assert(!after.startsWith('⏳'), `chip after the wait: ${after}`);
   const log = await sw.evaluate(async () => (await chrome.storage.session.get('activity')).activity || []);
