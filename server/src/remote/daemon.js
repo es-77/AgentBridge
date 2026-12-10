@@ -27,11 +27,12 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
-import { REMOTE_PORT, REMOTE_ADMIN_PORT, REMOTE_FILE, EXTENSION_IDS, PROJECT_DIR, getToken } from '../config.js';
+import { REMOTE_PORT, REMOTE_ADMIN_PORT, REMOTE_FILE, REMOTE_APP_URL, EXTENSION_IDS, PROJECT_DIR, getToken } from '../config.js';
 import { agentKey, agentName } from '../agent.js';
 import { findTranscript, safeTranscript, readTranscript } from './transcript.js';
 
 const require = createRequire(import.meta.url);
+const webpush = require('web-push');
 const WEB_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'web');
 const AGENT_ICONS = path.join(PROJECT_DIR, 'extension', 'icons', 'agents');
 const TUNNEL_MODE = ['off', 'cloudflare', 'localhost.run'].includes(process.env.BRIDGE_REMOTE_TUNNEL) ? process.env.BRIDGE_REMOTE_TUNNEL : 'auto';
@@ -48,14 +49,17 @@ function load() {
   try { return JSON.parse(fs.readFileSync(REMOTE_FILE, 'utf8')); } catch { return {}; }
 }
 const state = { enabled: false, secret: rnd(), devices: [], ...load() };
+// The keys this computer signs its notifications with (VAPID). The phone subscribes with the public one; the private
+// one never leaves .remote.json (mode 600).
+if (!state.vapid?.publicKey || !state.vapid?.privateKey) state.vapid = webpush.generateVAPIDKeys();
 if (process.env.BRIDGE_REMOTE_ENABLE === '1') state.enabled = true; // started from the popup's switch, via the hub
 function save() {
-  const { enabled, secret, devices, quick } = state;
+  const { enabled, secret, devices, quick, vapid, lastHost } = state;
   // The live sessions too (id, folder, transcript), so a restarted service still lists them and can wake them.
   const live = [...sessions.values()]
     .filter((x) => x.kind === 'live' && !x.endedAt && Date.now() - (x.active || x.startedAt) < 3 * 24 * 3600 * 1000)
     .map(({ sid, agent, cwd, transcript, active }) => ({ sid, agent, cwd, transcript, active }));
-  fs.writeFileSync(REMOTE_FILE, JSON.stringify({ enabled, secret, devices, quick: quick || null, live: live.length ? live : state.live || [] }, null, 2) + '\n', { mode: 0o600 });
+  fs.writeFileSync(REMOTE_FILE, JSON.stringify({ enabled, secret, devices, quick: quick || null, vapid, lastHost: lastHost || '', live: live.length ? live : state.live || [] }, null, 2) + '\n', { mode: 0o600 });
 }
 let saveTimer = null;
 const saveSoon = () => { if (!saveTimer) saveTimer = setTimeout(() => { saveTimer = null; save(); }, 3000); };
@@ -164,14 +168,9 @@ function pushChat(s) {
 // conversation (same id, same transcript, full context) continues in the background, its reply shows on the phone,
 // and its permission prompts come to the phone (remote_permission, an MCP tool that only such a run has). The open
 // VS Code panel or terminal shows these turns after /resume.
-const CLAUDE_DIRS = [path.join(os.homedir(), '.local', 'bin'), path.join(os.homedir(), '.claude', 'local'), '/opt/homebrew/bin', '/usr/local/bin'];
 function claudeBin() {
   if (process.env.BRIDGE_CLAUDE) return fs.existsSync(process.env.BRIDGE_CLAUDE) ? process.env.BRIDGE_CLAUDE : '';
-  for (const d of [...(process.env.PATH || '').split(path.delimiter), ...CLAUDE_DIRS]) {
-    const f = d && path.join(d, process.platform === 'win32' ? 'claude.exe' : 'claude');
-    if (f && fs.existsSync(f)) return f;
-  }
-  return '';
+  return findBin('claude', [path.join(os.homedir(), '.local', 'bin'), path.join(os.homedir(), '.claude', 'local')]);
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const WAKE = process.env.BRIDGE_REMOTE_WAKE !== 'off';
@@ -205,6 +204,7 @@ function wake(s) {
   const text = s.queue.map((m) => m.text).join('\n\n');
   for (const m of s.queue) m.delivered = true;
   s.queue = [];
+  s.phoneTurn = true;
   // A clean environment: none of the Claude Code session this service was started from (it would refuse to run
   // "inside" it), and BRIDGE_REMOTE_RUN, which gives this run's Chrome Bridge server the remote_permission tool and
   // lets its PostToolUse hook take phone messages mid-task.
@@ -213,7 +213,7 @@ function wake(s) {
   const args = ['-p', '--resume', s.sid, '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'mcp__chrome-bridge__remote_permission'];
   log('wake', s.sid, cwd);
   let p;
-  try { p = spawn(bin, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] }); } catch (e) {
+  try { p = spawnBin(bin, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] }); } catch (e) {
     note(s, `Couldn't wake this session: ${e.message}`);
     return pushChat(s);
   }
@@ -248,7 +248,9 @@ function wake(s) {
     if (result?.is_error || (code && !result)) {
       const why = (result?.result || errText || `exit code ${code}`).toString().trim().split('\n').slice(-3).join(' ').slice(0, 400);
       note(s, `The background run stopped with an error: ${why}`);
-    }
+      s.phoneTurn = false;
+      notify({ kind: 'error', title: liveTitle(s), body: `Stopped with an error: ${why}`.slice(0, 180), url: `?s=${encodeURIComponent(s.id)}`, tag: `reply-${s.sid.slice(0, 8)}` });
+    } else if (!s.queue.length) turnDone(s);
     log('wake done', s.sid, code);
     pushChat(s);
     if (s.queue.length) wake(s); // sent while it ran, after its last tool call
@@ -298,6 +300,47 @@ function unwatch(id) {
   pushSessions();
 }
 
+// ---------------------------------------------------------------- notifications (Web Push)
+// Sent from this computer straight to the phone's push service (Apple, Google, Mozilla, Microsoft), signed with this
+// computer's VAPID key and encrypted for that phone only. A phone that has the app open and on screen gets none.
+const PUSH_HOSTS = /(^|\.)(push\.apple\.com|googleapis\.com|mozilla\.com|notify\.windows\.com|push\.services\.mozilla\.com)$/;
+function pushOk(sub) {
+  try {
+    const u = new URL(sub.endpoint);
+    return u.protocol === 'https:' && PUSH_HOSTS.test(u.hostname) && typeof sub.keys?.p256dh === 'string' && typeof sub.keys?.auth === 'string';
+  } catch { return false; }
+}
+// Who the notifications say they are from (VAPID "subject"): the phone app's address, never a person's email.
+webpush.setVapidDetails(REMOTE_APP_URL.startsWith('https:') ? REMOTE_APP_URL : 'https://github.com/shayan2772/chrome-bridge', state.vapid.publicKey, state.vapid.privateKey);
+function notify(payload, { allTurnsOnly = false } = {}) {
+  if (!state.enabled) return;
+  const body = JSON.stringify(payload);
+  for (const dev of state.devices) {
+    if (!dev.push || (allTurnsOnly && !dev.allTurns)) continue;
+    const onScreen = [...phones].some((p) => p.deviceId === dev.id && p.visible);
+    if (onScreen && payload.kind !== 'address') continue;
+    if (process.env.BRIDGE_REMOTE_PUSH_LOG) { // tests: record instead of sending
+      fs.appendFileSync(process.env.BRIDGE_REMOTE_PUSH_LOG, JSON.stringify({ device: dev.id, ...payload }) + '\n');
+      continue;
+    }
+    webpush.sendNotification(dev.push, body, { TTL: 6 * 3600, urgency: payload.kind === 'ask' ? 'high' : 'normal', topic: payload.tag?.replace(/[^\w-]/g, '').slice(0, 32) || undefined })
+      .catch((e) => {
+        log('push failed', dev.id, e.statusCode, e.body || e.message);
+        if (e.statusCode === 404 || e.statusCode === 410) { delete dev.push; save(); } // the phone unsubscribed
+      });
+  }
+}
+const lastReply = (s) => [...refreshChat(s)].reverse().find((i) => i.role === 'agent')?.text || '';
+const plainText = (t) => String(t || '').replace(/```[\s\S]*?```/g, ' ').replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim();
+// A session finished a turn: tell the phone if the turn answered a message from it (or if it wants every turn).
+function turnDone(s) {
+  const fromPhone = s.phoneTurn;
+  s.phoneTurn = false;
+  const text = plainText(lastReply(s)).slice(0, 180) || 'Finished.';
+  notify({ kind: 'reply', title: liveTitle(s), body: text, url: `?s=${encodeURIComponent(s.id)}`, tag: `reply-${s.sid.slice(0, 8)}` },
+    { allTurnsOnly: !fromPhone });
+}
+
 function endHold(s, payload) {
   const h = s.hold;
   if (!h) return;
@@ -309,6 +352,7 @@ function endHold(s, payload) {
 }
 // Give the queued phone messages to the session's waiting Stop hook; Claude takes them as its next instruction.
 function deliver(s, h) {
+  s.phoneTurn = true;
   const text = s.queue.map((m) => m.text).join('\n\n');
   for (const m of s.queue) m.delivered = true;
   s.queue = [];
@@ -353,14 +397,36 @@ const tunnel = { url: '', status: 'off', error: '', provider: '', proc: null, re
 let tunnelGen = 0; // bumped by every stop, so steps of an older attempt give up
 let cfFails = 0;
 let cfMissing = false;
-const BIN_DIRS = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin'];
-function findBin(name) {
-  if (name.includes('/')) return fs.existsSync(name) ? name : '';
-  for (const d of [...(process.env.PATH || '').split(path.delimiter), ...BIN_DIRS]) {
-    if (d && fs.existsSync(path.join(d, name))) return path.join(d, name);
+// Where programs live beyond PATH (services started from an editor often get a short PATH): Homebrew and the usual
+// Linux places, and on Windows cloudflared's installer folder, winget's links, npm's global folder and OpenSSH.
+const WIN = process.platform === 'win32';
+const penv = process.env;
+const BIN_DIRS = WIN
+  ? [penv.ProgramFiles && path.join(penv.ProgramFiles, 'cloudflared'), penv['ProgramFiles(x86)'] && path.join(penv['ProgramFiles(x86)'], 'cloudflared'),
+    penv.LOCALAPPDATA && path.join(penv.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links'), penv.APPDATA && path.join(penv.APPDATA, 'npm'),
+    penv.SystemRoot && path.join(penv.SystemRoot, 'System32', 'OpenSSH'), path.join(os.homedir(), '.local', 'bin')].filter(Boolean)
+  : ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/snap/bin', path.join(os.homedir(), '.local', 'bin')];
+// Windows programs end in .exe (or .cmd for npm-installed ones); elsewhere the bare name.
+const EXTS = WIN ? ['.exe', '.cmd', '.bat', ''] : [''];
+function findBin(name, extraDirs = []) {
+  if (name.includes('/') || name.includes('\\')) return fs.existsSync(name) ? name : '';
+  for (const d of [...(penv.PATH || '').split(path.delimiter), ...extraDirs, ...BIN_DIRS]) {
+    for (const ext of EXTS) {
+      const f = d && path.join(d, name + ext);
+      if (f && fs.existsSync(f) && fs.statSync(f).isFile()) return f;
+    }
   }
   return '';
 }
+// Start a program found by findBin. A .cmd/.bat needs a shell on Windows (Node refuses otherwise); the arguments
+// passed here are always our own (ids, flags), never text from the phone, which goes in on stdin.
+// A .js/.mjs file (BRIDGE_CLAUDE pointing at a script, as the tests do) runs with this Node.
+function spawnBin(bin, args, opts) {
+  if (/\.m?js$/i.test(bin)) return spawn(process.execPath, [bin, ...args], opts);
+  return spawn(bin, args, { ...opts, shell: WIN && /\.(cmd|bat)$/i.test(bin) });
+}
+// An empty home for the tunnel programs, so the user's own ~/.cloudflared and ~/.ssh are never read.
+const tempHome = (home) => ({ ...penv, HOME: home, ...(WIN ? { USERPROFILE: home } : {}) });
 const nextProvider = () => (TUNNEL_MODE !== 'auto' ? TUNNEL_MODE : cfMissing || cfFails >= 2 ? 'localhost.run' : 'cloudflare');
 
 async function startTunnel() {
@@ -400,10 +466,19 @@ function tunnelUp(gen, url) {
   tunnel.error = '';
   if (tunnel.provider === 'cloudflare') cfFails = 0;
   log('tunnel', tunnel.provider, url);
+  // A new address: tell every phone that has notifications on, inside the (encrypted) notification itself, so the
+  // installed app switches to it by itself. Nothing to do the first time, or when the address is the same as before.
+  const host = tunnelHost();
+  if (host && host !== state.lastHost) {
+    const had = state.lastHost;
+    state.lastHost = host;
+    save();
+    if (had) notify({ kind: 'address', host, title: 'Chrome Bridge reconnected', body: 'Your computer has a new address. The app has switched to it.', tag: 'address' });
+  }
 }
 // Run a tunnel program; lines go to onLine; when it ends, the attempt has failed (a stop bumps the generation first).
 function runTunnel(gen, bin, args, onLine, home) {
-  const proc = spawn(bin, args, { env: { ...process.env, HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const proc = spawnBin(bin, args, { env: tempHome(home), stdio: ['ignore', 'pipe', 'pipe'] });
   tunnel.proc = proc;
   let last = '';
   const read = (chunk) => { for (const l of String(chunk).split('\n')) if (l.trim()) { last = l.trim(); onLine(l); } };
@@ -463,7 +538,7 @@ function startLocalhostRun(gen) {
   tunnel.error = 'Connecting to localhost.run';
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-bridge-lhr-'));
   runTunnel(gen, ssh, [
-    '-F', '/dev/null', '-T', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=30',
+    '-F', os.devNull, '-T', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=30',
     '-o', 'ServerAliveCountMax=3', '-o', 'StrictHostKeyChecking=accept-new', '-o', `UserKnownHostsFile=${path.join(home, 'known_hosts')}`,
     '-o', 'PubkeyAuthentication=no', '-o', 'IdentitiesOnly=yes', // never offers the user's own ssh keys
     '-R', `80:127.0.0.1:${REMOTE_PORT}`, 'nokey@localhost.run',
@@ -480,12 +555,16 @@ function stopTunnel() {
   cfFails = 0;
   if (p) p.kill();
 }
-const link = () => (tunnel.url ? `${tunnel.url}/#k=${state.secret}` : '');
+// The link the popup shows and the QR holds. With the phone app (REMOTE_APP_URL): the app's fixed address, with this
+// computer's tunnel address and the secret in the #fragment (a fragment never reaches GitHub or any server).
+// Without it: the page the tunnel itself serves.
+const tunnelHost = () => { try { return new URL(tunnel.url).host; } catch { return ''; } };
+const link = () => (!tunnel.url ? '' : REMOTE_APP_URL ? `${REMOTE_APP_URL}#h=${tunnelHost()}&k=${state.secret}` : `${tunnel.url}/#k=${state.secret}`);
 
 // ---------------------------------------------------------------- phone side (REMOTE_PORT)
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const VENDOR = {
-  '/vendor/xterm.js': require.resolve('@xterm/xterm/lib/xterm.js'),
+  '/vendor/xterm.js': require.resolve('@xterm/xterm/lib/xterm.js'), // the phone app's build copies these too
   '/vendor/xterm.css': require.resolve('@xterm/xterm/css/xterm.css'),
 };
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
@@ -504,15 +583,26 @@ const phoneHttp = http.createServer((req, res) => {
   let file = url.pathname === '/' ? path.join(WEB_DIR, 'index.html') : VENDOR[url.pathname];
   const logo = /^\/agents\/([a-z]+)\.svg$/.exec(url.pathname); // the extension's agent logos
   if (logo) file = path.join(AGENT_ICONS, `${logo[1]}.svg`);
-  if (!file && /^\/[a-z0-9-]+\.(js|css|svg)$/.test(url.pathname)) file = path.join(WEB_DIR, url.pathname.slice(1));
+  if (!file && /^\/[a-z0-9-]+\.(js|css|svg|png|webmanifest)$/.test(url.pathname)) file = path.join(WEB_DIR, url.pathname.slice(1));
   if (!file || !fs.existsSync(file) || req.method !== 'GET') { res.writeHead(404); return res.end(); }
+  // The agents' logos are also shown by the phone app on its own address (GitHub Pages).
   res.writeHead(200, {
     'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'content-security-policy': CSP,
+    ...(logo ? { 'cross-origin-resource-policy': 'cross-origin' } : {}),
     'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cache-control': 'no-store',
   });
   fs.createReadStream(file).pipe(res);
 });
-const phoneWss = new WebSocketServer({ server: phoneHttp, path: '/ws', maxPayload: 256 * 1024 });
+// Only this tunnel's own page and the phone app may open the socket (the secret and the device token are still needed).
+const APP_ORIGIN = REMOTE_APP_URL ? new URL(REMOTE_APP_URL).origin : '';
+const phoneWss = new WebSocketServer({
+  server: phoneHttp, path: '/ws', maxPayload: 256 * 1024,
+  verifyClient: ({ req }) => {
+    const origin = req.headers.origin;
+    if (!origin || origin === APP_ORIGIN) return true;
+    try { return new URL(origin).host === req.headers.host; } catch { return false; }
+  },
+});
 phoneWss.on('connection', (ws, req) => {
   const ip = clientIp(req);
   ws.authed = false;
@@ -551,6 +641,17 @@ phoneWss.on('connection', (ws, req) => {
     } else if (live && m.type === 'control') {
       live.released = false;
       pushSessions();
+    } else if (m.type === 'push') {
+      // This phone's notification subscription (its browser's push service address and keys), or null to stop.
+      const dev = state.devices.find((d) => d.id === ws.deviceId);
+      if (!dev) return;
+      if (m.sub === null) delete dev.push;
+      else if (pushOk(m.sub)) dev.push = { endpoint: m.sub.endpoint, keys: { p256dh: m.sub.keys.p256dh, auth: m.sub.keys.auth } };
+      if (typeof m.allTurns === 'boolean') dev.allTurns = m.allTurns;
+      save();
+      send(ws, { type: 'push-state', on: !!dev.push, allTurns: !!dev.allTurns });
+    } else if (m.type === 'visible') {
+      ws.visible = m.on === true;
     } else if (m.type === 'close') {
       const before = ws.open;
       ws.open = null;
@@ -573,6 +674,7 @@ function hello(ws, m, ip, kill) {
   const dev = state.devices.find((d) => d.id === m.device?.id);
   if (dev && typeof m.device?.token === 'string' && hash(m.device.token) === dev.tokenHash) {
     dev.lastSeen = Date.now(); save();
+    ws.deviceId = dev.id;
     return ready(ws, kill);
   }
   if (pending.size >= 5) return ws.close(4429, 'too many pairing requests');
@@ -587,8 +689,10 @@ function hello(ws, m, ip, kill) {
 function ready(ws, kill) {
   clearTimeout(kill);
   ws.authed = true;
+  ws.visible = true;
   phones.add(ws);
-  send(ws, { type: 'ready' });
+  const dev = state.devices.find((d) => d.id === ws.deviceId);
+  send(ws, { type: 'ready', vapidKey: state.vapid.publicKey, push: !!dev?.push, allTurns: !!dev?.allTurns });
   send(ws, { type: 'sessions', list: sessionList() });
 }
 
@@ -619,7 +723,8 @@ async function status() {
     link: l, qr: l ? await QRCode.toString(l, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) : '',
     sessions: sessionList(),
     pending: [...pending.values()].map(({ id, name, code, at }) => ({ id, name, code, at })),
-    devices: state.devices.map(({ id, name, approvedAt, lastSeen }) => ({ id, name, approvedAt, lastSeen })),
+    devices: state.devices.map(({ id, name, approvedAt, lastSeen, push }) => ({ id, name, approvedAt, lastSeen, notifications: !!push })),
+    app: REMOTE_APP_URL,
   };
 }
 
@@ -657,6 +762,7 @@ const adminHttp = http.createServer(async (req, res) => {
       state.devices.push({ id: p.deviceId, name: p.name, tokenHash: hash(token), approvedAt: Date.now(), lastSeen: Date.now() });
       save();
       send(p.ws, { type: 'paired', token });
+      p.ws.deviceId = p.deviceId;
       ready(p.ws);
       return json(res, 200, await status(), req);
     }
@@ -713,6 +819,7 @@ const adminHttp = http.createServer(async (req, res) => {
       s.status = 'asking';
       s.active = Date.now();
       pushChat(s);
+      notify({ kind: 'ask', title: `${liveTitle(s)} needs your OK`, body: a.text, url: `?s=${encodeURIComponent(s.id)}`, tag: `ask-${a.id}` });
       return;
     }
     case 'POST /take': {
@@ -724,6 +831,7 @@ const adminHttp = http.createServer(async (req, res) => {
       const text = s.queue.map((m) => m.text).join('\n\n');
       for (const m of s.queue) m.delivered = true;
       s.queue = [];
+      s.phoneTurn = true;
       s.active = Date.now();
       json(res, 200, { message: text }, req);
       return pushChat(s);
@@ -738,7 +846,11 @@ const adminHttp = http.createServer(async (req, res) => {
         saveSoon();
         if (body.event === 'prompt') { s.status = 'working'; s.idleConfirmed = false; }
         else if (body.state === 'asking') s.status = 'asking';
-        else if (body.state === 'idle') { s.status = 'idle'; s.idleConfirmed = true; }
+        else if (body.state === 'idle') {
+          s.status = 'idle';
+          s.idleConfirmed = true;
+          if (body.event === 'stop' && !s.runner && !s.queue.length) setTimeout(() => turnDone(s), 300); // after the transcript has the reply
+        }
         pushChat(s);
         return json(res, 200, { hold: !!body.hold && state.enabled && !s.released && (phoneOpen(s) || s.queue.length > 0) }, req);
       }

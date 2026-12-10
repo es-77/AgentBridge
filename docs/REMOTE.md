@@ -4,7 +4,9 @@
 
 Follow your Claude Code sessions from any phone browser and send them messages. These are the sessions you
 already have open, in VS Code or a terminal; you don't start new ones. No Claude or other account is needed on
-the phone, there's no app to install, and there's no command to run: switch it on in the Chrome Bridge popup.
+the phone, and there's no command to run: switch it on in the Chrome Bridge popup. It works in the phone's
+browser; add it to the Home Screen and it becomes an app that sends you notifications. Your computer can run
+macOS, Windows or Linux.
 
 ![Switch on Remote access in the popup and scan the QR, see every open session, read the reply and answer it](images/remote.webp)
 
@@ -22,15 +24,18 @@ the phone, there's no app to install, and there's no command to run: switch it o
    are already open pick the new limit up without a restart (checked with Claude Code 2.1.334). The new
    PostToolUse hook, for messages sent while Claude works, reaches sessions started after it was installed.
 2. **Optional, [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)**
-   (`brew install cloudflared` on a Mac). It makes the free `https://….trycloudflare.com` address your phone opens.
-   No Cloudflare account is needed. Without cloudflared, Chrome Bridge falls back to
-   [localhost.run](https://localhost.run) over `ssh`, which every Mac already has (also free, no account).
+   (`brew install cloudflared` on a Mac, `winget install --id Cloudflare.cloudflared` on Windows, Cloudflare's
+   package for your distribution on Linux). It makes the free `https://….trycloudflare.com` address the phone
+   talks to. No Cloudflare account is needed. Without cloudflared, Chrome Bridge falls back to
+   [localhost.run](https://localhost.run) over `ssh`, which macOS, Windows 10/11 and most Linux systems already
+   have (also free, no account).
 
 ## Use it
 
 1. Open the Chrome Bridge popup and switch on **Remote access**. Any open agent session's Chrome Bridge server
    starts the remote service; nothing to run by hand.
-2. Press **QR** or **Copy link** and open the link on your phone.
+2. Press **QR** or **Copy link** and open the link on your phone. It opens the phone app at
+   `shayan2772.github.io/chrome-bridge`, and the link tells it where your computer is.
 3. The first time, the phone shows a 4-digit code. Check that the popup shows the same code, then press
    **Allow**. After that the phone reconnects by itself.
 
@@ -39,6 +44,25 @@ VS Code, so you can tell which is which), its status and its last reply. If it w
 the group's name shows underneath. Open one to read the conversation and send a message. Claude's replies show with their formatting (bold,
 lists, code, tables, links); the phone page builds them as plain page elements, so a reply can never add script
 to it.
+
+### Notifications and the phone app
+
+The phone page is a small web app. Add it to the Home Screen to get notifications:
+
+- **iPhone (iOS 16.4 or later):** open the link in Safari, then Share → **Add to Home Screen**. Open the app from
+  the Home Screen and press **Turn on** under Notifications. Apple sends notifications only to Home Screen apps.
+- **Android:** Chrome offers **Install app**, or press **Turn on** right in the browser.
+
+You get a notification when a session needs your OK (a permission prompt) and when Claude replies to a message
+you sent from the phone; a background run that stops with an error tells you too. **Also when any session
+finishes** adds every finished turn. A phone that has the app open on screen gets none, since it already shows it.
+
+Notifications go from your computer straight to the phone's own push service (Apple, Google, Mozilla or
+Microsoft), signed with a key made on your computer and encrypted for that phone. No server of ours is involved.
+
+**A new address finds the app by itself.** When the computer gets a new tunnel address (after a restart, say), it
+sends the new address inside a notification, and the app connects to it with no new link and no new pairing. That
+needs notifications on. Otherwise, take the new link from the popup.
 
 ### How a message reaches a session
 
@@ -112,8 +136,15 @@ It runs in your terminal exactly as before. On the phone it gets a **Terminal** 
 - **Only the phone side is exposed.** The tunnel reaches one port (8766) that serves the phone page and its
   WebSocket. The admin side (8767: approve, revoke, the hooks, the wrappers) answers only this computer's local
   token and the extension. It refuses anything that came through Cloudflare.
-- **The secret stays out of logs.** It travels in the `#k=` part of the link, which browsers don't send to the
-  server. The phone page keeps it and removes it from the address bar.
+- **The secret stays out of logs.** It travels in the `#…` part of the link (`#h=<address>&k=<secret>`), which
+  browsers never send to any server, so neither GitHub nor the tunnel sees it in a request. The phone app keeps
+  the secret on the phone.
+- **The phone app is static files.** GitHub Pages serves the same page that is in `server/src/remote/web/`, built
+  by `.github/workflows/pages.yml`. It holds no data; everything goes straight between the phone and your
+  computer. The computer's socket accepts only its own tunnel page and that app's site.
+- **Notifications** carry the session's title and the start of the reply (up to 180 characters), end-to-end
+  encrypted for the phone, as Web Push requires. Only addresses at the known push services are accepted. The
+  signing key is kept in `server/.remote.json`.
 - **The tunnel** carries the page and its WebSocket over HTTPS, and Cloudflare or localhost.run end the HTTPS, as
   with any tunnel. Neither needs an account. The localhost.run connection never offers your own ssh keys.
 - Transcripts are read only from Claude Code's own folder (`~/.claude/projects`). State is kept in
@@ -127,8 +158,9 @@ Anyone holding an approved phone can instruct your agents, so remove phones you 
 - **Getting an address can take a minute.** Cloudflare's free service is sometimes slow; Chrome Bridge waits up to
   90 s, retries, and after two failures switches to localhost.run. The popup says what it is doing.
 - **The address can change.** Chrome Bridge reuses its Cloudflare address after a restart while Cloudflare still
-  accepts it; otherwise you get a new one, and localhost.run's free addresses change now and then. A new address is
-  a new site to the phone's browser, so it asks to pair again. Take the new link from the popup.
+  accepts it; otherwise you get a new one, and localhost.run's free addresses change now and then. With
+  notifications on, the app gets the new address by itself. Otherwise take the new link from the popup; the
+  phone stays paired.
 - Remote access stays on across restarts. The first agent session that starts brings it back.
 - Both are free services with no uptime promise: fine for personal use.
 
@@ -145,3 +177,8 @@ Anyone holding an approved phone can instruct your agents, so remove phones you 
 | Starting it from the hub | on | `BRIDGE_REMOTE_AUTOSTART=off` |
 | Waking idle sessions | on | `BRIDGE_REMOTE_WAKE=off` |
 | Waiting while the phone has a session open | off | `BRIDGE_REMOTE_HOLD=on` |
+| The phone app the link opens | `https://shayan2772.github.io/chrome-bridge/` | `BRIDGE_REMOTE_APP=<your Pages address>`, or `off` to serve the page from the tunnel only (no notifications on iPhone, a new link per address) |
+
+**Your own copy of the app (forks):** in your fork, Settings → Pages → Source: **GitHub Actions**, push to `main`,
+and set `BRIDGE_REMOTE_APP` to `https://<you>.github.io/chrome-bridge/`. `cd server && npm run build-app` builds
+the same files locally into `app-dist/`.

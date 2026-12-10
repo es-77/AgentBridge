@@ -14,7 +14,7 @@ other people find it.
 - 🫥 **Never takes over your screen:** it works in a background tab while you keep working
 - 🙋 **Hands you logins and CAPTCHAs:** a blinking chip and a **Done** button
 - 🔔 **Tells you when it's your turn:** a notification with a chime when an agent needs you
-- 📱 **Chat with your open sessions from your phone:** message any Claude Code session running in VS Code or a terminal and get Claude's reply on the phone. No Claude login, app or account there, and your computer is never blocked ([how](docs/REMOTE.md))
+- 📱 **Chat with your open sessions from your phone:** message any Claude Code session running in VS Code or a terminal and get Claude's reply on the phone, with a notification when it answers or needs your OK. No Claude login or account there, and your computer is never blocked. Works with a Mac, Windows or Linux computer ([how](docs/REMOTE.md))
 - ⚡ **Fast:** about 0.3 s per click, with the screenshot included
 - 🔍 **Sees iframes and shadow DOM:** element refs keep working after React re-renders
 - 🧰 **25 tools:** the Claude in Chrome set, plus tables, PDFs, downloads and device emulation
@@ -42,7 +42,7 @@ The one thing Chrome makes you do yourself: in `chrome://extensions` (setup open
 click **Load unpacked** and pick the `extension/` folder (setup copies its path). Pin the orange icon.
 
 Then start a new Claude Code session and ask in plain words: *"use chrome-bridge to open wikipedia.org and search
-for Lahore"*. On Windows, or to set things up by hand, see [docs/SETUP.md](docs/SETUP.md).
+for Lahore"*. On Windows, run `setup.cmd` instead of `./setup.sh`. To set things up by hand, see [docs/SETUP.md](docs/SETUP.md).
 
 ## When it needs you
 
@@ -71,8 +71,11 @@ Leave your desk and keep chatting with Claude:
   - An idle session is woken right away and carries on in the same conversation, with its full context. Its
     permission prompts come to the phone with **Allow** and **Deny**.
 - **Nothing gets stuck.** No session waits for the phone, so you can always type on the computer too.
+- **Notifications.** Add the page to your Home Screen and press **Turn on**: you hear about a permission prompt
+  or a reply even with the phone locked. When the computer's address changes, the app gets the new one inside a
+  notification and reconnects by itself.
 - **Free and automatic.** A free Cloudflare address with no account, or localhost.run if cloudflared isn't
-  installed.
+  installed. The phone app is a static page on GitHub Pages; your messages never pass through it.
 
 Good to know: when the phone wakes an idle session, those turns show in its VS Code panel after you reopen it
 there with `/resume`. Use one place at a time for a session.

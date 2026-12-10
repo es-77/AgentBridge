@@ -6,9 +6,16 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#ffffff">
 <title>Chrome Bridge Remote</title>
-<link rel="icon" href="/favicon.svg">
-<link rel="stylesheet" href="/vendor/xterm.css">
-<link rel="stylesheet" href="/style.css">
+<!-- Relative paths: the same files are served by the computer's tunnel (/) and by the phone app's address (/chrome-bridge/). -->
+<link rel="icon" href="favicon.svg">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Chrome Bridge">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="stylesheet" href="vendor/xterm.css">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="bar">
@@ -27,6 +34,12 @@
 
   <!-- Session list -->
   <section id="v-list" hidden>
+    <!-- Notifications: turn on, or how to get them (on an iPhone, from the Home Screen app only) -->
+    <div id="notif" class="notif" hidden>
+      <span id="notif-text"></span>
+      <button id="notif-btn" type="button"></button>
+      <label id="notif-all" hidden><input type="checkbox" id="notif-all-box"> Also when any session finishes</label>
+    </div>
     <ul id="sessions" class="cards"></ul>
     <div id="empty" class="empty" hidden>
       <div class="big">⌁</div>
@@ -58,7 +71,7 @@
     </footer>
   </section>
 </main>
-<script src="/vendor/xterm.js"></script>
-<script src="/app.js"></script>
+<script src="vendor/xterm.js"></script>
+<script src="app.js"></script>
 </body>
 </html>
