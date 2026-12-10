@@ -72,6 +72,7 @@ function publicSession(s) {
   return {
     id: s.id, kind: live ? 'live' : 'terminal', agent: s.agent, agentName: agentName(s.agent),
     title: live ? liveTitle(s) : s.title, folder: path.basename(s.cwd || ''),
+    chrome: live && browserNames.get(s.sid)?.name !== liveTitle(s) ? browserNames.get(s.sid)?.name || '' : '',
     logo: /^[a-z]+$/.test(s.agent) && fs.existsSync(path.join(AGENT_ICONS, `${s.agent}.svg`)),
     status: live && s.hold ? 'waiting' : s.status, cols: s.cols, rows: s.rows, startedAt: s.startedAt, endedAt: s.endedAt || null,
     last: last ? last.text.slice(0, 140) : '', active: s.active || s.startedAt,
@@ -128,9 +129,10 @@ for (const x of Array.isArray(state.live) ? state.live : []) {
   refreshChat(s);
 }
 const note = (s, text) => { s.notes.push({ role: 'system', text, at: Date.now() }); s.notes = s.notes.slice(-20); };
+// The same title VS Code shows on the session's tab (and /resume lists), so the phone and the computer agree. The
+// agent shows as the logo next to it. The Chrome tab group's name, when the session has one, goes underneath.
 function liveTitle(s) {
-  const name = browserNames.get(s.sid)?.name || s.aiTitle || path.basename(s.cwd || '') || 'session';
-  return `${agentName(s.agent)} · ${name}`;
+  return s.aiTitle || browserNames.get(s.sid)?.name || path.basename(s.cwd || '') || `${agentName(s.agent)} session`;
 }
 // The chat: the transcript, plus messages sent from the phone that it doesn't show yet.
 function refreshChat(s) {

@@ -51,15 +51,18 @@ export function readTranscript(file, max = 80) {
   const lines = text.split('\n');
   if (partial) lines.shift(); // cut mid-line
   const items = [];
-  let title = '';
+  // The session's title as VS Code and /resume show it: a name you gave it (/rename) wins over the one Claude Code
+  // generates. Both are written again and again, so the end of the file normally has them; if not, look at its start.
+  let aiTitle = '';
+  let customTitle = '';
   let cwd = '';
   let lastAssistant = null; // one reply can be split over several lines with the same message id
   for (const line of lines) {
     if (!line || line[0] !== '{') continue;
     let e;
     try { e = JSON.parse(line); } catch { continue; }
-    if (e.type === 'ai-title' && e.aiTitle) title = String(e.aiTitle);
-    else if (e.type === 'custom-title' && e.customTitle) title = String(e.customTitle);
+    if (e.type === 'ai-title' && e.aiTitle) aiTitle = String(e.aiTitle);
+    else if (e.type === 'custom-title' && e.customTitle) customTitle = String(e.customTitle);
     if (e.cwd) cwd = e.cwd;
     if (e.isSidechain) continue;
     const at = Date.parse(e.timestamp) || 0;
@@ -77,5 +80,31 @@ export function readTranscript(file, max = 80) {
       else { lastAssistant = { role: 'agent', text: t.slice(0, MAX_TEXT), at, mid: id }; items.push(lastAssistant); }
     }
   }
-  return { items: items.slice(-max).map(({ mid, ...i }) => i), title, cwd };
+  if (partial && !customTitle) {
+    const head = titlesIn(file, 0, 2 * 1024 * 1024);
+    customTitle = head.customTitle;
+    aiTitle = aiTitle || head.aiTitle;
+  }
+  return { items: items.slice(-max).map(({ mid, ...i }) => i), title: customTitle || aiTitle, cwd };
+}
+
+// The last titles in one stretch of a transcript (only the title lines are parsed).
+function titlesIn(file, start, length) {
+  const out = { aiTitle: '', customTitle: '' };
+  try {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const buf = Buffer.alloc(length);
+      const n = fs.readSync(fd, buf, 0, length, start);
+      for (const line of buf.subarray(0, n).toString('utf8').split('\n')) {
+        if (!line.includes('-title"')) continue;
+        try {
+          const e = JSON.parse(line);
+          if (e.type === 'ai-title' && e.aiTitle) out.aiTitle = String(e.aiTitle);
+          else if (e.type === 'custom-title' && e.customTitle) out.customTitle = String(e.customTitle);
+        } catch {}
+      }
+    } finally { fs.closeSync(fd); }
+  } catch {}
+  return out;
 }
