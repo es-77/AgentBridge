@@ -473,12 +473,12 @@ await check('downloads lists the file a click downloaded, with its path', async 
   await call(A, 'computer', { tabId: xTab, action: 'left_click', ref: refAny(tree, /link "Download the file"/) });
   const r = text(await call(A, 'downloads', { wait_s: 10 }));
   // Playwright's Chromium saves downloads under a random name; a normal Chrome keeps bridge-e2e.txt
-  assert(/\/file\.txt/.test(r) && /complete/.test(r) && /^- \//m.test(r), r);
+  assert(/\/file\.txt/.test(r) && /complete/.test(r) && /^- (\/|[A-Z]:\\)/m.test(r), r); // a full path, on Windows too
 });
 
 await check('save_pdf writes a real PDF under pdfs/', async () => {
   const r = text(await call(A, 'save_pdf', { tabId: xTab, filename: `e2e-${process.pid}` }));
-  const file = /: (\/.+\.pdf)$/m.exec(r)?.[1];
+  const file = /: ((?:\/|[A-Z]:\\).+\.pdf)$/m.exec(r)?.[1];
   assert(file && fs.readFileSync(file).subarray(0, 4).toString() === '%PDF', r);
   fs.rmSync(file);
 });
@@ -635,7 +635,8 @@ await check('popup: the Remote switch starts remote access with no command, and 
   pg.on('pageerror', (e) => errors.push(e.message));
   await pg.setViewportSize({ width: 360, height: 600 });
   await pg.goto(`chrome-extension://${id}/popup.html`);
-  await pg.locator('#rsub', { hasText: 'Off' }).waitFor({ timeout: 4000 });
+  // Windows takes a second or two to refuse a connection to a local port nobody listens on.
+  await pg.locator('#rsub', { hasText: 'Off' }).waitFor({ timeout: 15000 });
   try {
     // Not running: the switch asks the hub (an agent session's server) to start it, already on.
     await pg.click('#rswitch');
