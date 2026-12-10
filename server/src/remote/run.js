@@ -13,19 +13,29 @@ import { agentKey } from '../agent.js';
 
 export { admin, ensureDaemon };
 
-function onPath(cmd) {
-  if (cmd.includes('/')) return fs.existsSync(cmd);
-  return (process.env.PATH || '').split(path.delimiter).some((d) => d && fs.existsSync(path.join(d, cmd)));
+// The program to start, as a full path: a path as given, or the first match on PATH. On Windows a bare name is also
+// tried with each PATHEXT ending (claude → claude.exe or claude.cmd), as cmd.exe would.
+const WIN = process.platform === 'win32';
+export function resolveCmd(cmd) {
+  const exts = WIN ? ['', ...(process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)] : [''];
+  const file = (f) => { try { return fs.statSync(f).isFile(); } catch { return false; } };
+  const first = (base) => exts.map((e) => base + e).find(file) || null;
+  if (path.isAbsolute(cmd) || cmd.includes('/') || (WIN && cmd.includes('\\'))) return first(path.resolve(cmd));
+  for (const d of (process.env.PATH || '').split(path.delimiter)) if (d) { const hit = first(path.join(d, cmd)); if (hit) return hit; }
+  return null;
 }
 
 export async function run(cmd, args) {
   if (!cmd) { console.error('Usage: bridge run <agent> [args...]   e.g. bridge run claude'); process.exit(2); }
-  if (!onPath(cmd)) { console.error(`bridge: command not found: ${cmd}`); process.exit(127); }
+  const bin = resolveCmd(cmd);
+  if (!bin) { console.error(`bridge: command not found: ${cmd}`); process.exit(127); }
   await ensureDaemon().catch((e) => console.error(`bridge: remote access unavailable (${e.message}); running locally only.`));
 
   const id = crypto.randomBytes(6).toString('base64url');
   const tty = !!(process.stdin.isTTY && process.stdout.isTTY);
-  const p = pty.spawn(cmd, args, {
+  // Windows: a .cmd/.bat (an npm-installed agent) runs through cmd.exe; ConPTY starts only real programs.
+  const viaCmd = WIN && /\.(cmd|bat)$/i.test(bin);
+  const p = pty.spawn(viaCmd ? process.env.ComSpec || 'cmd.exe' : bin, viaCmd ? ['/d', '/s', '/c', bin, ...args] : args, {
     name: 'xterm-256color', cols: process.stdout.columns || 100, rows: process.stdout.rows || 30,
     cwd: process.cwd(), env: { ...process.env, BRIDGE_PTY: id },
   });
