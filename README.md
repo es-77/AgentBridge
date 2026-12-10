@@ -59,7 +59,7 @@ for Lahore"*. On Windows, run `setup.cmd` instead of `./setup.sh`. To set things
 | <img src="docs/images/popup.webp" width="300" alt="The extension popup: connected, agent sessions, pause switch and activity log"> | <img src="docs/images/popup-settings.webp" width="300" alt="Settings inside the popup"> |
 | Every agent session, with **Show** and **Stop**, plus a pause switch and the activity log | Six everyday settings, the rest under Advanced, saved automatically |
 
-**Group status:** ◐ working · ⏳ waiting for the page (what for, seconds left) · 💤 your turn · 🔔 asking for permission · ⏸ stopped · 🟠 needs you
+**Group status:** ◐ working · ⏳ waiting for the page (seconds left, what for) · 💤 your turn · 🔔 asking for permission · ⏸ stopped · 🟠 needs you
 
 ## Your sessions on your phone
 
