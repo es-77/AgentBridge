@@ -229,8 +229,8 @@ function renderRemote() {
     if (qrOpen) rows.push(el('div', { className: 'qr' }, el('img', { alt: 'QR code of the remote link', src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(remote.qr) })));
   }
   for (const d of remote.devices) {
-    const seen = d.lastSeen ? ` · ${ago(d.lastSeen)} ago` : '';
-    rows.push(el('div', { className: 'dev' }, el('span', { textContent: d.name }), el('small', { textContent: seen.slice(3) }),
+    const seen = d.online ? 'connected' : d.lastSeen ? `${ago(d.lastSeen)} ago` : '';
+    rows.push(el('div', { className: 'dev' }, el('span', { textContent: d.name + (d.notifications ? ' 🔔' : ''), title: d.notifications ? 'Notifications on' : '' }), el('small', { textContent: seen }),
       el('button', { className: 'btn quiet', textContent: 'Remove', title: 'This phone will have to be approved again', onclick: () => remoteAct('/revoke', { id: d.id }) })));
   }
   const rotate = el('button', { className: 'btn quiet', textContent: Date.now() - armedRotate < 4000 ? 'Click again to confirm' : 'New link' });

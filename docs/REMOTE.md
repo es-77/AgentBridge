@@ -135,6 +135,10 @@ It runs in your terminal exactly as before. On the phone it gets a **Terminal** 
   every phone and releases every waiting session.
 - **Two locks.** The link carries a long random secret, and every new phone must also be approved on the computer
   with a matching code. Approved phones get their own token; only its hash is stored.
+- **One entry per phone.** On an iPhone the Home Screen app and a Safari tab keep separate storage, so each pairs on
+  its own; the popup names them apart ("iPhone · Home Screen app", "iPhone · Safari"), marks the one that is
+  connected, and shows 🔔 on the one with notifications. A phone that pairs again under the same name (the app added
+  to the Home Screen again) replaces its old entry, as long as that one isn't connected.
 - **Lockout.** 8 wrong links from one address lock it out for 15 minutes.
 - **Only the phone side is exposed.** The tunnel reaches one port (8766) that serves the phone page and its
   WebSocket. The admin side (8767: approve, revoke, the hooks, the wrappers) answers only this computer's local

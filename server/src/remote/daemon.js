@@ -677,6 +677,8 @@ phoneWss.on('connection', (ws, req) => {
   ws.on('close', () => { phones.delete(ws); unwatch(ws.open); for (const [id, p] of pending) if (p.ws === ws) pending.delete(id); });
 });
 
+const cleanName = (n) => String(n || '').replace(/[^\w .·()/-]/g, '').slice(0, 40);
+const online = (id) => [...phones].some((p) => p.deviceId === id);
 function hello(ws, m, ip, kill) {
   if (m.type !== 'hello' || !state.enabled) return ws.close(4403, 'remote access is off');
   if (locked(ip)) return ws.close(4429, 'too many attempts');
@@ -686,14 +688,17 @@ function hello(ws, m, ip, kill) {
   }
   const dev = state.devices.find((d) => d.id === m.device?.id);
   if (dev && typeof m.device?.token === 'string' && hash(m.device.token) === dev.tokenHash) {
-    dev.lastSeen = Date.now(); save();
+    dev.lastSeen = Date.now();
+    const name = cleanName(m.device?.name);
+    if (name) dev.name = name; // e.g. an older app that said "Safari" for the Home Screen app
+    save();
     ws.deviceId = dev.id;
     return ready(ws, kill);
   }
   if (pending.size >= 5) return ws.close(4429, 'too many pairing requests');
   const id = rnd(9);
   const code = String(crypto.randomInt(1000, 10000));
-  const name = String(m.device?.name || 'Phone').replace(/[^\w .·()/-]/g, '').slice(0, 40) || 'Phone';
+  const name = cleanName(m.device?.name) || 'Phone';
   pending.set(id, { id, name, code, ip, ws, deviceId: String(m.device?.id || rnd(9)).slice(0, 40), at: Date.now() });
   ws.pairing = id;
   send(ws, { type: 'pairing', code });
@@ -736,7 +741,7 @@ async function status() {
     link: l, qr: l ? await QRCode.toString(l, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) : '',
     sessions: sessionList(),
     pending: [...pending.values()].map(({ id, name, code, at }) => ({ id, name, code, at })),
-    devices: state.devices.map(({ id, name, approvedAt, lastSeen, push }) => ({ id, name, approvedAt, lastSeen, notifications: !!push })),
+    devices: state.devices.map(({ id, name, approvedAt, lastSeen, push }) => ({ id, name, approvedAt, lastSeen, notifications: !!push, online: online(id) })),
     app: REMOTE_APP_URL,
   };
 }
@@ -771,7 +776,9 @@ const adminHttp = http.createServer(async (req, res) => {
       p.ws.pairing = null;
       if (url.pathname === '/deny') { p.ws.close(4403, 'denied on the computer'); return json(res, 200, await status(), req); }
       const token = rnd(32);
-      state.devices = state.devices.filter((d) => d.id !== p.deviceId);
+      // The same phone pairing again (the Home Screen app added again, the link opened in a new browser) replaces its
+      // old entry instead of piling up: entries with the same name that aren't connected right now go.
+      state.devices = state.devices.filter((d) => d.id !== p.deviceId && !(d.name === p.name && !online(d.id)));
       state.devices.push({ id: p.deviceId, name: p.name, tokenHash: hash(token), approvedAt: Date.now(), lastSeen: Date.now() });
       save();
       send(p.ws, { type: 'paired', token });

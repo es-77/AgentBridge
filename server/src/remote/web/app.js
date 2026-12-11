@@ -34,7 +34,8 @@
   const devName = () => {
     const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : 'Device';
     const br = /Edg\//.test(ua) ? 'Edge' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
-    return `${os} · ${br}`;
+    // On an iPhone the Home Screen app and a Safari tab keep separate storage, so they pair as two phones: say which.
+    return standalone ? `${os} · Home Screen app` : `${os} · ${br}`;
   };
 
   let ws = null;
