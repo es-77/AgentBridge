@@ -139,6 +139,10 @@ It runs in your terminal exactly as before. On the phone it gets a **Terminal** 
   its own; the popup names them apart ("iPhone · Home Screen app", "iPhone · Safari"), marks the one that is
   connected, and shows 🔔 on the one with notifications. A phone that pairs again under the same name (the app added
   to the Home Screen again) replaces its old entry, as long as that one isn't connected.
+- **Safari → Home Screen keeps the same phone.** Once a Safari tab is approved, its address carries that phone's id and
+  token, so "Add to Home Screen" saves them and the Home Screen app starts as the same approved phone, with no second
+  pairing. The app removes them from its own address on first start; they never leave the phone, and **Remove** in the
+  popup cancels them. (A web page can't read a hardware id such as the serial number: browsers block it.)
 - **Lockout.** 8 wrong links from one address lock it out for 15 minutes.
 - **Only the phone side is exposed.** The tunnel reaches one port (8766) that serves the phone page and its
   WebSocket. The admin side (8767: approve, revoke, the hooks, the wrappers) answers only this computer's local

@@ -26,6 +26,10 @@
   try { computer = JSON.parse(localStorage.getItem('cb-host')); } catch {}
   let dev = null;
   try { dev = JSON.parse(localStorage.getItem('cb-device')); } catch {}
+  // The Home Screen app starts with the identity of the Safari tab it was added from (carried in the saved address,
+  // see keepLink), so one phone is one approved phone, not two. Only for a copy that isn't paired yet.
+  const carried = /^([\w-]{1,40})\.([\w-]{16,128})$/.exec(hash.get('d') || '');
+  if (carried && !dev?.token) dev = { id: carried[1], token: carried[2] };
   if (!dev?.id) dev = { id: crypto.randomUUID(), token: '' };
   const saveDev = () => localStorage.setItem('cb-device', JSON.stringify(dev));
   saveDev();
@@ -61,8 +65,13 @@
     const p = new URLSearchParams(location.search);
     return { s: p.get('s'), tab: p.get('tab') === 'terminal' ? 'terminal' : 'chat' };
   };
+  // In a browser tab of the phone app's site, the address keeps the link (computer, secret, and once approved this
+  // phone's id and token): "Add to Home Screen" saves the address as it is, and the Home Screen app, which has its own
+  // storage on iOS, starts from it as the same phone. It stays on the phone; Remove in the popup cancels the token.
+  const keepLink = () => !standalone && !!k && !!computer?.host && computer.host !== location.host;
+  const linkHash = () => (keepLink() ? '#' + new URLSearchParams({ h: computer.host, k, ...(dev.token ? { d: `${dev.id}.${dev.token}` } : {}) }) : '');
   const go = (s, tab = 'chat', push = true) => {
-    history[push ? 'pushState' : 'replaceState'](null, '', s ? `?s=${encodeURIComponent(s)}&tab=${tab}` : location.pathname);
+    history[push ? 'pushState' : 'replaceState'](null, '', (s ? `?s=${encodeURIComponent(s)}&tab=${tab}` : location.pathname) + linkHash());
     render();
   };
   addEventListener('popstate', render);
@@ -374,6 +383,7 @@
       if (m.type === 'pairing') message('Approve this phone', `On your computer, open the Chrome Bridge popup. If it shows the same code, press Allow.`, m.code);
       else if (m.type === 'paired') { dev.token = m.token; saveDev(); }
       else if (m.type === 'ready') {
+        if (keepLink()) history.replaceState(null, '', location.pathname + location.search + linkHash());
         ready = true; retry = 0; $('net').classList.add('on');
         vapidKey = m.vapidKey; pushOn = !!m.push; allTurns = !!m.allTurns;
         send({ type: 'visible', on: document.visibilityState === 'visible' });
