@@ -220,7 +220,22 @@ try {
     assert(await next, 'the app did not move to the address the notification brought');
     await page.locator('#sessions li').first().waitFor({ timeout: 4000 });
     assert(!errors.length, `page errors: ${errors.join(' | ')}`);
+    // The Safari tab's address now carries this phone's identity, for "Add to Home Screen".
+    const saved = new URLSearchParams(new URL(page.url()).hash.slice(1));
+    assert(/^[\w-]+\.[\w-]+$/.test(saved.get('d') || ''), `no phone identity in the address: ${page.url()}`);
     await page.close();
+    // The Home Screen app (its own storage, as on iOS) opened from that address is the same phone: no pairing.
+    const before = (await admin('GET', '/status')).body.devices.length;
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await ctx.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => true }));
+    const home = await ctx.newPage();
+    await home.goto(`http://127.0.0.1:${APP}/#${saved}`);
+    await home.locator('#sessions li').first().waitFor({ timeout: 4000 });
+    assert(!home.url().includes('#'), `the Home Screen app kept the token in its address: ${home.url()}`);
+    const after = (await admin('GET', '/status')).body.devices;
+    assert(after.length === before, `the Home Screen app paired as a new phone: ${JSON.stringify(after.map((d) => d.name))}`);
+    assert(after.find((d) => d.id === saved.get('d').split('.')[0])?.name.endsWith('Home Screen app'), JSON.stringify(after));
+    await ctx.close();
   });
 
   // A Claude Code session started the usual way: only its hooks, no `bridge run`.
