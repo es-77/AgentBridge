@@ -80,7 +80,10 @@ While remote access is on:
   - Chrome Bridge runs `claude -p --resume <its session id>` in the session's folder. That is the same
     conversation, with the same id and full context, continued in the background, and Claude's reply shows on
     the phone.
-  - Its permission prompts come to the phone too, with **Allow** and **Deny**.
+  - It runs in the same permission mode as the session on the computer: a session in auto mode stays in auto mode,
+    so a task from the phone isn't stopped at every step. (Bypass permissions is the one exception: a run from the
+    phone falls back to asking.)
+  - Whatever that mode still asks about comes to the phone, with **Allow** and **Deny**.
   - The open VS Code panel or terminal doesn't show these turns until you reopen the session there with
     `/resume`. If you type in the old panel without reopening it, it carries on from before the phone turns.
 - **If a woken session is also typed into on the computer** at the same moment, two runs work on the same

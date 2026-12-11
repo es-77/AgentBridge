@@ -37,7 +37,8 @@ const SID2 = '22222222-3333-4444-8555-666666666666';
 const TRANSCRIPT2 = path.join(CLAUDE_HOME, 'projects', '-tmp-wake', `${SID2}.jsonl`);
 fs.mkdirSync(path.dirname(TRANSCRIPT2), { recursive: true });
 fs.writeFileSync(TRANSCRIPT2, [
-  { type: 'user', message: { role: 'user', content: 'Build the landing page' }, timestamp: new Date(t0).toISOString(), cwd: OUT, sessionId: SID2 },
+  // Started in auto mode in VS Code: a run woken from the phone must keep that mode.
+  { type: 'user', message: { role: 'user', content: 'Build the landing page' }, timestamp: new Date(t0).toISOString(), cwd: OUT, sessionId: SID2, entrypoint: 'claude-vscode', permissionMode: 'auto' },
   { type: 'assistant', message: { id: 'a1', role: 'assistant', content: [{ type: 'text', text: 'The landing page is done.' }] }, timestamp: new Date(t0 + 1000).toISOString() },
   { type: 'ai-title', aiTitle: 'Landing page', sessionId: SID2 },
 ].map((e) => JSON.stringify(e)).join('\n') + '\n');
@@ -337,7 +338,7 @@ try {
     await ph.waitFor((m) => m.type === 'sessions' && m.list.some((x) => x.id === wakeId && x.status === 'working' && x.woken));
     const chat = await ph.waitFor((m) => m.type === 'chat' && m.id === wakeId && m.items.some((i) => i.role === 'agent' && i.text.startsWith('Woken:')), 6000);
     const said = chat.items.find((i) => i.text.startsWith('Woken:')).text;
-    for (const want of [`resume=${SID2}`, `run=${SID2}`, 'nested=no', 'prompt-tool=true', `cwd=${fs.realpathSync(OUT)}`]) assert(said.includes(want), `${want} missing: ${said}`);
+    for (const want of [`resume=${SID2}`, `run=${SID2}`, 'nested=no', 'prompt-tool=true', 'mode=auto', `cwd=${fs.realpathSync(OUT)}`]) assert(said.includes(want), `${want} missing: ${said}`);
     assert(chat.items.some((i) => i.role === 'you' && i.text === 'add a footer' && !i.note), JSON.stringify(chat.items.slice(-3)));
     await ph.waitFor((m) => m.type === 'sessions' && m.list.some((x) => x.id === wakeId && x.status === 'idle' && !x.woken), 6000);
   });
@@ -358,7 +359,9 @@ try {
     const asked = await ph.waitFor((m) => m.type === 'chat' && m.id === wakeId && m.items.some((i) => i.role === 'ask' && i.ask && i.text.includes('npm run deploy')), 6000);
     await ph.waitFor((m) => m.type === 'sessions' && m.list.some((x) => x.id === wakeId && x.status === 'asking'));
     ph.send({ type: 'permission', id: wakeId, ask: asked.items.find((i) => i.ask).ask, allow: true });
-    await ph.waitFor((m) => m.type === 'chat' && m.id === wakeId && m.items.some((i) => i.role === 'agent' && i.text.endsWith('Deploy allowed.')), 6000);
+    const done = await ph.waitFor((m) => m.type === 'chat' && m.id === wakeId && m.items.some((i) => i.role === 'agent' && i.text.endsWith('Deploy allowed.')), 6000);
+    // Still auto: the first woken run's own turns (sdk-cli, its own mode) don't count as the session's choice.
+    assert(done.items.findLast((i) => i.text.endsWith('Deploy allowed.')).text.includes('mode=auto'), 'the second woken run lost auto mode');
   });
 
   await check('the permission ask and the reply to the phone\'s message arrive as notifications', async () => {
