@@ -416,6 +416,25 @@ try {
     } finally { env.BRIDGE_REMOTE_HOLD = keep; }
   });
 
+  await check('the same phone pairing again replaces its old entry; the list says which phone is connected', async () => {
+    const pairAs = async (id) => {
+      const p = phone({ k: secret(), device: { id, name: 'Pixel · Home Screen app' } });
+      const { code } = await p.waitFor((m) => m.type === 'pairing');
+      await admin('POST', '/approve', { id: (await admin('GET', '/status')).body.pending.find((x) => x.code === code).id });
+      await p.waitFor((m) => m.type === 'ready');
+      return p;
+    };
+    const first = await pairAs('dup-a');
+    assert((await admin('GET', '/status')).body.devices.find((d) => d.id === 'dup-a')?.online === true, 'a connected phone is not shown as connected');
+    first.ws.close();
+    await first.closed;
+    const second = await pairAs('dup-b');
+    const same = (await admin('GET', '/status')).body.devices.filter((d) => d.name === 'Pixel · Home Screen app');
+    assert(same.length === 1 && same[0].id === 'dup-b' && same[0].online, JSON.stringify(same));
+    second.ws.close();
+    await admin('POST', '/revoke', { id: 'dup-b' });
+  });
+
   await check('revoke makes a phone pair again; a new link stops the old one', async () => {
     await admin('POST', '/revoke', { id: 'd1' });
     const p = phone({ k: secret(), device: { id: 'd1', token } });
