@@ -12,7 +12,9 @@ for await (const d of process.stdin) prompt += d;
 const root = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects');
 const file = fs.readdirSync(root).map((d) => path.join(root, d, `${sid}.jsonl`)).find((f) => fs.existsSync(f));
 const add = (e) => fs.appendFileSync(file, JSON.stringify({ ...e, timestamp: new Date().toISOString(), sessionId: sid }) + '\n');
-add({ type: 'user', message: { role: 'user', content: prompt } });
+const mode = args.includes('--permission-mode') ? args[args.indexOf('--permission-mode') + 1] : 'default';
+// Claude Code marks a headless run's turns sdk-cli, with the mode that run had.
+add({ type: 'user', message: { role: 'user', content: prompt }, entrypoint: 'sdk-cli', permissionMode: mode });
 let extra = '';
 if (/permission/.test(prompt)) {
   const r = await fetch(`http://127.0.0.1:${process.env.BRIDGE_REMOTE_ADMIN_PORT}/permission`, {
@@ -22,6 +24,6 @@ if (/permission/.test(prompt)) {
   extra = r?.allow ? ' Deploy allowed.' : ' Deploy denied.';
 }
 const facts = [`resume=${sid}`, `run=${process.env.BRIDGE_REMOTE_RUN}`, `nested=${process.env.CLAUDECODE ? 'yes' : 'no'}`,
-  `prompt-tool=${args.includes('mcp__chrome-bridge__remote_permission')}`, `cwd=${process.cwd()}`].join(' ');
+  `prompt-tool=${args.includes('mcp__chrome-bridge__remote_permission')}`, `mode=${mode}`, `cwd=${process.cwd()}`].join(' ');
 add({ type: 'assistant', message: { id: `w${Date.now()}`, role: 'assistant', content: [{ type: 'text', text: `Woken: ${facts}.${extra}` }] } });
 process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'done' }) + '\n');

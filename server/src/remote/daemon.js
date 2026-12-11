@@ -58,7 +58,7 @@ function save() {
   // The live sessions too (id, folder, transcript), so a restarted service still lists them and can wake them.
   const live = [...sessions.values()]
     .filter((x) => x.kind === 'live' && !x.endedAt && Date.now() - (x.active || x.startedAt) < 3 * 24 * 3600 * 1000)
-    .map(({ sid, agent, cwd, transcript, active }) => ({ sid, agent, cwd, transcript, active }));
+    .map(({ sid, agent, cwd, transcript, active, mode }) => ({ sid, agent, cwd, transcript, active, mode: mode || '' }));
   fs.writeFileSync(REMOTE_FILE, JSON.stringify({ enabled, secret, devices, quick: quick || null, vapid, lastHost: lastHost || '', live: live.length ? live : state.live || [] }, null, 2) + '\n', { mode: 0o600 });
 }
 let saveTimer = null;
@@ -111,6 +111,13 @@ setInterval(() => {
 // ---------------------------------------------------------------- live sessions (hooks + transcript)
 const HOLD_POLL_MS = 25 * 1000; // one /hold request waits this long; the hook asks again until its own limit
 const browserNames = new Map(); // agent session id -> name of its tab group in Chrome ("instagram.com")
+// Modes a woken run takes over from its session. Bypass is left out on purpose: a run from the phone never skips
+// every check, even if the session on the computer does; it falls back to asking on the phone.
+const PHONE_MODES = new Set(['auto', 'acceptEdits', 'plan', 'dontAsk']);
+function runMode(s) {
+  const m = s.mode || s.tMode || '';
+  return PHONE_MODES.has(m) ? m : '';
+}
 const liveId = (sid) => `s-${String(sid).replace(/[^\w-]/g, '').slice(0, 64)}`;
 function liveSession(sid, agent = 'claude') {
   const id = liveId(sid);
@@ -130,6 +137,7 @@ for (const x of Array.isArray(state.live) ? state.live : []) {
   s.cwd = String(x.cwd || '');
   s.transcript = safeTranscript(x.transcript) || '';
   s.active = Number(x.active) || 0;
+  s.mode = PHONE_MODES.has(x.mode) ? x.mode : '';
   refreshChat(s);
 }
 const note = (s, text) => { s.notes.push({ role: 'system', text, at: Date.now() }); s.notes = s.notes.slice(-20); };
@@ -146,6 +154,7 @@ function refreshChat(s) {
       const r = readTranscript(s.transcript);
       s.aiTitle = r.title || s.aiTitle;
       s.cwd = s.cwd || r.cwd;
+      s.tMode = r.mode || s.tMode || '';
       s.chat = r.items;
     }
   }
@@ -211,7 +220,11 @@ function wake(s) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDECODE|CLAUDE_CODE_|BRIDGE_PTY|BRIDGE_REMOTE_RUN)/.test(k)));
   env.BRIDGE_REMOTE_RUN = s.sid;
   const args = ['-p', '--resume', s.sid, '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'mcp__chrome-bridge__remote_permission'];
-  log('wake', s.sid, cwd);
+  // The same permission mode as the session on the computer (auto mode stays auto), so a task from the phone isn't
+  // asked about at every step. Whatever that mode would still ask about comes to the phone.
+  const mode = runMode(s);
+  if (mode) args.push('--permission-mode', mode);
+  log('wake', s.sid, cwd, mode || 'default mode');
   let p;
   try { p = spawnBin(bin, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] }); } catch (e) {
     note(s, `Couldn't wake this session: ${e.message}`);
@@ -842,6 +855,7 @@ const adminHttp = http.createServer(async (req, res) => {
         const s = liveSession(body.session, agentKey(body.agent || 'claude'));
         if (body.transcript) s.transcript = safeTranscript(body.transcript) || s.transcript;
         if (body.cwd) s.cwd = String(body.cwd).slice(0, 500);
+        if (body.mode) s.mode = String(body.mode).slice(0, 40);
         s.active = Date.now();
         saveSoon();
         if (body.event === 'prompt') { s.status = 'working'; s.idleConfirmed = false; }

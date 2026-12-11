@@ -47,7 +47,7 @@ export function readTranscript(file, max = 80) {
       text = buf.toString('utf8');
       partial = start > 0;
     } finally { fs.closeSync(fd); }
-  } catch { return { items: [], title: '', cwd: '' }; }
+  } catch { return { items: [], title: '', cwd: '', mode: '' }; }
   const lines = text.split('\n');
   if (partial) lines.shift(); // cut mid-line
   const items = [];
@@ -56,6 +56,9 @@ export function readTranscript(file, max = 80) {
   let aiTitle = '';
   let customTitle = '';
   let cwd = '';
+  // The permission mode the user picked for this session (auto, acceptEdits, plan...), from its own turns: not from
+  // the background runs that remote access starts to wake it (entrypoint sdk-cli), which inherit it from here.
+  let mode = '';
   let lastAssistant = null; // one reply can be split over several lines with the same message id
   for (const line of lines) {
     if (!line || line[0] !== '{') continue;
@@ -66,6 +69,7 @@ export function readTranscript(file, max = 80) {
     if (e.cwd) cwd = e.cwd;
     if (e.isSidechain) continue;
     const at = Date.parse(e.timestamp) || 0;
+    if (e.type === 'user' && e.permissionMode && e.entrypoint !== 'sdk-cli') mode = String(e.permissionMode);
     if (e.type === 'user' && !e.isMeta) {
       const t = textOf(e.message?.content).trim();
       if (!t || NOISE.test(t)) continue;
@@ -85,7 +89,7 @@ export function readTranscript(file, max = 80) {
     customTitle = head.customTitle;
     aiTitle = aiTitle || head.aiTitle;
   }
-  return { items: items.slice(-max).map(({ mid, ...i }) => i), title: customTitle || aiTitle, cwd };
+  return { items: items.slice(-max).map(({ mid, ...i }) => i), title: customTitle || aiTitle, cwd, mode };
 }
 
 // The last titles in one stretch of a transcript (only the title lines are parsed).
