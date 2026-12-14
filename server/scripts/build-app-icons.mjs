@@ -13,9 +13,11 @@ const svg = fs.readFileSync(path.join(ROOT, 'extension/icons/icon.svg'), 'utf8')
 const browser = await chromium.launch();
 for (const [name, size] of [['icon-192.png', 192], ['icon-512.png', 512], ['apple-touch-icon.png', 180]]) {
   const page = await browser.newPage({ viewport: { width: size, height: size } });
-  // The logo's own gradient behind it, so its rounded corners don't show as black on a phone.
-  await page.setContent(`<html><body style="margin:0;width:${size}px;height:${size}px;background:linear-gradient(135deg,#fbbf24 0%,#ea580c 55%,#9a3412 100%);display:grid;place-items:center">
-    <div style="width:${size * 1.16}px;height:${size * 1.16}px">${svg.replace('<svg ', '<svg width="100%" height="100%" ')}</div></body></html>`);
+  // The logo's gradient fills the whole square and only the white mark is drawn on it: the phone rounds the corners,
+  // so the logo's own rounded tile would show as a second edge.
+  const mark = svg.replace(/<rect[^>]*\/>/g, '');
+  await page.setContent(`<html><body style="margin:0;width:${size}px;height:${size}px;background:linear-gradient(180deg,#ec4a25 0%,#bf2b1a 55%,#8c1219 100%);display:grid;place-items:center">
+    <div style="width:${size}px;height:${size}px">${mark.replace('<svg ', '<svg width="100%" height="100%" ')}</div></body></html>`);
   await page.screenshot({ path: path.join(OUT, name) });
   await page.close();
   console.log(`server/src/remote/web/${name}`);
