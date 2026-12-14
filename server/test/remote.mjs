@@ -202,7 +202,7 @@ try {
     // The site's root is the landing page now.
     const landing = await browser.newPage();
     await landing.goto(`http://127.0.0.1:${APP}/`);
-    assert(/drive/.test(await landing.locator('h1').innerText()) && !landing.url().includes('/app/'), `landing page: ${landing.url()}`);
+    assert(/Real Chrome/.test(await landing.locator('h1').innerText()) && !landing.url().includes('/app/'), `landing page: ${landing.url()}`);
     await landing.close();
     // An old link (the app used to be at the site's root, now the landing page) still reaches the app, link and all.
     await page.goto(`http://127.0.0.1:${APP}/#h=127.0.0.1:${PHONE}&k=${secret()}`);

@@ -40,8 +40,14 @@ for (const f of ['icon-192.png', 'icon-512.png']) fs.copyFileSync(path.join(web,
 
 // The landing page.
 copyDir(path.join(root, 'site'), out);
+copyDir(path.join(root, 'site', 'assets'), path.join(out, 'assets'));
 fs.copyFileSync(path.join(root, 'extension', 'icons', 'icon.svg'), path.join(out, 'logo.svg'));
+// The agent logos, with the near-white ones (drawn for the dark popup) made dark for the light page.
 copyDir(path.join(root, 'extension', 'icons', 'agents'), path.join(out, 'agents'));
+for (const f of fs.readdirSync(path.join(out, 'agents'))) {
+  const p = path.join(out, 'agents', f);
+  fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace(/#F4F4F5/gi, '#141414'));
+}
 const used = new Set([...fs.readFileSync(path.join(root, 'site', 'index.html'), 'utf8').matchAll(/images\/([\w-]+\.webp)/g)].map((m) => m[1]));
 copyDir(path.join(root, 'docs', 'images'), path.join(out, 'images'), (f) => used.has(f));
 
