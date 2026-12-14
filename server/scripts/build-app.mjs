@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -51,6 +52,15 @@ for (const f of fs.readdirSync(path.join(out, 'agents'))) {
 }
 const used = new Set([...fs.readFileSync(path.join(root, 'site', 'index.html'), 'utf8').matchAll(/images\/([\w-]+\.webp)/g)].map((m) => m[1]));
 copyDir(path.join(root, 'docs', 'images'), path.join(out, 'images'), (f) => used.has(f));
+
+// Every local file the landing page links gets ?v=<hash of its contents>. Pages lets browsers keep files for 10 minutes,
+// so without it a new page can load with the old stylesheet and fall apart.
+const page = path.join(out, 'index.html');
+fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replace(/((?:href|src)=")([\w./-]+\.(?:css|js|svg|webp|png))"/g, (m, pre, f) => {
+  const file = path.join(out, f);
+  if (!fs.existsSync(file)) return m;
+  return `${pre}${f}?v=${createHash('sha256').update(fs.readFileSync(file)).digest('hex').slice(0, 10)}"`;
+}));
 
 fs.writeFileSync(path.join(out, '.nojekyll'), '');
 console.log(`Site built in ${path.relative(process.cwd(), out) || '.'}: landing page, app/ (${fs.readdirSync(app).length} entries), ${used.size} images`);
