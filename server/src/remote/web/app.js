@@ -356,7 +356,9 @@
   const wsHost = () => computer?.host || location.host;
   async function pushedAddress() {
     try {
-      const r = await (await caches.open('chrome-bridge')).match('./computer-address');
+      // Where sw.js keeps it: next to itself (one folder up on the phone app's site).
+      const at = new URL('computer-address', new URL(document.documentElement.dataset.sw || 'sw.js', location.href)).href;
+      const r = await (await caches.open('chrome-bridge')).match(at);
       const a = r && (await r.json());
       if (a?.host && (!computer || a.at > computer.at)) { computer = a; localStorage.setItem('cb-host', JSON.stringify(a)); }
     } catch {}
@@ -368,7 +370,7 @@
       ws?.close(); // reconnects to the new address
     } else if (e.data?.type === 'open' && e.data.url) {
       const u = new URL(e.data.url);
-      history.pushState(null, '', u.pathname + u.search);
+      history.pushState(null, '', location.pathname + u.search); // the session (?s=) in this app, wherever it lives
       render();
     }
   });
@@ -418,7 +420,10 @@
   let pushOn = false;
   let allTurns = false;
   const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && isSecureContext;
-  const reg = canPush ? navigator.serviceWorker.register('sw.js').catch(() => null) : Promise.resolve(null);
+  // On the phone app's site the service worker sits one folder up (the site's root, see build-app.mjs), so the Home
+  // Screen app keeps the registration and notification subscription it had before the app moved to app/.
+  const swUrl = document.documentElement.dataset.sw || 'sw.js';
+  const reg = canPush ? navigator.serviceWorker.register(swUrl, { scope: swUrl.replace(/sw\.js$/, '') || './' }).catch(() => null) : Promise.resolve(null);
   const b64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
   function notifUI() {
     const box = $('notif');

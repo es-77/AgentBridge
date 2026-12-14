@@ -44,7 +44,7 @@ fs.writeFileSync(TRANSCRIPT2, [
 ].map((e) => JSON.stringify(e)).join('\n') + '\n');
 
 // BRIDGE_REMOTE_HOLD=on covers waiting while a phone has the session open; the last check runs without it (default).
-const env = { ...process.env, BRIDGE_REMOTE_HOLD: 'on', CLAUDECODE: '1', BRIDGE_CLAUDE: path.join(DIR, 'test', 'fake-claude.mjs'), CLAUDE_CONFIG_DIR: CLAUDE_HOME, BRIDGE_REMOTE_PORT: String(PHONE), BRIDGE_REMOTE_ADMIN_PORT: String(ADMIN), BRIDGE_REMOTE_FILE: STATE, BRIDGE_REMOTE_TUNNEL: 'off', BRIDGE_REMOTE_APP: `http://127.0.0.1:${APP}/`, BRIDGE_REMOTE_PUSH_LOG: PUSH_LOG, BRIDGE_TOKEN: TOKEN, BRIDGE_PORT: '18799' };
+const env = { ...process.env, BRIDGE_REMOTE_HOLD: 'on', CLAUDECODE: '1', BRIDGE_CLAUDE: path.join(DIR, 'test', 'fake-claude.mjs'), CLAUDE_CONFIG_DIR: CLAUDE_HOME, BRIDGE_REMOTE_PORT: String(PHONE), BRIDGE_REMOTE_ADMIN_PORT: String(ADMIN), BRIDGE_REMOTE_FILE: STATE, BRIDGE_REMOTE_TUNNEL: 'off', BRIDGE_REMOTE_APP: `http://127.0.0.1:${APP}/app/`, BRIDGE_REMOTE_PUSH_LOG: PUSH_LOG, BRIDGE_TOKEN: TOKEN, BRIDGE_PORT: '18799' };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 async function check(name, fn) {
@@ -191,7 +191,7 @@ try {
   });
 
   await check('the installed phone app on its own site reaches the computer from the link, and only that site may connect', async () => {
-    assert((await admin('GET', '/status')).body.app === `http://127.0.0.1:${APP}/`, 'status does not name the phone app');
+    assert((await admin('GET', '/status')).body.app === `http://127.0.0.1:${APP}/app/`, 'status does not name the phone app');
     const stranger = new WebSocket(`ws://127.0.0.1:${PHONE}/ws`, { origin: 'https://someone-else.example' });
     const refused = await new Promise((r) => { stranger.on('open', () => r(false)); stranger.on('error', () => r(true)); });
     assert(refused, 'a page from another site opened the socket');
@@ -199,7 +199,14 @@ try {
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('response', (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
+    // The site's root is the landing page now.
+    const landing = await browser.newPage();
+    await landing.goto(`http://127.0.0.1:${APP}/`);
+    assert(/drive/.test(await landing.locator('h1').innerText()) && !landing.url().includes('/app/'), `landing page: ${landing.url()}`);
+    await landing.close();
+    // An old link (the app used to be at the site's root, now the landing page) still reaches the app, link and all.
     await page.goto(`http://127.0.0.1:${APP}/#h=127.0.0.1:${PHONE}&k=${secret()}`);
+    await page.waitForURL(/\/app\/#h=/, { timeout: 4000 });
     const code = await page.locator('#code', { hasText: /^\d{4}$/ }).textContent({ timeout: 4000 });
     assert(page.url().includes('#h='), 'the link left the address bar before it could be added to the Home Screen');
     const p = (await admin('GET', '/status')).body.pending.find((x) => x.code === code);
@@ -213,7 +220,7 @@ try {
     assert(await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => !!r)), 'no service worker');
     // A new tunnel address, as a notification brings it (sw.js stores it): the app uses it on the next connect.
     const moved = `localhost:${PHONE}`;
-    await page.evaluate((host) => caches.open('chrome-bridge').then((c) => c.put('./computer-address', new Response(JSON.stringify({ host, at: Date.now() + 1000 })))), moved);
+    await page.evaluate((host) => caches.open('chrome-bridge').then((c) => c.put(new URL('../computer-address', location.href).href, new Response(JSON.stringify({ host, at: Date.now() + 1000 })))), moved);
     const next = page.waitForEvent('websocket', { predicate: (w) => w.url() === `ws://${moved}/ws`, timeout: 8000 }).catch(() => null);
     await page.evaluate(() => { location.hash = ''; });
     await page.reload();
@@ -229,7 +236,7 @@ try {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     await ctx.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => true }));
     const home = await ctx.newPage();
-    await home.goto(`http://127.0.0.1:${APP}/#${saved}`);
+    await home.goto(`http://127.0.0.1:${APP}/app/#${saved}`);
     await home.locator('#sessions li').first().waitFor({ timeout: 4000 });
     assert(!home.url().includes('#'), `the Home Screen app kept the token in its address: ${home.url()}`);
     const after = (await admin('GET', '/status')).body.devices;

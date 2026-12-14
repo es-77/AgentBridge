@@ -14,6 +14,7 @@
 </p>
 
 <p align="center">
+  <a href="https://shayan2772.github.io/chrome-bridge/">Website</a> ·
   <a href="#set-up">Set up</a> ·
   <a href="docs/REMOTE.md">On your phone</a> ·
   <a href="docs/TOOLS.md">Tools</a> ·

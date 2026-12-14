@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chrome Bridge: let any coding agent drive your real Chrome</title>
+<meta name="description" content="Claude Code, Cursor, Codex, Gemini CLI or Qoder drive your real, signed-in Chrome in a background tab, and tap you when they need a hand. Your sessions on your phone. Free, local, no login.">
+<meta name="theme-color" content="#0b0b0d">
+<meta property="og:title" content="Chrome Bridge">
+<meta property="og:description" content="Let any coding agent drive your real, signed-in Chrome. Free, local, no login.">
+<meta property="og:image" content="https://shayan2772.github.io/chrome-bridge/images/banner.webp">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="logo.svg">
+<script>
+  // Old phone links and the Home Screen app added before the app moved to app/ still open this address: send them on,
+  // with the link (#h, #k: the computer and its secret) and the session (?s=) as they are.
+  (function () {
+    var standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    if (standalone || /[#&](k|d)=/.test(location.hash) || /[?&]s=/.test(location.search)) location.replace('app/' + location.search + location.hash);
+  })();
+</script>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<nav class="nav">
+  <a class="brand" href="#top"><img src="logo.svg" alt="" width="28" height="28"><b>Chrome Bridge</b></a>
+  <div class="links">
+    <a href="#features">Features</a>
+    <a href="#phone">Phone</a>
+    <a href="#setup">Set up</a>
+    <a href="https://github.com/shayan2772/chrome-bridge/tree/main/docs">Docs</a>
+  </div>
+  <a class="btn small" href="https://github.com/shayan2772/chrome-bridge"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
+</nav>
+
+<header class="hero" id="top">
+  <a class="new" href="#phone"><span>New</span>Your sessions on your phone →</a>
+  <h1>Let any coding agent drive <em>your real Chrome</em>.</h1>
+  <p class="sub">In a background tab, signed in as you. It taps you when it needs a login, a CAPTCHA or a payment. Free, local, no login.</p>
+  <div class="cta">
+    <a class="btn" href="#setup">Set up in a minute</a>
+    <a class="btn ghost" href="https://github.com/shayan2772/chrome-bridge">Star on GitHub</a>
+  </div>
+  <ul class="agents" aria-label="Works with">
+    <li><img src="agents/claude.svg" alt="">Claude Code</li>
+    <li><img src="agents/cursor.svg" alt="">Cursor</li>
+    <li><img src="agents/codex.svg" alt="">Codex</li>
+    <li><img src="agents/gemini.svg" alt="">Gemini CLI</li>
+    <li><img src="agents/qoder.svg" alt="">Qoder</li>
+  </ul>
+  <figure class="shot">
+    <img src="images/in-action.webp" width="1660" height="1020" alt="An agent working in a background Chrome tab: an orange chip names the agent and its task, a glow marks the tab, a pointer and label show each action">
+  </figure>
+</header>
+
+<main>
+  <section id="features" class="panel">
+    <img src="images/features.webp" width="1660" height="1129" loading="lazy" alt="What it does: any agent, several at once; never takes your screen; hands you logins and CAPTCHAs; your sessions on your phone; fast and sees everything; local only">
+  </section>
+
+  <section id="phone" class="panel">
+    <img src="images/remote.webp" width="1660" height="1034" loading="lazy" alt="Your open Claude Code sessions on your phone: switch it on and scan the QR, see every session, read Claude's reply and answer it">
+    <p class="note">Switch on <b>Remote access</b> in the popup and scan the QR. Add the page to your Home Screen for notifications.
+      <a href="https://github.com/shayan2772/chrome-bridge/blob/main/docs/REMOTE.md">How it works →</a></p>
+  </section>
+
+  <section class="panel">
+    <img src="images/in-use.webp" width="1660" height="693" loading="lazy" alt="Works in a background tab, with a glow, pointer and label for every action; taps you with a blinking chip and a Done button when it needs a login, CAPTCHA or payment">
+  </section>
+
+  <section class="panel">
+    <img src="images/popup-tour.webp" width="1660" height="971" loading="lazy" alt="One popup and a status on every tab group: sessions, pause, activity log, settings">
+  </section>
+
+  <section id="setup" class="panel">
+    <img src="images/setup-steps.webp" width="1660" height="644" loading="lazy" alt="Set up in a minute: run setup, load the extension, ask in plain words">
+    <div class="cmd">
+      <code id="cmd">git clone https://github.com/shayan2772/chrome-bridge.git &amp;&amp; cd chrome-bridge &amp;&amp; ./setup.sh</code>
+      <button id="copy" type="button">Copy</button>
+    </div>
+    <p class="note">Windows: run <code>setup.cmd</code>. Then in <code>chrome://extensions</code> turn on <b>Developer mode</b>, click <b>Load unpacked</b> and pick the <code>extension/</code> folder.
+      <a href="https://github.com/shayan2772/chrome-bridge/blob/main/docs/SETUP.md">Setup by hand →</a></p>
+  </section>
+
+  <section class="panel">
+    <img src="images/architecture.webp" width="1660" height="478" loading="lazy" alt="How Chrome Bridge is wired: agent sessions, the local server, the extension, your Chrome">
+  </section>
+
+  <section class="docs">
+    <a href="https://github.com/shayan2772/chrome-bridge/blob/main/docs/GUIDE.md"><b>Guide</b><span>Everyday use</span></a>
+    <a href="https://github.com/shayan2772/chrome-bridge/blob/main/docs/TOOLS.md"><b>Tools</b><span>All 25 tools</span></a>
+    <a href="https://github.com/shayan2772/chrome-bridge/blob/main/docs/REMOTE.md"><b>On your phone</b><span>Remote access</span></a>
+    <a href="https://github.com/shayan2772/chrome-bridge/blob/main/docs/SAFETY.md"><b>Safety</b><span>The hard rules</span></a>
+  </section>
+
+  <section class="end">
+    <h2>Free, local, open source.</h2>
+    <p>If Chrome Bridge saves you time, star the repo so more people find it.</p>
+    <a class="btn" href="https://github.com/shayan2772/chrome-bridge">★ Star on GitHub</a>
+  </section>
+</main>
+
+<footer>
+  Built clean-room from public documentation; no code from Claude in Chrome. Agent logos from
+  <a href="https://simpleicons.org">Simple Icons</a> (CC0) and qoder.com, trademarks of their owners.
+</footer>
+
+<script>
+  document.getElementById('copy').onclick = async function () {
+    try { await navigator.clipboard.writeText(document.getElementById('cmd').textContent); this.textContent = 'Copied'; }
+    catch (e) { this.textContent = 'Select and copy'; }
+    var b = this; setTimeout(function () { b.textContent = 'Copy'; }, 1600);
+  };
+</script>
+</body>
+</html>

@@ -1,10 +1,10 @@
-# Publishes the installable phone app (server/src/remote/web) to GitHub Pages.
+# Publishes the GitHub Pages site: the landing page (site/) at the root and the phone app (server/src/remote/web) at app/.
 # One-time: Settings → Pages → Source: GitHub Actions.
-name: Phone app (Pages)
+name: Site and phone app (Pages)
 on:
   push:
     branches: [main]
-    paths: ['server/src/remote/web/**', 'server/scripts/build-app.mjs', '.github/workflows/pages.yml']
+    paths: ['site/**', 'docs/images/**', 'extension/icons/**', 'server/src/remote/web/**', 'server/scripts/build-app.mjs', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
