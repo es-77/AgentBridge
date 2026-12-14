@@ -19,7 +19,10 @@
     var standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
     if (standalone || /[#&](k|d)=/.test(location.hash) || /[?&]s=/.test(location.search)) location.replace('app/' + location.search + location.hash);
   })();
+  // Reveal-on-scroll only hides things when the script that shows them runs, and not for people who turned motion off.
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('motion');
 </script>
+<link rel="stylesheet" href="vendor/lenis.css">
 <link rel="stylesheet" href="site.css">
 </head>
 <body>
@@ -75,14 +78,14 @@
     </ul>
     <div class="metric">
       <small>Per click, screenshot included</small>
-      <b>0.3 s</b>
+      <b data-count="0.3" data-suffix=" s">0.3 s</b>
       <em>Never takes your screen</em>
     </div>
     <h2 class="motto">Your Screen<br>Stays Yours.</h2>
   </div>
 </header>
 
-<section class="strip">
+<section class="strip" data-rv>
   <p>Works with your coding agent</p>
   <ul>
     <li><img src="agents/claude.svg" alt="">Claude Code</li>
@@ -95,28 +98,48 @@
 </section>
 
 <section class="center" id="why">
-  <span class="tag"><i>Why</i>Why Chrome Bridge</span>
-  <h2>Not a Headless Bot.<br>Your Real Chrome.</h2>
-  <p class="lead">Your agent uses the Chrome you already use, signed in to everything, in a tab of its own. You keep
-    working, and it asks you only when a step needs you.</p>
-  <div class="feats">
+  <div data-rv>
+    <span class="tag"><i>Why</i>Why Chrome Bridge</span>
+    <h2>Not a Headless Bot.<br>Your Real Chrome.</h2>
+    <p class="lead">Your agent uses the Chrome you already use, signed in to everything, in a tab of its own. You keep
+      working, and it asks you only when a step needs you.</p>
+  </div>
+  <div class="feats row" data-rv>
     <article>
-      <span class="ico blue"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+      <div class="vis v-agents" aria-hidden="true">
+        <span class="grp" style="--c:#ec4a25;--t:3.2s"><i></i>Claude · Flow images<b></b></span>
+        <span class="grp" style="--c:#2f6fe4;--t:4.4s"><i></i>Codex · Run the tests<b></b></span>
+        <span class="grp" style="--c:#6d43e0;--t:3.8s"><i></i>Cursor · Read the docs<b></b></span>
+      </div>
       <h3>Any Agent, Several at Once</h3>
       <p>Each session gets its own named tab group, so agents never step on each other.</p>
     </article>
     <article>
-      <span class="ico coral"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01"/></svg></span>
+      <div class="vis v-screen" aria-hidden="true">
+        <div class="w back"><span class="wbar"><i></i><i></i><i></i><em>Claude</em></span><span class="mini-ptr"></span></div>
+        <div class="w front"><span class="wbar"><i></i><i></i><i></i><em>You</em></span><span class="ln a"></span><span class="ln b"></span><span class="ln c"></span></div>
+      </div>
       <h3>Never Takes Your Screen</h3>
       <p>It works in a background tab. Your own tabs are never touched.</p>
     </article>
     <article>
-      <span class="ico violet"><svg viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5"/></svg></span>
+      <div class="vis v-login" aria-hidden="true">
+        <div class="states">
+          <span class="st need"><i></i>Needs you: sign in</span>
+          <span class="st ok"><svg width="14" height="14"><use href="#check"/></svg>Carrying on</span>
+        </div>
+        <span class="done">Done</span>
+        <span class="mini-ptr"></span>
+      </div>
       <h3>Hands You Logins</h3>
       <p>Passwords, CAPTCHAs and payments stay yours: a blinking chip, a Done button, then it carries on.</p>
     </article>
     <article>
-      <span class="ico orange"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+      <div class="vis v-local" aria-hidden="true">
+        <code><span class="pr">$</span> chrome-bridge</code>
+        <code><span class="gn">●</span> hub on 127.0.0.1:8765</code>
+        <code><span class="fa">cloud</span> none <span class="fa">account</span> none<span class="cur"></span></code>
+      </div>
       <h3>Local Only</h3>
       <p>No cloud, no API key, no account. Everything runs on 127.0.0.1.</p>
     </article>
@@ -124,11 +147,11 @@
 </section>
 
 <section class="overview">
-  <div class="ov-text">
+  <div class="ov-text" data-rv>
     <span class="tag"><i>See</i>In your browser</span>
     <h2>Watch It Work, or Don't</h2>
     <p>An orange chip names the agent and its task. A glow marks its tab, and a pointer and label show every click and
-      keystroke. Pause it from the popup at any time.</p>
+      keystroke. Anything that sends, it hands to you first.</p>
     <a class="cta" href="https://github.com/shayan2772/chrome-bridge/blob/main/docs/GUIDE.md">Read the Guide<span><svg width="16" height="16"><use href="#arrow"/></svg></span></a>
     <ul class="checks">
       <li><svg width="16" height="16"><use href="#check"/></svg>Glow and pointer on every action</li>
@@ -136,11 +159,39 @@
       <li><svg width="16" height="16"><use href="#check"/></svg>One switch to pause it all</li>
     </ul>
   </div>
-  <figure class="ov-shot"><img src="assets/browser.webp" width="1572" height="885" loading="lazy" alt="Codex searching for a flight in a background Chrome tab, with an orange chip, a glow and a labelled pointer"></figure>
+  <figure class="scene" data-rv role="img" aria-label="Claude reading a team chat in a background Chrome tab, writing a recap, then waiting for your OK before posting">
+    <div class="win">
+      <div class="tabs">
+        <span class="lights"><i></i><i></i><i></i></span>
+        <span class="tab">Inbox (3)</span>
+        <span class="tab hide-s">Q4 plan · Docs</span>
+        <span class="gchip">Claude · Launch recap</span>
+        <span class="tab on">Team chat</span>
+      </div>
+      <div class="addr"><span class="lock"></span>chat.example.com/launch</div>
+      <div class="dbg">"Chrome Bridge" started debugging this browser</div>
+      <div class="view">
+        <aside class="chans">
+          <b>Acme team</b>
+          <span class="on"># launch</span><span># design</span><span># support</span><span># random</span>
+        </aside>
+        <div class="thread">
+          <div class="msg"><img src="https://randomuser.me/api/portraits/women/44.jpg" alt="" width="30" height="30"><div><b>Amira</b><small>9:12</small><p>Build 2.4 is green. Ship at noon?</p></div></div>
+          <div class="msg"><img src="https://randomuser.me/api/portraits/men/32.jpg" alt="" width="30" height="30"><div><b>Leo</b><small>9:20</small><p>Changelog still needs the push note.</p></div></div>
+          <div class="msg"><img src="https://randomuser.me/api/portraits/women/68.jpg" alt="" width="30" height="30"><div><b>Priya</b><small>9:31</small><p>Support wants the release notes link.</p></div></div>
+          <div class="msg mine"><img src="logo.svg" alt="" width="30" height="30"><div><b>You</b><small>9:34</small><p class="posted"></p></div></div>
+          <div class="compose"><span class="ctext"></span><span class="caret"></span><span class="send">Post</span></div>
+        </div>
+        <div class="ptr"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 2l15 10.5-6.6 1.3 3.9 7.2-2.7 1.4-3.8-7.2L4.7 20z" fill="#141414" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg><span class="ring"></span></div>
+        <div class="say"><img src="agents/claude.svg" alt="" width="14" height="14"><b>Claude</b><span>Reads #launch</span></div>
+        <div class="needs"><i></i>Needs you: OK to post?<span class="dn">Done</span></div>
+      </div>
+    </div>
+  </figure>
 </section>
 
 <section id="uses">
-  <div class="head">
+  <div class="head" data-rv>
     <div>
       <span class="tag"><i>Use</i>Use cases</span>
       <h2>If It Runs in Chrome, It's Automated</h2>
@@ -148,24 +199,33 @@
     </div>
     <a class="more" href="https://github.com/shayan2772/chrome-bridge/blob/main/docs/TOOLS.md">See all 25 tools <svg width="14" height="14"><use href="#arrow"/></svg></a>
   </div>
-  <div class="uses">
-    <article><h3>Run Your Work Apps</h3><p>Slack, Gmail, Notion, Jira: read threads, draft replies, file tickets. You approve what gets sent.</p>
-      <img src="assets/use-apps.webp" width="900" height="604" loading="lazy" alt="Glass chat bubbles"></article>
-    <article><h3>Drive Creative Tools</h3><p>Prompt Google Flow, pick the best takes, download the batch. This page's art was made that way.</p>
+  <div class="uses row" data-rv>
+    <article class="wide">
+      <div class="u-text">
+        <span class="num">01</span>
+        <h3>Run Your Work Apps</h3>
+        <p>Read the threads, draft the replies, file the tickets, update the sheet. You approve anything that gets sent.</p>
+        <ul class="apps"><li>Slack</li><li>Gmail</li><li>Notion</li><li>Jira</li><li>Linear</li><li>Sheets</li><li>HubSpot</li><li>Trello</li></ul>
+      </div>
+      <img src="assets/use-apps.webp" width="900" height="604" loading="lazy" alt="Glass chat bubbles">
+    </article>
+    <article><span class="num">02</span><h3>Drive Creative Tools</h3><p>Prompt Google Flow, pick the best takes, download the batch. This page's art was made that way.</p>
       <img src="assets/use-creative.webp" width="900" height="604" loading="lazy" alt="A glass prism splitting light into colours"></article>
-    <article><h3>Set Up Any Dashboard</h3><p>GitHub, Vercel, Google Cloud: switch on settings and rerun jobs where there's no API.</p>
+    <article><span class="num">03</span><h3>Set Up Any Dashboard</h3><p>GitHub, Vercel, Google Cloud: switch on settings and rerun jobs where there's no API.</p>
       <img src="assets/use-settings.webp" width="900" height="604" loading="lazy" alt="Glass tiles, one with a check mark"></article>
-    <article><h3>Test Your Web App</h3><p>Click through your own app, read the console and network, save a PDF.</p>
+    <article><span class="num">04</span><h3>Test Your Web App</h3><p>Click through your own app, read the console and network, save a PDF.</p>
       <img src="assets/use-testing.webp" width="900" height="604" loading="lazy" alt="A glass browser window with a glass pointer"></article>
+    <article><span class="num">05</span><h3>Research and Collect</h3><p>Read a dozen pages, pull the facts into a table, keep a link to every source.</p>
+      <img src="assets/use-research.webp" width="900" height="604" loading="lazy" alt="A stack of open glass books"></article>
   </div>
 </section>
 
 <section class="phone" id="phone">
-  <figure class="phone-card">
+  <figure class="phone-card" data-rv>
     <div class="device"><img src="images/remote-chat.webp" width="780" height="1400" loading="lazy" alt="Chrome Bridge on a phone: a Claude Code session's chat, with the prompt and Claude's reply"></div>
     <figcaption><span class="dot"></span><b>Remote access</b><small>New</small></figcaption>
   </figure>
-  <div class="phone-text">
+  <div class="phone-text" data-rv>
     <span class="tag"><i>New</i>On your phone</span>
     <p class="big">Your open Claude Code sessions, on your phone. Read the reply, answer it, approve a step. No Claude
       login on the phone.</p>
@@ -173,15 +233,15 @@
       notification when Claude replies or needs your OK.
       <a href="https://github.com/shayan2772/chrome-bridge/blob/main/docs/REMOTE.md">How it works</a></p>
   </div>
-  <dl class="stats">
-    <div><dt>0.3 s</dt><dd>Per click, screenshot included</dd></div>
-    <div><dt>25</dt><dd>Browser tools for your agent</dd></div>
-    <div><dt>3</dt><dd>Systems: macOS, Windows, Linux</dd></div>
+  <dl class="stats row" data-rv>
+    <div><dt data-count="0.3" data-suffix=" s">0.3 s</dt><dd>Per click, screenshot included</dd></div>
+    <div><dt data-count="25">25</dt><dd>Browser tools for your agent</dd></div>
+    <div><dt data-count="3">3</dt><dd>Systems: macOS, Windows, Linux</dd></div>
   </dl>
 </section>
 
 <section id="setup">
-  <div class="head">
+  <div class="head" data-rv>
     <div>
       <span class="tag"><i>Free</i>Set up</span>
       <h2>Set Up in a Minute</h2>
@@ -192,7 +252,7 @@
       <button role="tab" aria-selected="false" data-os="win">Windows</button>
     </div>
   </div>
-  <div class="steps">
+  <div class="steps row" data-rv>
     <article class="hot">
       <span class="badge">Start here</span>
       <small>Step 1</small>
@@ -232,7 +292,7 @@ cd chrome-bridge &amp;&amp; ./setup.sh</code></pre>
   </div>
 </section>
 
-<section class="ready">
+<section class="ready" data-rv>
   <div class="ready-l">
     <span class="tag light"><i>Go</i>Get started</span>
     <h2>Ready to Hand Your Agent the Browser?</h2>
@@ -250,7 +310,7 @@ cd chrome-bridge &amp;&amp; ./setup.sh</code></pre>
   </div>
 </section>
 
-<footer>
+<footer data-rv>
   <div class="f-brand">
     <a class="brand" href="#top"><img src="logo.svg" alt="" width="34" height="34"><b>Chrome Bridge</b></a>
     <p>Your agent, in your real Chrome.</p>
@@ -263,7 +323,8 @@ cd chrome-bridge &amp;&amp; ./setup.sh</code></pre>
     <a class="starbox" href="https://github.com/shayan2772/chrome-bridge"><span>github.com/shayan2772/chrome-bridge</span><b><svg width="14" height="14"><use href="#arrow"/></svg></b></a>
   </div>
   <div class="f-bottom">
-    <span>Built clean-room from public documentation; no code from Claude in Chrome. Agent logos from <a href="https://simpleicons.org">Simple Icons</a> (CC0) and qoder.com, trademarks of their owners.</span>
+    <span class="love">Made with <i aria-label="love">♥</i> for everyone who lives in a browser.</span>
+    <span>© 2026 Chrome Bridge</span>
     <a class="gh" href="https://github.com/shayan2772/chrome-bridge" aria-label="GitHub"><svg width="18" height="18"><use href="#gh"/></svg></a>
   </div>
 </footer>
@@ -291,7 +352,8 @@ cd chrome-bridge &amp;&amp; ./setup.sh</code></pre>
   // The hero's prompt card cycles through things to ask, as if typed.
   var asks = ['sum up today\'s Slack threads', 'make six hero images in Google Flow', 'turn on GitHub Pages for this repo', 'test the sign-up flow on staging', 'reply to the new support emails'];
   var typed = document.querySelector('.typed');
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  var motion = document.documentElement.classList.contains('motion');
+  if (motion) {
     var n = 0;
     setInterval(function () {
       n = (n + 1) % asks.length;
@@ -299,6 +361,116 @@ cd chrome-bridge &amp;&amp; ./setup.sh</code></pre>
       typed.textContent = asks[n]; typed.classList.add('in');
     }, 3200);
   }
+</script>
+<script src="vendor/lenis.min.js"></script>
+<script>
+(function () {
+  var motion = document.documentElement.classList.contains('motion');
+  var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+
+  // Smooth scrolling, anchors included.
+  var lenis = null;
+  if (motion && window.Lenis) {
+    lenis = new Lenis({ duration: 1.15, easing: function (t) { return 1 - Math.pow(1 - t, 4); }, anchors: { offset: -20 } });
+    (function raf(t) { lenis.raf(t); requestAnimationFrame(raf); })(performance.now());
+  }
+
+  // Numbers count up to their value when they come into view.
+  function count(el) {
+    var to = parseFloat(el.dataset.count), dec = (el.dataset.count.split('.')[1] || '').length, suf = el.dataset.suffix || '';
+    var t0 = performance.now(), dur = 1100;
+    (function step(t) {
+      var k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = (to * e).toFixed(dec) + suf;
+      if (k < 1) requestAnimationFrame(step);
+    })(t0);
+  }
+
+  // Reveal on scroll. A [data-rv] block rises as one piece; in a .row every card shares the same timing, so a line of
+  // cards arrives together instead of one after another.
+  var shown = function (el) {
+    el.classList.add('on');
+    if (motion) el.querySelectorAll('[data-count]').forEach(count);
+    if (el.classList.contains('scene')) play(el);
+  };
+  if (motion && 'IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { if (e.isIntersecting) { shown(e.target); io.unobserve(e.target); } });
+    }, { rootMargin: '0px 0px -10% 0px', threshold: 0.12 });
+    document.querySelectorAll('[data-rv]').forEach(function (el) { io.observe(el); });
+    // The metric in the hero is on screen from the start.
+    setTimeout(function () { document.querySelectorAll('.metric [data-count]').forEach(count); }, 500);
+  } else {
+    document.querySelectorAll('[data-rv]').forEach(function (el) { el.classList.add('on'); });
+    document.querySelectorAll('.scene').forEach(play);
+  }
+
+  // Gentle parallax on the hero art and the dunes.
+  var art = document.querySelector('.hero-art img'), dunes = document.querySelector('.ready-r');
+  if (motion) {
+    var tick = false;
+    var update = function () {
+      tick = false;
+      var y = window.scrollY;
+      if (y < innerHeight * 1.2) art.style.transform = 'translate3d(0,' + (y * 0.12).toFixed(1) + 'px,0) scale(' + (1 + y * 0.00008).toFixed(4) + ')';
+      var r = dunes.getBoundingClientRect();
+      if (r.top < innerHeight && r.bottom > 0) dunes.style.backgroundPosition = 'center ' + (50 + (r.top / innerHeight - 0.5) * 24).toFixed(1) + '%';
+    };
+    var onScroll = function () { if (!tick) { tick = true; requestAnimationFrame(update); } };
+    if (lenis) lenis.on('scroll', onScroll); else addEventListener('scroll', onScroll, { passive: true });
+    update();
+  }
+
+  // The browser scene: Claude reads the channel, writes a recap, and waits for your OK before posting. It plays while
+  // it's on screen and loops.
+  var RECAP = 'Recap: 2.4 ships at noon, the push note goes in the changelog, release notes link for support.';
+  var playing = false, visible = false;
+  function play(scene) {
+    var view = scene.querySelector('.view'), ptr = scene.querySelector('.ptr'), say = scene.querySelector('.say span');
+    var msgs = scene.querySelectorAll('.msg:not(.mine)'), mine = scene.querySelector('.msg.mine'), posted = scene.querySelector('.posted');
+    var ctext = scene.querySelector('.ctext'), compose = scene.querySelector('.compose'), send = scene.querySelector('.send');
+    var needs = scene.querySelector('.needs'), dn = scene.querySelector('.dn');
+    if (!motion) { posted.textContent = RECAP; mine.classList.add('in'); return; }
+    new IntersectionObserver(function (es) { visible = es[0].isIntersecting; if (visible && !playing) loop(); }).observe(scene);
+    function to(el, dx, dy) {
+      var v = view.getBoundingClientRect(), r = el.getBoundingClientRect();
+      var x = r.left - v.left + (dx == null ? r.width / 2 : dx), y = r.top - v.top + (dy == null ? r.height / 2 : dy);
+      ptr.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+      // The label rides under the pointer, kept inside the page: near the right or bottom edge it moves to the other side.
+      var w = say.parentNode.offsetWidth + 16, h = say.parentNode.offsetHeight;
+      var lx = x + 14 + w > v.width ? x - w + 4 : x + 14, ly = y + 26 + h > v.height - 4 ? y - h - 10 : y + 26;
+      say.parentNode.style.transform = 'translate(' + Math.max(6, lx) + 'px,' + ly + 'px)';
+    }
+    function label(t) { say.textContent = t; say.parentNode.classList.remove('pop'); void say.offsetWidth; say.parentNode.classList.add('pop'); }
+    function click() { ptr.classList.remove('click'); void ptr.offsetWidth; ptr.classList.add('click'); }
+    async function loop() {
+      playing = true;
+      while (visible) {
+        // Reset.
+        mine.classList.remove('in'); posted.textContent = ''; ctext.textContent = ''; needs.classList.remove('in', 'ok');
+        compose.classList.remove('busy'); send.classList.remove('hot');
+        msgs.forEach(function (m) { m.classList.remove('read'); });
+        label('Opens #launch'); to(compose, 40, 10);
+        await wait(1400);
+        label('Reads #launch');
+        for (var i = 0; i < msgs.length; i++) { to(msgs[i], 70, 22); msgs[i].classList.add('read'); await wait(900); }
+        msgs.forEach(function (m) { m.classList.remove('read'); });
+        label('Types a recap'); to(compose, 30, null); await wait(700); click(); compose.classList.add('busy');
+        for (var c = 1; c <= RECAP.length; c++) { ctext.textContent = RECAP.slice(0, c); await wait(26); }
+        await wait(400);
+        label('Waits for your OK'); to(send, null, null); send.classList.add('hot');
+        await wait(600); needs.classList.add('in');
+        await wait(2200); dn.classList.add('press'); await wait(250); dn.classList.remove('press'); needs.classList.add('ok');
+        await wait(500); click(); label('Posts it');
+        compose.classList.remove('busy'); ctext.textContent = ''; send.classList.remove('hot');
+        posted.textContent = RECAP; mine.classList.add('in');
+        await wait(900); needs.classList.remove('in');
+        await wait(2600);
+      }
+      playing = false;
+    }
+  }
+})();
 </script>
 </body>
 </html>
