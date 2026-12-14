@@ -35,7 +35,8 @@ macOS, Windows or Linux.
 1. Open the Chrome Bridge popup and switch on **Remote access**. Any open agent session's Chrome Bridge server
    starts the remote service; nothing to run by hand.
 2. Press **QR** or **Copy link** and open the link on your phone. It opens the phone app at
-   `shayan2772.github.io/chrome-bridge`, and the link tells it where your computer is.
+   `shayan2772.github.io/chrome-bridge/app/`, and the link tells it where your computer is. (The site's root is the
+   project's landing page; old links to it still open the app.)
 3. The first time, the phone shows a 4-digit code. Check that the popup shows the same code, then press
    **Allow**. After that the phone reconnects by itself.
 
@@ -188,8 +189,8 @@ Anyone holding an approved phone can instruct your agents, so remove phones you 
 | Starting it from the hub | on | `BRIDGE_REMOTE_AUTOSTART=off` |
 | Waking idle sessions | on | `BRIDGE_REMOTE_WAKE=off` |
 | Waiting while the phone has a session open | off | `BRIDGE_REMOTE_HOLD=on` |
-| The phone app the link opens | `https://shayan2772.github.io/chrome-bridge/` | `BRIDGE_REMOTE_APP=<your Pages address>`, or `off` to serve the page from the tunnel only (no notifications on iPhone, a new link per address) |
+| The phone app the link opens | `https://shayan2772.github.io/chrome-bridge/app/` | `BRIDGE_REMOTE_APP=<your Pages address>`, or `off` to serve the page from the tunnel only (no notifications on iPhone, a new link per address) |
 
 **Your own copy of the app (forks):** in your fork, Settings → Pages → Source: **GitHub Actions**, push to `main`,
-and set `BRIDGE_REMOTE_APP` to `https://<you>.github.io/chrome-bridge/`. `cd server && npm run build-app` builds
-the same files locally into `app-dist/`.
+and set `BRIDGE_REMOTE_APP` to `https://<you>.github.io/chrome-bridge/app/`. `cd server && npm run build-app` builds
+the same site locally into `app-dist/` (landing page at the root, the phone app in `app/`).
