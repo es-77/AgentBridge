@@ -41,6 +41,7 @@ for (const f of ['icon-192.png', 'icon-512.png']) fs.copyFileSync(path.join(web,
 // The landing page.
 copyDir(path.join(root, 'site'), out);
 copyDir(path.join(root, 'site', 'assets'), path.join(out, 'assets'));
+copyDir(path.join(root, 'site', 'vendor'), path.join(out, 'vendor')); // Lenis, the smooth scrolling (MIT)
 fs.copyFileSync(path.join(root, 'extension', 'icons', 'icon.svg'), path.join(out, 'logo.svg'));
 // The agent logos, with the near-white ones (drawn for the dark popup) made dark for the light page.
 copyDir(path.join(root, 'extension', 'icons', 'agents'), path.join(out, 'agents'));
