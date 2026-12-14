@@ -105,45 +105,141 @@
     <p class="lead">Your agent uses the Chrome you already use, signed in to everything, in a tab of its own. You keep
       working, and it asks you only when a step needs you.</p>
   </div>
-  <div class="feats row" data-rv>
-    <article>
-      <div class="vis v-agents" aria-hidden="true">
-        <span class="grp" style="--c:#ec4a25;--t:3.2s"><i></i>Claude · Flow images<b></b></span>
-        <span class="grp" style="--c:#2f6fe4;--t:4.4s"><i></i>Codex · Run the tests<b></b></span>
-        <span class="grp" style="--c:#6d43e0;--t:3.8s"><i></i>Cursor · Read the docs<b></b></span>
-      </div>
-      <h3>Any Agent, Several at Once</h3>
-      <p>Each session gets its own named tab group, so agents never step on each other.</p>
-    </article>
-    <article>
-      <div class="vis v-screen" aria-hidden="true">
-        <div class="w back"><span class="wbar"><i></i><i></i><i></i><em>Claude</em></span><span class="mini-ptr"></span></div>
-        <div class="w front"><span class="wbar"><i></i><i></i><i></i><em>You</em></span><span class="ln a"></span><span class="ln b"></span><span class="ln c"></span></div>
-      </div>
-      <h3>Never Takes Your Screen</h3>
-      <p>It works in a background tab. Your own tabs are never touched.</p>
-    </article>
-    <article>
-      <div class="vis v-login" aria-hidden="true">
-        <div class="states">
-          <span class="st need"><i></i>Needs you: sign in</span>
-          <span class="st ok"><svg width="14" height="14"><use href="#check"/></svg>Carrying on</span>
+  <div class="fx" data-rv>
+    <ol class="fx-list">
+      <li><button class="fx-item" type="button" data-i="0"><span class="fx-n">01</span><b>Several Agents at Once</b>
+        <span class="fx-more"><span class="fx-p1">Run Claude Code, Codex and Cursor side by side. Each session gets its own
+          named, coloured tab group, works only in its own tabs, and never touches another's.</span>
+          <span class="fx-facts"><span>Claude Code, Cursor, Codex, Gemini CLI, Qoder</span><span>One tab group per session</span><span>Any MCP client works too</span></span></span>
+        <i class="fx-bar"></i></button></li>
+      <li><button class="fx-item" type="button" data-i="1"><span class="fx-n">02</span><b>Never Takes Your Screen</b>
+        <span class="fx-more"><span class="fx-p1">The agent works in a background tab while you keep typing. After each click it
+          gets a small screenshot, so it sees the page without bringing it to the front.</span>
+          <span class="fx-facts"><span>Your mouse and keyboard stay yours</span><span>A screenshot after every action</span><span>About 0.3 s per click</span></span></span>
+        <i class="fx-bar"></i></button></li>
+      <li><button class="fx-item" type="button" data-i="2"><span class="fx-n">03</span><b>Hands You the Hard Parts</b>
+        <span class="fx-more"><span class="fx-p1">Logins, CAPTCHAs, 2FA codes and payments stay with you. Its tab group blinks, the
+          tab title flashes and a notification pops up. You do the step, press Done, and it carries on.</span>
+          <span class="fx-facts"><span>Never types your passwords</span><span>Never solves a CAPTCHA</span><span>Done hands the tab back</span></span></span>
+        <i class="fx-bar"></i></button></li>
+      <li><button class="fx-item" type="button" data-i="3"><span class="fx-n">04</span><b>You Stay in Control</b>
+        <span class="fx-more"><span class="fx-p1">Every action lands in the popup's activity log. Block the sites it must never open,
+          and one switch stops every agent at once.</span>
+          <span class="fx-facts"><span>Activity log of every step</span><span>Blocked sites list</span><span>One switch pauses everything</span></span></span>
+        <i class="fx-bar"></i></button></li>
+      <li><button class="fx-item" type="button" data-i="4"><span class="fx-n">05</span><b>Local, No Account</b>
+        <span class="fx-more"><span class="fx-p1">A Chrome extension and a small server on your own computer, talking over 127.0.0.1.
+          Nothing goes through a cloud, and there's nothing to sign up for.</span>
+          <span class="fx-facts"><span>No cloud, no API key</span><span>No login, free</span><span>macOS, Windows, Linux</span></span></span>
+        <i class="fx-bar"></i></button></li>
+    </ol>
+
+    <div class="fx-stage" aria-hidden="true"><div class="fx-canvas">
+
+      <!-- 01: three agents, three tab groups, all working at once -->
+      <div class="fx-p" data-i="0">
+        <div class="win fx-w">
+          <div class="tabs"><span class="lights"><i></i><i></i><i></i></span>
+            <span class="gchip">Claude · Site art</span><span class="tab fx-sp">Flow</span>
+            <span class="gchip" style="background:#2f6fe4">Codex · Tests</span><span class="tab fx-sp">localhost:3000</span>
+            <span class="gchip" style="background:#6d43e0">Cursor · Docs</span><span class="tab fx-sp">API docs</span>
+          </div>
+          <div class="fx-three">
+            <div class="fx-pane" style="--c:#ec4a25"><header><img src="agents/claude.svg" alt="">Claude<small>Site art</small></header>
+              <div class="fx-tiles"><img src="assets/use-apps.webp" alt="" style="--d:1s"><img src="assets/use-creative.webp" alt="" style="--d:1.6s"><img src="assets/use-settings.webp" alt="" style="--d:2.2s"><img src="assets/use-research.webp" alt="" style="--d:2.8s"></div>
+              <span class="fx-mp fx-mp1"></span><span class="fx-say" style="--d:3.4s">Picks the best of 4</span></div>
+            <div class="fx-pane" style="--c:#2f6fe4"><header><img src="agents/codex.svg" alt="">Codex<small>Run the tests</small></header>
+              <ul class="fx-tests"><li style="--d:.8s">sign-up form</li><li style="--d:1.3s">log in, log out</li><li style="--d:1.8s">reset password</li><li style="--d:2.3s">checkout</li><li style="--d:2.8s">dark mode</li><li style="--d:3.3s">settings save</li></ul>
+              <span class="fx-say" style="--d:3.9s">6 of 6 passed</span></div>
+            <div class="fx-pane" style="--c:#6d43e0"><header><img src="agents/cursor.svg" alt="">Cursor<small>Read the docs</small></header>
+              <div class="fx-read"><b>v3 API changes</b><i></i><i></i><i class="s"></i><i></i><i></i><i class="s"></i><i></i><i></i><span class="fx-hl"></span></div>
+              <span class="fx-say" style="--d:4.2s">Notes 3 changes</span></div>
+          </div>
         </div>
-        <span class="done">Done</span>
-        <span class="mini-ptr"></span>
       </div>
-      <h3>Hands You Logins</h3>
-      <p>Passwords, CAPTCHAs and payments stay yours: a blinking chip, a Done button, then it carries on.</p>
-    </article>
-    <article>
-      <div class="vis v-local" aria-hidden="true">
-        <code><span class="pr">$</span> chrome-bridge</code>
-        <code><span class="gn">●</span> hub on 127.0.0.1:8765</code>
-        <code><span class="fa">cloud</span> none <span class="fa">account</span> none<span class="cur"></span></code>
+
+      <!-- 02: you type in your doc; the agent works in a background tab -->
+      <div class="fx-p" data-i="1">
+        <div class="win fx-w">
+          <div class="tabs"><span class="lights"><i></i><i></i><i></i></span>
+            <span class="tab on">Q4 plan · Docs</span><span class="tab">Inbox (3)</span>
+            <span class="gchip">Claude · Invoices</span><span class="tab fx-sp fx-glowtab">Billing</span></div>
+          <div class="fx-doc">
+            <h4>Q4 plan</h4>
+            <p class="fx-tl" style="--d:.4s;--w:78%">Ship the phone app to every user by March.</p>
+            <p class="fx-tl" style="--d:1.9s;--w:64%">Move the docs to the new site and redirect.</p>
+            <p class="fx-tl" style="--d:3.4s;--w:70%">Hire one more designer for the launch.</p>
+            <span class="fx-you">You</span>
+          </div>
+          <div class="fx-pip">
+            <small><span class="dot2"></span>Claude's tab, in the background</small>
+            <div class="fx-mini"><b>Invoices</b><i></i><i></i><i></i><i></i><span class="fx-mp fx-mp2"></span><span class="fx-flash"></span></div>
+            <span class="fx-shot">Screenshot · 0.3 s</span>
+          </div>
+        </div>
       </div>
-      <h3>Local Only</h3>
-      <p>No cloud, no API key, no account. Everything runs on 127.0.0.1.</p>
-    </article>
+
+      <!-- 03: a login handed to you -->
+      <div class="fx-p" data-i="2">
+        <div class="win fx-w">
+          <div class="tabs"><span class="lights"><i></i><i></i><i></i></span>
+            <span class="tab">Q4 plan · Docs</span>
+            <span class="gchip fx-blink">🟠 Claude needs you</span><span class="tab on"><span class="fx-t1">Billing · Sign in</span><span class="fx-t2">⚠ Needs you</span></span></div>
+          <div class="fx-login">
+            <div class="fx-card">
+              <b>Sign in to Billing</b>
+              <label>Email</label><span class="fx-f fx-f1"><em>you@company.example</em></span>
+              <label>Password</label><span class="fx-f fx-f2"><em>••••••••••</em></span>
+              <span class="fx-btn">Sign in</span>
+            </div>
+            <div class="fx-dash"><b>Invoices</b><i></i><i></i><i></i><i></i><span class="fx-say" style="--d:6.4s"><img src="agents/claude.svg" alt="">Claude downloads 12 invoices</span></div>
+          </div>
+          <div class="fx-needs"><span class="nx"><span class="n1"><i></i>Claude needs you: sign in, then press Done</span><span class="n2">✓ Carrying on</span></span><span class="dn">Done</span></div>
+          <div class="fx-note"><img src="logo.svg" alt=""><div><b>Claude needs you</b><span>Please take over in this tab.</span><small>Chrome Bridge</small></div></div>
+          <span class="fx-mp fx-mp3"></span>
+        </div>
+      </div>
+
+      <!-- 04: activity log, a blocked site, and the pause switch -->
+      <div class="fx-p" data-i="3">
+        <div class="fx-ctl">
+          <div class="fx-pop">
+            <header><img src="logo.svg" alt=""><b>Chrome Bridge</b><span class="fx-live">Connected</span></header>
+            <div class="fx-row"><div><b>Agents can act</b><small class="a1">Turn off to stop every action</small><small class="a2">Every agent is stopped</small></div><span class="fx-sw"><i></i></span></div>
+            <small class="fx-cap">Agent sessions here</small>
+            <div class="fx-ses"><img src="agents/claude.svg" alt=""><div><b>Claude · Invoices</b><small class="a1">Working</small><small class="a2">Stopped by you</small></div></div>
+            <div class="fx-ses"><img src="agents/codex.svg" alt=""><div><b>Codex · Tests</b><small class="a1">Working</small><small class="a2">Stopped by you</small></div></div>
+            <span class="fx-mp fx-mp4"></span>
+          </div>
+          <div class="fx-log">
+            <small class="fx-cap">Recent activity</small>
+            <div class="fx-li" style="--d:.3s"><i>↗</i><b>Opens billing.example</b><small>2s</small></div>
+            <div class="fx-li" style="--d:.9s"><i>≡</i><b>Reads the text</b><small>3s</small></div>
+            <div class="fx-li" style="--d:1.5s"><i>↖</i><b>Clicks "Export CSV"</b><small>5s</small></div>
+            <div class="fx-li bad" style="--d:2.2s"><i>⛔</i><b>Blocked: mybank.com</b><small>6s</small></div>
+            <div class="fx-li" style="--d:2.9s"><i>↓</i><b>Downloads invoices.csv</b><small>8s</small></div>
+            <div class="fx-paused"><b>⏸ All agents paused</b><small>Nothing runs until you switch it back on.</small></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 05: everything stays on your computer -->
+      <div class="fx-p" data-i="4">
+        <div class="fx-local">
+          <div class="fx-cloud"><svg viewBox="0 0 64 40" width="64" height="40"><path d="M18 34h30a10 10 0 0 0 1-20 14 14 0 0 0-27-3A11 11 0 0 0 18 34z" fill="#fff" stroke="#c9c6bd" stroke-width="2"/><path d="M8 4l48 32" stroke="#ec4a25" stroke-width="3" stroke-linecap="round"/></svg><span>No cloud in between</span></div>
+          <div class="fx-nodes">
+            <div class="fx-node"><span class="fx-ic"><img src="agents/claude.svg" alt=""><img src="agents/codex.svg" alt=""><img src="agents/cursor.svg" alt=""></span><b>Your agent</b><small>in your terminal or editor</small></div>
+            <div class="fx-link"><i></i><i></i><i></i></div>
+            <div class="fx-node hub"><span class="fx-ic"><img src="logo.svg" alt=""></span><b>Local hub</b><small>127.0.0.1:8765</small></div>
+            <div class="fx-link rev"><i></i><i></i><i></i></div>
+            <div class="fx-node"><span class="fx-ic chrome"><span></span></span><b>Your Chrome</b><small>the extension, your logins</small></div>
+          </div>
+          <div class="fx-laptop">All on your computer</div>
+          <div class="fx-badges"><span style="--d:.6s">No account</span><span style="--d:.9s">No API key</span><span style="--d:1.2s">Free and open source</span></div>
+        </div>
+      </div>
+
+    </div></div>
   </div>
 </section>
 
@@ -160,35 +256,35 @@
       <li><svg width="16" height="16"><use href="#check"/></svg>One switch to pause it all</li>
     </ul>
   </div>
-  <figure class="scene" data-rv role="img" aria-label="Claude reading a team chat in a background Chrome tab, writing a recap, then waiting for your OK before posting">
-    <div class="win">
-      <div class="tabs">
-        <span class="lights"><i></i><i></i><i></i></span>
-        <span class="tab">Inbox (3)</span>
-        <span class="tab hide-s">Q4 plan · Docs</span>
-        <span class="gchip">Claude · Launch recap</span>
-        <span class="tab on">Team chat</span>
-      </div>
-      <div class="addr"><span class="lock"></span>chat.example.com/launch</div>
-      <div class="dbg">"Chrome Bridge" started debugging this browser</div>
-      <div class="view">
-        <aside class="chans">
-          <b>Acme team</b>
-          <span class="on"># launch</span><span># design</span><span># support</span><span># random</span>
-        </aside>
-        <div class="thread">
-          <div class="msg"><img src="https://randomuser.me/api/portraits/women/44.jpg" alt="" width="30" height="30"><div><b>Amira</b><small>9:12</small><p>Build 2.4 is green. Ship at noon?</p></div></div>
-          <div class="msg"><img src="https://randomuser.me/api/portraits/men/32.jpg" alt="" width="30" height="30"><div><b>Leo</b><small>9:20</small><p>Changelog still needs the push note.</p></div></div>
-          <div class="msg"><img src="https://randomuser.me/api/portraits/women/68.jpg" alt="" width="30" height="30"><div><b>Priya</b><small>9:31</small><p>Support wants the release notes link.</p></div></div>
-          <div class="msg mine"><img src="logo.svg" alt="" width="30" height="30"><div><b>You</b><small>9:34</small><p class="posted"></p></div></div>
-          <div class="compose"><span class="ctext"></span><span class="caret"></span><span class="send">Post</span></div>
-        </div>
-        <div class="ptr"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 2l15 10.5-6.6 1.3 3.9 7.2-2.7 1.4-3.8-7.2L4.7 20z" fill="#141414" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg><span class="ring"></span></div>
-        <div class="say"><img src="agents/claude.svg" alt="" width="14" height="14"><b>Claude</b><span>Reads #launch</span></div>
-        <div class="needs"><i></i>Needs you: OK to post?<span class="dn">Done</span></div>
-      </div>
+  <div class="ov-right" data-rv>
+    <div class="ex-chips" role="tablist" aria-label="Examples">
+      <button type="button" role="tab" data-ex="0">Team chat</button>
+      <button type="button" role="tab" data-ex="1">Google Flow</button>
+      <button type="button" role="tab" data-ex="2">Repo settings</button>
+      <button type="button" role="tab" data-ex="3">Testing</button>
+      <button type="button" role="tab" data-ex="4">Research</button>
     </div>
-  </figure>
+    <figure class="scene" role="img" aria-label="An agent at work in a background Chrome tab: reading a team chat, making images in Google Flow, changing repo settings, testing a sign-up form, and collecting prices into a sheet">
+      <div class="win">
+        <div class="tabs">
+          <span class="lights"><i></i><i></i><i></i></span>
+          <span class="tab">Inbox (3)</span>
+          <span class="tab hide-s">Q4 plan · Docs</span>
+          <span class="gchip" data-k="chip">Claude · Launch recap</span>
+          <span class="tab on" data-k="tab">Team chat</span>
+        </div>
+        <div class="addr"><span class="lock"></span><span data-k="url">chat.example.com/launch</span></div>
+        <div class="dbg">"Chrome Bridge" started debugging this browser</div>
+        <div class="view">
+          <div class="pg-host"></div>
+          <div class="ptr"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 2l15 10.5-6.6 1.3 3.9 7.2-2.7 1.4-3.8-7.2L4.7 20z" fill="#141414" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg><span class="ring"></span></div>
+          <div class="say"><img src="agents/claude.svg" alt="" width="14" height="14"><b>Claude</b><span>Opens the page</span></div>
+          <div class="needs"><i></i><span class="nt">Needs you</span><span class="dn">Done</span></div>
+          <div class="ex-toast"></div>
+        </div>
+      </div>
+    </figure>
+  </div>
 </section>
 
 <section id="uses">
@@ -392,7 +488,6 @@ cd chrome-bridge &amp;&amp; ./setup.sh</code></pre>
   var shown = function (el) {
     el.classList.add('on');
     if (motion) el.querySelectorAll('[data-count]').forEach(count);
-    if (el.classList.contains('scene')) play(el);
   };
   if (motion && 'IntersectionObserver' in window) {
     var io = new IntersectionObserver(function (es) {
@@ -403,7 +498,6 @@ cd chrome-bridge &amp;&amp; ./setup.sh</code></pre>
     setTimeout(function () { document.querySelectorAll('.metric [data-count]').forEach(count); }, 500);
   } else {
     document.querySelectorAll('[data-rv]').forEach(function (el) { el.classList.add('on'); });
-    document.querySelectorAll('.scene').forEach(play);
   }
 
   // Gentle parallax on the hero art and the dunes.
@@ -422,55 +516,190 @@ cd chrome-bridge &amp;&amp; ./setup.sh</code></pre>
     update();
   }
 
-  // The browser scene: Claude reads the channel, writes a recap, and waits for your OK before posting. It plays while
-  // it's on screen and loops.
-  var RECAP = 'Recap: 2.4 ships at noon, the push note goes in the changelog, release notes link for support.';
-  var playing = false, visible = false;
-  function play(scene) {
-    var view = scene.querySelector('.view'), ptr = scene.querySelector('.ptr'), say = scene.querySelector('.say span');
-    var msgs = scene.querySelectorAll('.msg:not(.mine)'), mine = scene.querySelector('.msg.mine'), posted = scene.querySelector('.posted');
-    var ctext = scene.querySelector('.ctext'), compose = scene.querySelector('.compose'), send = scene.querySelector('.send');
-    var needs = scene.querySelector('.needs'), dn = scene.querySelector('.dn');
-    if (!motion) { posted.textContent = RECAP; mine.classList.add('in'); return; }
-    new IntersectionObserver(function (es) { visible = es[0].isIntersecting; if (visible && !playing) loop(); }).observe(scene);
-    function to(el, dx, dy) {
-      var v = view.getBoundingClientRect(), r = el.getBoundingClientRect();
-      var x = r.left - v.left + (dx == null ? r.width / 2 : dx), y = r.top - v.top + (dy == null ? r.height / 2 : dy);
-      ptr.style.transform = 'translate(' + x + 'px,' + y + 'px)';
-      // The label rides under the pointer, kept inside the page: near the right or bottom edge it moves to the other side.
-      var w = say.parentNode.offsetWidth + 16, h = say.parentNode.offsetHeight;
-      var lx = x + 14 + w > v.width ? x - w + 4 : x + 14, ly = y + 26 + h > v.height - 4 ? y - h - 10 : y + 26;
-      say.parentNode.style.transform = 'translate(' + Math.max(6, lx) + 'px,' + ly + 'px)';
+  // ---------- Why: the feature explorer. Each feature plays its scene on the stage; the bar under the open feature
+  // runs out and the next one opens. Hovering pauses it; clicking opens that feature.
+  (function () {
+    var fx = document.querySelector('.fx'); if (!fx) return;
+    var items = fx.querySelectorAll('.fx-item'), panels = fx.querySelectorAll('.fx-p');
+    var canvas = fx.querySelector('.fx-canvas'), stage = fx.querySelector('.fx-stage');
+    var fit = function () { canvas.style.transform = 'scale(' + (stage.clientWidth / 720) + ')'; };
+    new ResizeObserver(fit).observe(stage); fit();
+    var cur = -1;
+    function open(i) {
+      cur = (i + items.length) % items.length;
+      items.forEach(function (b, k) { b.classList.toggle('on', k === cur); b.setAttribute('aria-expanded', String(k === cur)); });
+      panels.forEach(function (p, k) { p.classList.remove('play'); p.classList.toggle('show', k === cur); });
+      void canvas.offsetWidth;
+      panels[cur].classList.add('play');
+      var bar = items[cur].querySelector('.fx-bar'); bar.classList.remove('run'); void bar.offsetWidth; bar.classList.add('run');
     }
-    function label(t) { say.textContent = t; say.parentNode.classList.remove('pop'); void say.offsetWidth; say.parentNode.classList.add('pop'); }
-    function click() { ptr.classList.remove('click'); void ptr.offsetWidth; ptr.classList.add('click'); }
-    async function loop() {
-      playing = true;
-      while (visible) {
-        // Reset.
-        mine.classList.remove('in'); posted.textContent = ''; ctext.textContent = ''; needs.classList.remove('in', 'ok');
-        compose.classList.remove('busy'); send.classList.remove('hot');
-        msgs.forEach(function (m) { m.classList.remove('read'); });
-        label('Opens #launch'); to(compose, 40, 10);
-        await wait(1400);
-        label('Reads #launch');
-        for (var i = 0; i < msgs.length; i++) { to(msgs[i], 70, 22); msgs[i].classList.add('read'); await wait(900); }
-        msgs.forEach(function (m) { m.classList.remove('read'); });
-        label('Types a recap'); to(compose, 30, null); await wait(700); click(); compose.classList.add('busy');
-        for (var c = 1; c <= RECAP.length; c++) { ctext.textContent = RECAP.slice(0, c); await wait(26); }
-        await wait(400);
-        label('Waits for your OK'); to(send, null, null); send.classList.add('hot');
-        await wait(600); needs.classList.add('in');
-        await wait(2200); dn.classList.add('press'); await wait(250); dn.classList.remove('press'); needs.classList.add('ok');
-        await wait(500); click(); label('Posts it');
-        compose.classList.remove('busy'); ctext.textContent = ''; send.classList.remove('hot');
-        posted.textContent = RECAP; mine.classList.add('in');
-        await wait(900); needs.classList.remove('in');
-        await wait(2600);
-      }
-      playing = false;
+    items.forEach(function (b, k) {
+      b.onclick = function () { open(k); };
+      b.querySelector('.fx-bar').addEventListener('animationend', function () { if (k === cur) open(cur + 1); });
+    });
+    open(0);
+  })();
+
+  // ---------- Watch it work: one browser window, several examples. Each example is a short script; the chips pick
+  // one, and when a script ends the next example starts. It runs only while it's on screen.
+  (function () {
+    var scene = document.querySelector('.scene'); if (!scene) return;
+    var view = scene.querySelector('.view'), host = scene.querySelector('.pg-host'), ptr = scene.querySelector('.ptr');
+    var sayEl = scene.querySelector('.say'), sayT = sayEl.querySelector('span'), sayN = sayEl.querySelector('b'), sayI = sayEl.querySelector('img');
+    var needsEl = scene.querySelector('.needs'), needsT = needsEl.querySelector('.nt'), dn = needsEl.querySelector('.dn');
+    var toastEl = scene.querySelector('.ex-toast');
+    var chips = document.querySelectorAll('.ex-chips button');
+    var K = function (k) { return scene.querySelector('[data-k="' + k + '"]'); };
+    var AV = 'https://randomuser.me/api/portraits/';
+
+    var EX = [
+      { agent: 'Claude', logo: 'agents/claude.svg', chip: 'Claude · Launch recap', tab: 'Team chat', url: 'chat.example.com/launch',
+        html: '<div class="pg chat"><aside class="chans"><b>Acme team</b><span class="on"># launch</span><span># design</span><span># support</span><span># random</span></aside>' +
+          '<div class="thread"><div class="msg"><img src="' + AV + 'women/44.jpg" alt=""><div><b>Amira</b><small>9:12</small><p>Build 2.4 is green. Ship at noon?</p></div></div>' +
+          '<div class="msg"><img src="' + AV + 'men/32.jpg" alt=""><div><b>Leo</b><small>9:20</small><p>Changelog still needs the push note.</p></div></div>' +
+          '<div class="msg"><img src="' + AV + 'women/68.jpg" alt=""><div><b>Priya</b><small>9:31</small><p>Support wants the release notes link.</p></div></div>' +
+          '<div class="msg mine"><img src="logo.svg" alt=""><div><b>You</b><small>9:34</small><p class="posted"></p></div></div>' +
+          '<div class="compose"><span class="ctext" data-ph="Message #launch"></span><span class="caret"></span><span class="send">Post</span></div></div></div>',
+        run: async function (h) {
+          var R = 'Recap: 2.4 ships at noon, the push note goes in the changelog, release notes link for support.';
+          await h.say('Reads #launch');
+          var msgs = h.all('.msg:not(.mine)');
+          for (var i = 0; i < msgs.length; i++) { h.go(msgs[i], 70, 22); msgs[i].classList.add('read'); await h.wait(850); }
+          msgs.forEach(function (m) { m.classList.remove('read'); });
+          await h.say('Writes a recap'); await h.click('.compose', 30); h.q('.compose').classList.add('busy');
+          await h.type('.ctext', R, 22);
+          await h.say('Waits for your OK'); h.go(h.q('.send')); h.q('.send').classList.add('hot');
+          await h.needs('Needs you: OK to post?');
+          await h.click('.send'); await h.say('Posts it');
+          h.q('.compose').classList.remove('busy'); h.q('.ctext').textContent = ''; h.q('.send').classList.remove('hot');
+          h.q('.posted').textContent = R; h.q('.msg.mine').classList.add('in');
+          await h.wait(2200);
+        } },
+      { agent: 'Claude', logo: 'agents/claude.svg', chip: 'Claude · Site art', tab: 'Flow', url: 'flow.example.com/project/site-art',
+        html: '<div class="pg flow"><div class="fl-top"><b>Flow</b><span>Project · Site art</span><span class="fl-dl">↓ Download batch</span></div>' +
+          '<div class="fl-grid"><figure><img src="assets/use-apps.webp" alt=""></figure><figure><img src="assets/use-creative.webp" alt=""></figure><figure><img src="assets/use-settings.webp" alt=""></figure><figure><img src="assets/use-research.webp" alt=""></figure></div>' +
+          '<div class="fl-box"><span class="ctext" data-ph="What do you want to create?"></span><span class="fl-btn">Generate</span></div></div>',
+        run: async function (h) {
+          await h.say('Writes the prompt'); await h.click('.fl-box', 40); h.q('.fl-box').classList.add('busy');
+          await h.type('.ctext', 'Glass objects on a warm grey studio backdrop, soft light', 24);
+          await h.say('Generates 4 takes'); await h.click('.fl-btn'); h.q('.fl-box').classList.remove('busy');
+          h.q('.fl-grid').classList.add('loading'); await h.wait(1700); h.q('.fl-grid').classList.replace('loading', 'done');
+          await h.wait(900);
+          await h.say('Picks the best one'); var f = h.all('.fl-grid figure');
+          for (var i = 0; i < f.length; i++) { h.go(f[i]); await h.wait(520); }
+          await h.click(f[1]); f[1].classList.add('pick');
+          await h.say('Downloads the batch'); await h.click('.fl-dl');
+          h.toast('download.zip · 4 images saved'); await h.wait(2400);
+        } },
+      { agent: 'Codex', logo: 'agents/codex.svg', chip: 'Codex · Pages setup', tab: 'Settings · Pages', url: 'code.example.com/acme/site/settings/pages',
+        html: '<div class="pg repo"><aside class="rp-side"><b>Settings</b><span>General</span><span>Branches</span><span>Actions</span><span class="rp-pages">Pages</span><span>Secrets</span></aside>' +
+          '<div class="rp-main"><h4>Pages</h4><p>Build and deployment</p><label>Source</label>' +
+          '<div class="rp-sel"><span data-k="src">Deploy from a branch</span><i>▾</i><div class="rp-menu"><span>Deploy from a branch</span><span class="rp-wf">Actions workflow</span></div></div>' +
+          '<span class="rp-save">Save</span><div class="rp-ok">✓ Your site is live at acme.example.io/site</div></div></div>',
+        run: async function (h) {
+          await h.say('Opens Settings → Pages'); await h.click('.rp-pages'); h.q('.rp-pages').classList.add('on'); h.q('.rp-main').classList.add('in');
+          await h.wait(500);
+          await h.say('Changes the source'); await h.click('.rp-sel', 60); h.q('.rp-sel').classList.add('open'); await h.wait(500);
+          await h.click('.rp-wf'); h.q('[data-k=src]').textContent = 'Actions workflow'; h.q('.rp-sel').classList.remove('open');
+          await h.say('Saves the setting'); await h.click('.rp-save');
+          await h.wait(700); h.q('.rp-ok').classList.add('in');
+          await h.say('Checks the live site'); h.go(h.q('.rp-ok'), 120, 12); await h.wait(2600);
+        } },
+      { agent: 'Cursor', logo: 'agents/cursor.svg', chip: 'Cursor · Sign-up test', tab: 'Staging · Sign up', url: 'staging.example.com/signup',
+        html: '<div class="pg test"><div class="ts-form"><h4>Create your account</h4>' +
+          '<label>Name</label><span class="fld f1"></span><label>Email</label><span class="fld f2"></span><label>Password</label><span class="fld f3"></span>' +
+          '<span class="ts-btn">Create account</span><div class="ts-err">Something went wrong. Please try again.</div></div>' +
+          '<div class="ts-con"><b>Console</b><div class="ts-log"></div></div></div>',
+        run: async function (h) {
+          await h.say('Fills the sign-up form');
+          await h.click('.f1', 20); await h.type('.f1', 'Test User 01', 34);
+          await h.click('.f2', 20); await h.type('.f2', 'test01@staging.example', 26);
+          await h.click('.f3', 20); await h.type('.f3', '••••••••••••', 40);
+          await h.say('Submits it'); await h.click('.ts-btn'); await h.wait(600); h.q('.ts-err').classList.add('in');
+          await h.say('Reads the console'); var log = h.q('.ts-log');
+          log.insertAdjacentHTML('beforeend', '<p class="e">POST /api/signup  500</p>'); h.go(log, 80, 12); await h.wait(700);
+          log.insertAdjacentHTML('beforeend', '<p class="e">TypeError: plan is undefined (signup.ts:42)</p>'); await h.wait(1100);
+          await h.say('Saves a bug report'); h.toast('signup-bug.pdf saved, with the console log'); await h.wait(2400);
+        } },
+      { agent: 'Gemini', logo: 'agents/gemini.svg', chip: 'Gemini · Price research', tab: 'Pricing sheet', url: 'sheets.example.com/competitor-pricing',
+        html: '<div class="pg sheet"><div class="sh-bar"><b>Competitor pricing</b><span>Sheet</span></div>' +
+          '<table><thead><tr><th>Product</th><th>Plan</th><th>Price / mo</th><th>Source</th></tr></thead><tbody></tbody></table>' +
+          '<div class="sh-src"><small></small><p></p></div></div>',
+        run: async function (h) {
+          var rows = [['Northwind', 'Team', '$24', 'northwind.example/pricing', 'Team plan: $24 per user per month, billed yearly.'],
+                      ['Globex', 'Pro', '$39', 'globex.example/plans', 'Pro: $39 a month, up to 10 seats included.'],
+                      ['Initech', 'Starter', '$12', 'initech.example/buy', 'Starter is $12/month. Cancel any time.']];
+          var src = h.q('.sh-src'), tb = h.q('tbody');
+          for (var i = 0; i < rows.length; i++) {
+            var r = rows[i];
+            await h.say('Reads ' + r[3].split('/')[0]);
+            src.querySelector('small').textContent = r[3]; src.querySelector('p').innerHTML = r[4].replace(r[2], '<mark>' + r[2] + '</mark>');
+            src.classList.add('in'); h.go(src, 120, 40); await h.wait(1300);
+            await h.say('Adds a row'); src.classList.remove('in');
+            tb.insertAdjacentHTML('beforeend', '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td><td>' + r[2] + '</td><td><u>' + r[3].split('/')[0] + '</u></td></tr>');
+            h.go(tb.lastChild, 160, 14); await h.wait(800);
+          }
+          await h.say('Links every source'); await h.wait(2400);
+        } },
+    ];
+
+    var token = 0, cur = 0, visible = false;
+    var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+    function helpers(my) {
+      var ok = function () { if (my !== token) throw 'stop'; };
+      var h = {
+        q: function (s) { return typeof s === 'string' ? host.querySelector(s) : s; },
+        all: function (s) { return host.querySelectorAll(s); },
+        wait: async function (ms) { await sleep(ms); ok(); while (!visible) { await sleep(300); ok(); } },
+        go: function (el, dx, dy) {
+          el = h.q(el); if (!el) return;
+          var v = view.getBoundingClientRect(), r = el.getBoundingClientRect();
+          var x = r.left - v.left + (dx == null ? r.width / 2 : dx), y = r.top - v.top + (dy == null ? r.height / 2 : dy);
+          ptr.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+          var w = sayEl.offsetWidth + 16, hh = sayEl.offsetHeight;
+          var lx = x + 14 + w > v.width ? x - w + 4 : x + 14, ly = y + 26 + hh > v.height - 4 ? y - hh - 10 : y + 26;
+          sayEl.style.transform = 'translate(' + Math.max(6, lx) + 'px,' + ly + 'px)';
+        },
+        say: async function (t) { sayT.textContent = t; sayEl.classList.remove('pop'); void sayEl.offsetWidth; sayEl.classList.add('pop'); await h.wait(250); },
+        click: async function (el, dx, dy) { h.go(el, dx, dy); await h.wait(750); ptr.classList.remove('click'); void ptr.offsetWidth; ptr.classList.add('click'); await h.wait(250); },
+        type: async function (el, text, speed) { el = h.q(el); for (var c = 1; c <= text.length; c++) { el.textContent = text.slice(0, c); await h.wait(speed || 26); } },
+        needs: async function (t) {
+          needsT.textContent = t; needsEl.classList.remove('ok'); needsEl.classList.add('in');
+          await h.wait(2000); dn.classList.add('press'); await h.wait(220); dn.classList.remove('press');
+          needsEl.classList.add('ok'); needsT.textContent = 'You said yes'; await h.wait(700); needsEl.classList.remove('in');
+        },
+        toast: function (t) { toastEl.textContent = t; toastEl.classList.add('in'); },
+      };
+      return h;
     }
-  }
+    function load(i) {
+      var ex = EX[i];
+      host.innerHTML = ex.html; host.className = 'pg-host';
+      K('chip').textContent = ex.chip; K('tab').textContent = ex.tab; K('url').textContent = ex.url;
+      sayN.textContent = ex.agent; sayI.src = ex.logo;
+      needsEl.classList.remove('in', 'ok'); toastEl.classList.remove('in');
+      chips.forEach(function (c, k) { c.classList.toggle('on', k === i); c.setAttribute('aria-selected', String(k === i)); });
+    }
+    async function start(i) {
+      var my = ++token; cur = i; load(i);
+      var h = helpers(my);
+      try {
+        h.go(host.firstChild, 60, 40); sayT.textContent = 'Opens ' + EX[i].url.split('/')[0];
+        await h.wait(1100);
+        await EX[i].run(h);
+        if (my === token) start((i + 1) % EX.length);
+      } catch (e) { if (e !== 'stop') throw e; }
+    }
+    chips.forEach(function (c, k) { c.onclick = function () { start(k); }; });
+    new IntersectionObserver(function (es) { visible = es[0].isIntersecting; }).observe(scene);
+    if (motion) start(0);
+    else {
+      // Without motion: the first example, finished.
+      load(0); host.querySelector('.posted').textContent = 'Recap: 2.4 ships at noon, the push note goes in the changelog, release notes link for support.';
+      host.querySelector('.msg.mine').classList.add('in');
+      chips.forEach(function (c, k) { c.onclick = function () { load(k); }; });
+    }
+  })();
 })();
 </script>
 </body>
