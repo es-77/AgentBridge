@@ -1,1 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="5" y="5" width="22" height="22" rx="6" fill="#f97316"/><path d="M11 16h10M16 11l5 5-5 5" stroke="#111" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- Chrome Bridge: a pointer whose tail becomes a bridge. Traced from a Google Flow design (Dec 2026). -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ec4a25"/>
+      <stop offset=".55" stop-color="#bf2b1a"/>
+      <stop offset="1" stop-color="#8c1219"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".08"/>
+      <stop offset=".5" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="27" fill="url(#bg)"/>
+  <rect x="4" y="4" width="120" height="120" rx="27" fill="url(#sheen)"/>
+  <path d="M 21.6 21.6 L 66.5 36.4 L 53.0 43.2 L 66.3 57.1 C 75.4 71.7 88.3 80.8 104.5 82.5 Q 106.8 82.5 106.8 84.8 L 106.8 104.7 Q 106.8 106.8 104.7 106.8 L 82.5 106.8 Q 80.6 106.8 80.6 104.9 L 80.6 103.4 L 85.4 103.4 L 85.4 101.6 A 21.2 21.2 0 0 0 43.0 101.6 L 43.0 103.4 L 47.8 103.4 L 47.8 104.9 Q 47.8 106.8 45.9 106.8 L 23.9 106.8 Q 21.9 106.8 21.9 104.7 L 21.9 84.8 Q 21.9 82.5 23.9 82.5 C 35.1 82.1 45.1 77.9 51.8 71.1 C 56.7 65.9 55.5 60.1 50.5 55.5 L 44.7 51.5 L 37.8 65.2 Z" fill="#fff" stroke="#fff" stroke-width="1" stroke-linejoin="round"/>
+</svg>
