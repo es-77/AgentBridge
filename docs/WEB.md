@@ -1,0 +1,78 @@
+# Web chats: Claude.ai, ChatGPT and Gemini
+
+[← Back to the README](../README.md)
+
+Use your own Chrome from a chat in the browser. Those chats run in their company's cloud, so they can't start a
+program on your computer; they connect to an MCP address instead. Chrome Bridge opens one, behind a sign-in that
+you approve on this computer. It is **off until you switch it on**, and separate from the phone's Remote access.
+
+## Connect
+
+1. In the Chrome Bridge popup switch on **Web chats** (or run `bridge web on`) and copy the address. It ends in
+   `/mcp`. A new address can take a minute or two before it can be reached.
+2. In the chat app, add it as a custom MCP connector, with OAuth as the sign-in and no client ID or secret:
+   - **Claude.ai:** in the connector settings, add a custom connector.
+   - **ChatGPT:** turn on Developer mode, then add a custom MCP server. OpenAI documents actions such as clicking
+     for Business, Enterprise and Edu; on other plans it may only be allowed to read.
+   - **Gemini:** custom MCP apps in the web app's settings, where your account has them.
+3. A page opens with a 4-digit code. Open the Chrome Bridge popup, check that it shows **the same code**, and press
+   **Allow**. If you didn't start a sign-in, press **Deny**.
+
+Your computer and Chrome must be on. After a computer restart, the connector comes back when the first coding agent
+session starts, or with `bridge web on`.
+
+The menus and plans above come from the companies' help pages (December 2026) and change often. The connection
+itself is tested with the official MCP client, through a real tunnel, not yet inside each of the three apps.
+
+## An address that stays
+
+The free address can change, and then the connector has to be added again. For one that stays, run a tunnel of your
+own (a Cloudflare named tunnel with your domain, Tailscale Funnel, an ngrok domain) to `http://127.0.0.1:8766`, then:
+
+```bash
+bridge web url https://bridge.example.com     # bridge web url auto goes back to the free address
+```
+
+Port 8766 also serves the phone page, which stays closed while Remote access is off. Never tunnel 8765 or 8767.
+
+## What is different from a local agent
+
+- **20 of the 25 tools, until you switch on Full control.** Left out: `javascript_tool`, `file_upload`, `downloads`, `save_pdf` and `gif_creator`, so a
+  web chat can't run code in your pages or touch files on your computer. `file://` addresses are
+  refused too. This also holds inside `browser_batch`.
+- **Full control** (popup, or `bridge web full on`) gives web chats all 25 tools, as Claude Code has. Uploads still
+  come only from shared folders.
+- **Shared folders** (popup, or `bridge web folder add /path/to/project`) let web chats list, read and search the files
+  there, read only. Hidden files (`.env`, `.git`), key files and names such as `credentials.json` and `wp-config.php`
+  are refused, but a password written inside ordinary code is not noticed. Each read shows in the popup's activity log.
+- Both apply to every web chat you approved. After a change, refresh the connector in the chat app if it still offers
+  the old tools.
+- **Tab groups.** ChatGPT can name the conversation in each call, and then every conversation gets its own group.
+  Other apps don't, so all chats of one connection share a group: run one browser task at a time there.
+- **Waiting.** Web chats drop slow calls, so `wait_for_user` answers after 40 seconds and the chat asks again. Your
+  Done still counts if you press it in between. Long batches stop in time and say where.
+
+## Security
+
+- Every app is approved on this computer, with a matching code. The popup names it by the address its sign-in returns
+  to, not by what it calls itself.
+- OAuth 2.1 with PKCE. Access tokens last an hour; only hashes are stored, in `server/.remote.json` (mode 600). An app
+  that isn't used for 90 days has to be approved again.
+- **Remove** in the popup cuts an app off at once. Switching **Web chats** off closes the address for all of them.
+  Pause, Stop and blocked sites work as for any agent.
+- **What it sees leaves your computer.** Page text and screenshots from its tabs go to the chat's company, and through
+  the tunnel's company. A page can also try to trick the agent with hidden instructions, so block sensitive sites
+  in the settings, and keep the chat app's own confirmations on.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `bridge web on` / `off` / `status` | The popup's switch; `on` prints the address |
+| `bridge web url <address>` / `auto` | Your own address, or the free one |
+| `bridge web full on` / `off` | All 25 tools, or the safer 20 |
+| `bridge web folder add <path>` / `remove <path>` | Share a folder, read only, or stop |
+| `bridge web approve [code]` / `deny [code]` | Answer an app waiting to connect |
+| `bridge web remove <name or id>` | Disconnect an app |
+
+No `bridge` command? `cd server && npm link`, or use `node server/src/cli.js web on`.

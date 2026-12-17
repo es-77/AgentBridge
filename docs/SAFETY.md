@@ -25,7 +25,10 @@ the same for every agent:
     `manifest.json`);
   - it accepts other agent sessions, and the hooks, only with a local token file (`server/.bridge-token`,
     created automatically and git-ignored);
-  - web pages and other extensions are refused.
+  - web pages and other extensions are refused;
+  - the phone ([REMOTE.md](REMOTE.md)) and web chats ([WEB.md](WEB.md)) are off until you switch them on, and each one
+    is approved on this computer. Web chats get no JavaScript and no files unless
+    you switch on Full control or share a folder.
 - **JS dialogs** are closed automatically so they can't freeze a session (alerts get OK; confirms and prompts
   are cancelled).
 - **The agent is told to ask you** before purchases, sending messages, entering personal data or passwords.

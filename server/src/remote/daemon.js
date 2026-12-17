@@ -8,7 +8,8 @@
 //   its folder continues the same conversation in the background, with permission prompts sent to the phone.
 // - terminal sessions: started with `bridge run <agent>`, mirrored live, and typed into directly.
 //
-//   phone ──wss──> cloudflared quick tunnel ──> REMOTE_PORT (127.0.0.1)   the page + /ws, nothing else
+//   phone ──wss──> cloudflared quick tunnel ──> REMOTE_PORT (127.0.0.1)   the page + /ws
+//   web chat (Claude.ai, ChatGPT, Gemini) ──https──> the same port        /mcp + its sign-in (web-chat.js), own switch
 //   bridge run / hook.js / popup ──────────────> REMOTE_ADMIN_PORT (127.0.0.1, never tunnelled)
 //
 // Security, because the link controls a terminal on this machine:
@@ -29,6 +30,8 @@ import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
 import { REMOTE_PORT, REMOTE_ADMIN_PORT, REMOTE_FILE, REMOTE_APP_URL, EXTENSION_IDS, PROJECT_DIR, getToken } from '../config.js';
 import { agentKey, agentName } from '../agent.js';
+import { WebChat } from './web-chat.js';
+import { sharedFolder } from './files.js';
 import { findTranscript, safeTranscript, readTranscript } from './transcript.js';
 
 const require = createRequire(import.meta.url);
@@ -49,17 +52,19 @@ function load() {
   try { return JSON.parse(fs.readFileSync(REMOTE_FILE, 'utf8')); } catch { return {}; }
 }
 const state = { enabled: false, secret: rnd(), devices: [], ...load() };
+// The web connector: its own switch, a fixed public address if the user has one, and who may use it.
+state.web = { enabled: false, url: '', full: false, folders: [], clients: [], connections: [], ...state.web };
 // The keys this computer signs its notifications with (VAPID). The phone subscribes with the public one; the private
 // one never leaves .remote.json (mode 600).
 if (!state.vapid?.publicKey || !state.vapid?.privateKey) state.vapid = webpush.generateVAPIDKeys();
 if (process.env.BRIDGE_REMOTE_ENABLE === '1') state.enabled = true; // started from the popup's switch, via the hub
 function save() {
-  const { enabled, secret, devices, quick, vapid, lastHost } = state;
+  const { enabled, secret, devices, quick, vapid, lastHost, web } = state;
   // The live sessions too (id, folder, transcript), so a restarted service still lists them and can wake them.
   const live = [...sessions.values()]
     .filter((x) => x.kind === 'live' && !x.endedAt && Date.now() - (x.active || x.startedAt) < 3 * 24 * 3600 * 1000)
     .map(({ sid, agent, cwd, transcript, active, mode }) => ({ sid, agent, cwd, transcript, active, mode: mode || '' }));
-  fs.writeFileSync(REMOTE_FILE, JSON.stringify({ enabled, secret, devices, quick: quick || null, vapid, lastHost: lastHost || '', live: live.length ? live : state.live || [] }, null, 2) + '\n', { mode: 0o600 });
+  fs.writeFileSync(REMOTE_FILE, JSON.stringify({ enabled, web, secret, devices, quick: quick || null, vapid, lastHost: lastHost || '', live: live.length ? live : state.live || [] }, null, 2) + '\n', { mode: 0o600 });
 }
 let saveTimer = null;
 const saveSoon = () => { if (!saveTimer) saveTimer = setTimeout(() => { saveTimer = null; save(); }, 3000); };
@@ -442,8 +447,11 @@ function spawnBin(bin, args, opts) {
 const tempHome = (home) => ({ ...penv, HOME: home, ...(WIN ? { USERPROFILE: home } : {}) });
 const nextProvider = () => (TUNNEL_MODE !== 'auto' ? TUNNEL_MODE : cfMissing || cfFails >= 2 ? 'localhost.run' : 'cloudflare');
 
+// The phone always uses our tunnel; the web connector only while it has no fixed address of its own.
+const wantTunnel = () => state.enabled || (state.web.enabled && !state.web.url);
+function syncTunnel() { if (wantTunnel()) startTunnel(); else stopTunnel(); }
 async function startTunnel() {
-  if (!TUNNEL || tunnel.proc || tunnel.busy || !state.enabled) return;
+  if (!TUNNEL || tunnel.proc || tunnel.busy || !wantTunnel()) return;
   const gen = ++tunnelGen;
   tunnel.busy = true;
   tunnel.status = 'starting';
@@ -462,7 +470,7 @@ function tunnelFailed(gen, why, missing = false) {
   tunnel.proc = null;
   tunnel.url = '';
   if (tunnel.provider === 'cloudflare') { cfFails++; if (missing) cfMissing = true; } else cfFails = 0;
-  if (!state.enabled) { tunnel.status = 'off'; return; }
+  if (!wantTunnel()) { tunnel.status = 'off'; return; }
   if (missing && TUNNEL_MODE !== 'auto') { tunnel.status = 'error'; tunnel.error = why; return; }
   tunnel.status = 'starting';
   const next = nextProvider();
@@ -572,7 +580,7 @@ function stopTunnel() {
 // computer's tunnel address and the secret in the #fragment (a fragment never reaches GitHub or any server).
 // Without it: the page the tunnel itself serves.
 const tunnelHost = () => { try { return new URL(tunnel.url).host; } catch { return ''; } };
-const link = () => (!tunnel.url ? '' : REMOTE_APP_URL ? `${REMOTE_APP_URL}#h=${tunnelHost()}&k=${state.secret}` : `${tunnel.url}/#k=${state.secret}`);
+const link = () => (!tunnel.url || !state.enabled ? '' : REMOTE_APP_URL ? `${REMOTE_APP_URL}#h=${tunnelHost()}&k=${state.secret}` : `${tunnel.url}/#k=${state.secret}`);
 
 // ---------------------------------------------------------------- phone side (REMOTE_PORT)
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
@@ -591,8 +599,26 @@ function failed(ip) {
   fails.set(ip, f);
 }
 
-const phoneHttp = http.createServer((req, res) => {
-  const url = new URL(req.url, 'http://x');
+const webBase = () => state.web.url || tunnel.url;
+const webChat = new WebChat({ web: state.web, save, base: webBase, log });
+// A fixed address the user's own tunnel serves (a Cloudflare named tunnel, Tailscale Funnel, ngrok): https, no path.
+function fixedUrl(s) {
+  let u;
+  try { u = new URL(String(s).trim()); } catch { return ''; }
+  const local = u.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(u.hostname); // trying it on this computer
+  return (u.protocol === 'https:' || local) && !u.username && !u.search && !u.hash && /^\/(mcp\/?)?$/.test(u.pathname) ? u.origin : '';
+}
+
+const phoneHttp = http.createServer(async (req, res) => {
+  let url;
+  try { url = new URL(req.url, 'http://x'); } catch { res.writeHead(400); return res.end(); }
+  try {
+    if (await webChat.handle(req, res, url, clientIp(req))) return;
+  } catch (e) {
+    log('web connector', e.message);
+    if (!res.headersSent) res.writeHead(400);
+    return res.end();
+  }
   let file = url.pathname === '/' ? path.join(WEB_DIR, 'index.html') : VENDOR[url.pathname];
   const logo = /^\/agents\/([a-z]+)\.svg$/.exec(url.pathname); // the extension's agent logos
   if (logo) file = path.join(AGENT_ICONS, `${logo[1]}.svg`);
@@ -743,6 +769,7 @@ async function status() {
     pending: [...pending.values()].map(({ id, name, code, at }) => ({ id, name, code, at })),
     devices: state.devices.map(({ id, name, approvedAt, lastSeen, push }) => ({ id, name, approvedAt, lastSeen, notifications: !!push, online: online(id) })),
     app: REMOTE_APP_URL,
+    web: { enabled: state.web.enabled, address: state.web.url, full: state.web.full, folders: state.web.folders, url: state.web.enabled && webBase() ? `${webBase()}/mcp` : '', ...webChat.oauth.list() },
   };
 }
 
@@ -766,9 +793,39 @@ const adminHttp = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true }, req);
     case 'POST /enable': {
       state.enabled = !!body.on; save();
-      if (state.enabled) startTunnel(); else { stopTunnel(); releaseAll(); for (const p of phones) p.close(4403, 'remote access is off'); }
+      syncTunnel();
+      if (!state.enabled) { releaseAll(); for (const p of phones) p.close(4403, 'remote access is off'); }
       return json(res, 200, await status(), req);
     }
+    case 'POST /web/enable':
+      state.web.enabled = !!body.on; save();
+      syncTunnel();
+      if (state.web.enabled) webChat.start(); else await webChat.stop();
+      return json(res, 200, await status(), req);
+    case 'POST /web/url': {
+      const address = body.url ? fixedUrl(body.url) : '';
+      if (body.url && !address) return json(res, 400, { error: 'give an https address without a path, e.g. https://bridge.example.com' }, req);
+      state.web.url = address; save();
+      syncTunnel();
+      return json(res, 200, await status(), req);
+    }
+    case 'POST /web/full':
+      state.web.full = body.on === true; save();
+      return json(res, 200, await status(), req);
+    case 'POST /web/folders': {
+      let folders = state.web.folders.filter((f) => f !== body.remove);
+      if (body.add) {
+        try { folders = [...new Set([...folders, sharedFolder(body.add)])]; } catch (e) { return json(res, 400, { error: e.message }, req); }
+      }
+      state.web.folders = folders; save();
+      return json(res, 200, await status(), req);
+    }
+    case 'POST /web/approve': case 'POST /web/deny':
+      if (!webChat.oauth.answer(body.id, url.pathname === '/web/approve')) return json(res, 404, { error: 'no such request' }, req);
+      return json(res, 200, await status(), req);
+    case 'POST /web/remove':
+      webChat.oauth.remove(body.id);
+      return json(res, 200, await status(), req);
     case 'POST /approve': case 'POST /deny': {
       const p = pending.get(body.id);
       if (!p) return json(res, 404, { error: 'no such request' }, req);
@@ -932,13 +989,17 @@ wrapperWss.on('connection', (ws) => {
 
 // ---------------------------------------------------------------- start / stop
 function shutdown() {
+  if (stopping) return;
   stopping = true;
+  // Stop answering at once: a switch pressed now must reach the next service, not this one.
+  adminHttp.close();
+  phoneHttp.close();
   clearTimeout(saveTimer);
   try { save(); } catch {} // the live sessions, so the next start still knows them
   for (const s of sessions.values()) s.runner?.kill(); // a woken run would otherwise outlive this service unseen
   stopTunnel();
   for (const p of phones) p.close(1001, 'stopping');
-  setTimeout(() => process.exit(0), 100);
+  Promise.race([webChat.stop(), new Promise((r) => setTimeout(r, 3000))]).finally(() => setTimeout(() => process.exit(0), 100));
 }
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
@@ -952,6 +1013,7 @@ adminHttp.listen(REMOTE_ADMIN_PORT, '127.0.0.1', () => {
   phoneHttp.listen(REMOTE_PORT, '127.0.0.1', () => {
     log(`phone side 127.0.0.1:${REMOTE_PORT}, admin 127.0.0.1:${REMOTE_ADMIN_PORT}, state ${REMOTE_FILE}`);
     if (process.send) process.send('ready');
-    startTunnel();
+    syncTunnel();
+    if (state.web.enabled) webChat.start();
   });
 });

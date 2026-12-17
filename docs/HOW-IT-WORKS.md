@@ -39,6 +39,9 @@ finishes, as the Stop hook's "keep going" reason); an idle session is woken with
 through the `remote_permission` tool. A free
 Cloudflare Quick Tunnel (or localhost.run) exposes only the service's phone side.
 
+**Web chats** ([WEB.md](WEB.md)) use the same service and tunnel with their own switch: `/mcp` (Streamable HTTP, every
+request on its own) behind a small OAuth server whose approval step is the popup.
+
 ## Files
 
 | Path | What it is |
@@ -46,7 +49,7 @@ Cloudflare Quick Tunnel (or localhost.run) exposes only the service's phone side
 | `extension/manifest.json` | MV3 manifest: debugger, tabs, tabGroups, scripting, storage, notifications, downloads |
 | `extension/background.js` | Service worker: hub connection, tab groups and their status, notifications, CDP input, screenshots, page-settle wait, tools |
 | `extension/content.js` | Injected into each frame: accessibility tree and refs (incl. shadow DOM), find, form_input, page text, extract, files, frame positions, overlay, the Done banner |
-| `extension/popup.*` | Status, session list, pause switch, Remote access card, activity log, and every setting behind the gear |
+| `extension/popup.*` | Status, session list, pause switch, Remote access and Web chats cards, activity log, and every setting behind the gear |
 | `extension/settings.js` | Every setting with its default and limits |
 | `extension/offscreen.*`, `extension/sounds/` | A hidden page that plays the "needs you" chime (MV3 can't play audio from the service worker) |
 | `extension/settings-ui.js`, `autosave.js` | Draw the settings controls and the auto-save status, for both the popup and the full page |
@@ -54,6 +57,8 @@ Cloudflare Quick Tunnel (or localhost.run) exposes only the service's phone side
 | `extension/icons/agents/` | The agents' logos, shown next to their name on the page and in the popup |
 | `commands/bridge.md` | The `/bridge <task>` command for Claude Code |
 | `server/src/index.js` | MCP stdio entry point; works out the agent and the session id |
+| `server/src/instructions.js` | What every agent is told when it connects |
+| `server/src/remote/web-chat.js`, `oauth.js`, `files.js` | The web connector: `/mcp` with the tools a web chat may use, its sign-in, and reading shared folders |
 | `server/src/agent.js` | Agent names and how sessions of agents other than Claude Code are identified |
 | `server/src/bridge.js` | Hub/client election, hand-over, WebSocket routing, the hooks' endpoint |
 | `server/src/tools.js` | Tool schemas, auto screenshots, uploads, GIF recording, batching, PDFs |

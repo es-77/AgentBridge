@@ -570,7 +570,13 @@ export class Tools {
   async t_browser_batch({ actions }) {
     this.batchActed = false;
     const out = [];
+    const t0 = Date.now();
     for (let i = 0; i < actions.length; i++) {
+      // Web chats drop a call that takes too long (remote/web-chat.js sets the limit).
+      if (this.batchLimitMs && i && Date.now() - t0 > this.batchLimitMs) {
+        out.push({ type: 'text', text: `Stopped after ${i} of ${actions.length} actions to answer in time. Nothing failed; send the rest in another call.` });
+        return out;
+      }
       const name = String(actions[i].name).replace(/^mcp__.*?__/, '').replace(/_mcp$/, '');
       if (name === 'browser_batch') throw new Error('browser_batch cannot be nested');
       try {

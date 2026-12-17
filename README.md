@@ -17,6 +17,7 @@
   <a href="https://shayan2772.github.io/chrome-bridge/">Website</a> ·
   <a href="#set-up">Set up</a> ·
   <a href="docs/REMOTE.md">On your phone</a> ·
+  <a href="docs/WEB.md">Web chats</a> ·
   <a href="docs/TOOLS.md">Tools</a> ·
   <a href="docs/GUIDE.md">Guide</a>
 </p>
@@ -61,7 +62,7 @@ By hand, or for any other MCP client: [docs/SETUP.md](docs/SETUP.md).
 | | |
 |---|---|
 | [Setup](docs/SETUP.md) · [Guide](docs/GUIDE.md) · [Tools](docs/TOOLS.md) | Config for every agent, everyday use, all 25 tools |
-| [On your phone](docs/REMOTE.md) · [Safety](docs/SAFETY.md) | Remote access and notifications; the hard rules it follows |
+| [On your phone](docs/REMOTE.md) · [Web chats](docs/WEB.md) · [Safety](docs/SAFETY.md) | Remote access and notifications; Claude.ai, ChatGPT and Gemini; the hard rules it follows |
 | [How it works](docs/HOW-IT-WORKS.md) · [Tests](docs/TESTING.md) · [vs Claude in Chrome](docs/COMPARISON.md) | The hub and file map; checks and timings; feature by feature |
 
 <p align="center">

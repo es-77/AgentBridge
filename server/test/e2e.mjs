@@ -10,6 +10,7 @@ import { chromium } from 'playwright';
 import { WebSocket } from 'ws';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { Provider, connect } from './web-client.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = path.resolve(HERE, '../src/index.js');
@@ -677,6 +678,64 @@ await check('popup: the Remote switch starts remote access with no command, and 
   }
 });
 
+await check('popup: the Web chats switch starts the connector, and a web chat allowed there drives this Chrome', async () => {
+  const id = new URL(sw.url()).host;
+  const pg = await ctx.newPage();
+  const errors = [];
+  pg.on('pageerror', (e) => errors.push(e.message));
+  await pg.setViewportSize({ width: 360, height: 600 });
+  await pg.goto(`chrome-extension://${id}/popup.html`);
+  await pg.locator('#wsub', { hasText: 'Off' }).waitFor({ timeout: 15000 });
+  try {
+    await pg.click('#wswitch');
+    await pg.locator('#wsub', { hasText: 'Tunnel is turned off' }).waitFor({ timeout: 15000 });
+    assert((await pg.locator('#rsub').textContent()).startsWith('Off'), 'it turned the phone side on too');
+    const base = `http://127.0.0.1:${PORT + 1}`;
+    await fetch(`http://127.0.0.1:${PORT + 2}/web/url`, { method: 'POST', headers: { 'x-bridge-token': TOKEN }, body: JSON.stringify({ url: base }) });
+    const chat = await connect(base, new Provider('https://chatgpt.com/connector_platform_oauth_redirect'), async (code) => {
+      await pg.locator('#wbody .req', { hasText: code }).waitFor({ timeout: 6000 });
+      assert((await pg.locator('#wbody .req .who').textContent()).includes('ChatGPT (chatgpt.com)'), 'the popup does not say who');
+      await pg.screenshot({ path: path.join(OUT, 'popup-web.png'), fullPage: true });
+      await pg.click('#wbody .req .btn.go');
+    });
+    await pg.locator('#wbody .dev', { hasText: 'ChatGPT' }).waitFor({ timeout: 4000 });
+    const made = JSON.parse(text(await chat.callTool({ name: 'tabs_context', arguments: { createIfEmpty: true, name: 'Web test' } })));
+    const webTab = made.tabs[0].tabId;
+    const nav = await chat.callTool({ name: 'navigate', arguments: { tabId: webTab, url: SITE } });
+    assert(text(nav).includes('Bridge Test') && nav.content.some((c) => c.type === 'image'), text(nav));
+    const t = text(await chat.callTool({ name: 'read_page', arguments: { tabId: webTab, filter: 'interactive' } }));
+    const r = await chat.callTool({ name: 'computer', arguments: { tabId: webTab, action: 'left_click', ref: refOf(t, /button "Click me"/) } });
+    assert(!r.isError, text(r));
+    assert(text(await chat.callTool({ name: 'read_page', arguments: { tabId: webTab, filter: 'interactive' } })).includes('Clicked 1'), 'the click did not land');
+    const foreign = await chat.callTool({ name: 'read_page', arguments: { tabId } });
+    assert(foreign.isError, "it read another session's tab");
+    assert((await groupTitles()).some((x) => x.includes('ChatGPT') && x.includes('Web test')), JSON.stringify(await groupTitles()));
+    await chat.callTool({ name: 'tabs_close', arguments: { tabId: webTab } });
+    await pg.click('#wbody [aria-label="Full control"]');
+    await pg.locator('#wbody [aria-label="Full control"].on').waitFor({ timeout: 4000 });
+    await pg.fill('#wpath', OUT);
+    await pg.click('#wfolder button');
+    await pg.locator('#wbody .dev', { hasText: '📁' }).waitFor({ timeout: 4000 });
+    assert((await chat.listTools()).tools.length === 28, 'the popup switches did not reach the web chat');
+    fs.writeFileSync(path.join(OUT, 'shared.txt'), 'shared file text');
+    const read = () => chat.callTool({ name: 'read_file', arguments: { path: path.join(OUT, 'shared.txt') } });
+    assert(text(await read()).includes('shared file text'), text(await read()));
+    await setSettings({ paused: true });
+    const paused = await read();
+    await setSettings({ paused: false });
+    assert(paused.isError && text(paused).includes('paused'), 'Pause did not stop file reading');
+    await pg.screenshot({ path: path.join(OUT, 'popup-web-on.png'), fullPage: true });
+    assert(await pg.evaluate(() => document.documentElement.scrollWidth <= 360), 'the Web chats card does not fit');
+    await pg.click('#wswitch');
+    await pg.locator('#wsub', { hasText: 'Off' }).waitFor({ timeout: 6000 });
+    assert(!errors.length, errors.join('; '));
+  } finally {
+    await fetch(`http://127.0.0.1:${PORT + 2}/web/enable`, { method: 'POST', headers: { 'x-bridge-token': TOKEN }, body: '{"on":false}' }).catch(() => {});
+    await stopTestRemote();
+    await pg.close();
+  }
+});
+
 await check('upload size limit comes from the settings', async () => {
   const f = path.join(OUT, 'big.bin');
   fs.writeFileSync(f, Buffer.alloc(1.5 * 1024 * 1024));
@@ -941,7 +1000,7 @@ await check('hub hand-over: session B keeps working after session A exits', asyn
 let C = null;
 await check('a newer server takes the hub over from an older one, and both keep working', async () => {
   const hubBanner = async () => { try { return await (await fetch(`http://127.0.0.1:${PORT}/`)).text(); } catch { return ''; } };
-  assert((await hubBanner()).includes('v4'), `hub before: ${await hubBanner()}`);
+  assert((await hubBanner()).includes('v5'), `hub before: ${await hubBanner()}`);
   C = await mcp('session-C', `test-session-C-${process.pid}`, { BRIDGE_HUB_VERSION: '99' });
   assert(await soon(async () => (await hubBanner()).includes('v99'), 15000), `hub never handed over: ${await hubBanner()}`);
   let okB = false, okC = false;
