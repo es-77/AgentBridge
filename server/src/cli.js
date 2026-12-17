@@ -10,6 +10,16 @@
 //   bridge remote devices            approved phones;  bridge remote revoke <name or id>
 //   bridge remote new-link           a new secret: the old link stops working
 //   bridge remote stop               stop the remote service
+//
+// The web connector lets Claude.ai, ChatGPT or Gemini in the browser use your Chrome. See docs/WEB.md.
+//
+//   bridge web on | off | status     turn it on (prints the connector address) or off
+//   bridge web url <address>|auto    use a fixed address of your own, or the free one
+//   bridge web full on | off         all 25 tools, as a local agent has (off: 20, no JavaScript or files)
+//   bridge web folder add | remove <path>   let web chats read a folder of this computer
+//   bridge web approve [code]        allow a chat app waiting to connect (or use the popup);  bridge web deny [code]
+//   bridge web remove <name or id>   disconnect a chat app
+import path from 'node:path';
 import QRCode from 'qrcode';
 import { run, admin, ensureDaemon } from './remote/run.js';
 
@@ -79,12 +89,67 @@ async function remote(sub, arg) {
   }
 }
 
+async function web(sub, arg, arg2) {
+  let st = sub === 'on' ? await ensureDaemon({ web: true }) : await ensureDaemon();
+  if (!st.web) throw new Error('an older remote service is running; run `bridge web on` to replace it');
+  const show = () => {
+    const w = st.web;
+    console.log(`Web connector: ${w.enabled ? 'on' : 'off'}${w.address ? `   address: ${w.address} (yours)` : ''}`);
+    if (w.url) console.log(`\nAdd this as a custom MCP connector in your chat app (sign-in: OAuth):\n  ${w.url}\n`);
+    else if (w.enabled) console.log(`Tunnel: ${st.tunnel.status}${st.tunnel.error ? ` (${st.tunnel.error})` : ''}`);
+    console.log(`Full control: ${w.full ? 'on' : 'off'}`);
+    for (const f of w.folders) console.log(`Shared folder (read only): ${f}`);
+    for (const p of w.pending) console.log(`Waiting: ${p.name} (${p.host}), code ${p.code}  → bridge web approve ${p.code}`);
+    for (const c of w.connections) console.log(`Connected: ${c.name} (${c.host})  ${c.id}  last used ${ago(c.lastSeen)}`);
+  };
+  switch (sub) {
+    case 'on':
+      for (let i = 0; i < 120 && !st.web.url && st.tunnel.status === 'starting'; i++) { await sleep(500); st = await admin('GET', '/status'); }
+      return show();
+    case 'off':
+      await admin('POST', '/web/enable', { on: false });
+      return console.log('The web connector is off. Chat apps stay approved for when you turn it on again.');
+    case 'url':
+      if (!arg) { console.error('Give your address (https://bridge.example.com), or auto for the free one.'); process.exit(2); }
+      st = await admin('POST', '/web/url', { url: arg === 'auto' ? '' : arg });
+      return show();
+    case 'full':
+      if (!['on', 'off'].includes(arg)) { console.error('bridge web full on | off'); process.exit(2); }
+      st = await admin('POST', '/web/full', { on: arg === 'on' });
+      return show();
+    case 'folder':
+      if (!['add', 'remove'].includes(arg) || !arg2) { console.error('bridge web folder add | remove <path>'); process.exit(2); }
+      st = await admin('POST', '/web/folders', { [arg]: path.resolve(arg2) });
+      return show();
+    case 'approve': case 'deny': {
+      const p = arg ? st.web.pending.find((x) => x.code === arg) : st.web.pending.length === 1 ? st.web.pending[0] : null;
+      if (!p) return console.log(st.web.pending.length ? `Give the code shown on the sign-in page: ${st.web.pending.map((x) => `${x.code} (${x.host})`).join(', ')}` : 'No chat app is waiting to connect.');
+      await admin('POST', `/web/${sub}`, { id: p.id });
+      return console.log(`${sub === 'approve' ? 'Allowed' : 'Denied'}: ${p.name} (${p.host}, code ${p.code}).`);
+    }
+    case 'remove': {
+      const hits = st.web.connections.filter((c) => c.id === arg || c.name.toLowerCase() === String(arg || '').toLowerCase());
+      if (hits.length !== 1) return console.log(hits.length ? 'Several match; use the id from: bridge web status' : 'No such connection. See: bridge web status');
+      await admin('POST', '/web/remove', { id: hits[0].id });
+      return console.log(`Disconnected ${hits[0].name}.`);
+    }
+    case 'status': case undefined: return show();
+    default:
+      console.error(`Unknown: bridge web ${sub}`);
+      process.exit(2);
+  }
+}
+
 if (cmd === 'run') await run(rest[0], rest.slice(1));
 else if (cmd === 'remote') await remote(rest[0], rest[1]).catch((e) => { console.error(`bridge: ${e.message}`); process.exit(1); });
+else if (cmd === 'web') await web(rest[0], rest[1], rest[2]).catch((e) => { console.error(`bridge: ${e.message}`); process.exit(1); });
 else {
   console.log(`Usage:
   bridge run <agent> [args...]   start an agent you can also drive from your phone, e.g. bridge run claude
   bridge remote on|off           turn remote access on (prints the link + QR) or off
-  bridge remote status|link|devices|approve [code]|deny [code]|revoke <name>|new-link|stop`);
+  bridge remote status|link|devices|approve [code]|deny [code]|revoke <name>|new-link|stop
+  bridge web on|off|status       let Claude.ai, ChatGPT or Gemini in the browser use your Chrome
+  bridge web url <address>|auto, approve [code], deny [code], remove <name>
+  bridge web full on|off, folder add|remove <path>`);
   process.exit(cmd ? 2 : 0);
 }

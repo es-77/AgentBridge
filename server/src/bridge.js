@@ -11,9 +11,9 @@ import { WebSocketServer, WebSocket } from 'ws';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Raised whenever the hub learns something new (v2: POST /session-status for the hooks; v3: agent names, hook session
-// matching; v4: starts remote access for the popup). A newer server that joins an older hub asks it to hand over, so an
+// matching; v4: starts remote access for the popup; v5: starts the web connector too). A newer server that joins an older hub asks it to hand over, so an
 // update reaches everyone without killing other sessions.
-export const HUB_VERSION = Number(process.env.BRIDGE_HUB_VERSION) || 4;
+export const HUB_VERSION = Number(process.env.BRIDGE_HUB_VERSION) || 5;
 
 function sameToken(a, b) {
   const x = Buffer.from(String(a || ''));
@@ -93,11 +93,11 @@ export class Bridge {
 
   // Remote access (src/remote/) runs as its own background process, so it outlives any one session. The hub starts
   // it when remote access was left on, or when the popup's switch turns it on; nothing to run by hand.
-  async startRemote(enable) {
+  async startRemote(enable, web = false) {
     if (process.env.BRIDGE_REMOTE_AUTOSTART === 'off') return;
     try {
       const { ensureDaemon, remoteWasOn } = await import('./remote/control.js');
-      if (enable || remoteWasOn()) await ensureDaemon({ enable });
+      if (enable || web || remoteWasOn()) await ensureDaemon({ enable, web });
     } catch (e) { this.log(`remote access: ${e.message}`); }
   }
 
@@ -181,7 +181,7 @@ export class Bridge {
           // The user's settings from the extension's settings page (upload rules, screenshots, wait times).
           for (const e of this.extensions.values()) if (e.ws === ws) e.config = msg.config || {};
         }
-        else if (msg.type === 'remote-start') this.startRemote(true); // the popup's Remote access switch
+        else if (msg.type === 'remote-start') this.startRemote(msg.what !== 'web', msg.what === 'web'); // the popup's Remote access and Web chats switches
       } else if (role === 'client') {
         if (msg.type === 'call') {
           try {
@@ -239,7 +239,7 @@ export class Bridge {
   }
 
   broadcastSessions() {
-    const sessions = [...new Set([this.sessionId, ...this.clients.values()])];
+    const sessions = [...new Set([this.sessionId, ...this.clients.values()])].filter(Boolean); // the web connector's standing link has no session
     for (const { ws, info } of this.extensions.values()) {
       const using = sessions.filter((s) => this.sessionBrowser.get(s) === info.deviceId);
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'sessions', sessions, using }));

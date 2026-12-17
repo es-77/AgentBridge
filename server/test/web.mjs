@@ -1,0 +1,281 @@
+// The web connector end to end, with no tunnel, test ports and its own state: the service, the MCP SDK's client
+// signing in as a web chat does, and a stand-in for the extension (e2e.mjs covers the real one and the popup).
+import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import WebSocket from 'ws';
+import { Provider, connect, signInPage } from './web-client.mjs';
+
+const DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const OUT = path.join(DIR, 'test', 'out');
+fs.mkdirSync(OUT, { recursive: true });
+const STATE = path.join(OUT, 'web-state.json');
+fs.rmSync(STATE, { force: true });
+const HUB = 18780, ADMIN = 18782, BASE = 'http://127.0.0.1:18781';
+const TOKEN = 'web-test-token-0123456789abcdef';
+const env = { ...process.env, BRIDGE_PORT: String(HUB), BRIDGE_REMOTE_PORT: '18781', BRIDGE_REMOTE_ADMIN_PORT: String(ADMIN), BRIDGE_REMOTE_FILE: STATE, BRIDGE_REMOTE_TUNNEL: 'off', BRIDGE_REMOTE_AUTOSTART: 'off', BRIDGE_TOKEN: TOKEN, BRIDGE_WEB_ANSWER_MS: '700' };
+const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const assert = (c, m) => { if (!c) throw new Error(m); };
+let passed = 0;
+const failures = [];
+async function check(name, fn) {
+  try { await fn(); passed++; console.log(`  ok   ${name}`); } catch (e) { failures.push(name); console.log(`  FAIL ${name}\n        ${e.stack.split('\n').slice(0, 4).join('\n        ')}`); }
+}
+const admin = async (route, body, method = 'POST') => {
+  const r = await fetch(`http://127.0.0.1:${ADMIN}${route}`, { method, headers: { 'x-bridge-token': TOKEN }, body: body && JSON.stringify(body) });
+  return { code: r.status, body: await r.json() };
+};
+const web = async () => (await admin('/status', null, 'GET')).body.web;
+const answer = (what) => async (code) => {
+  const p = (await web()).pending.find((x) => x.code === code);
+  assert(p, 'the request is not listed for the popup');
+  await admin(`/web/${what}`, { id: p.id });
+  return p;
+};
+const text = (r) => r.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n');
+const rpc = (token, body, method = 'POST') => fetch(`${BASE}/mcp`, { method, headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: method === 'POST' ? JSON.stringify(body) : undefined });
+const LIST = { jsonrpc: '2.0', id: 1, method: 'tools/list' };
+const callMsg = (name, args, meta) => ({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args, ...(meta ? { _meta: meta } : {}) } });
+const tokenReq = (p) => fetch(`${BASE}/oauth/token`, { method: 'POST', body: new URLSearchParams(p) });
+
+const start = async () => {
+  const d = spawn(process.execPath, [path.join(DIR, 'src/remote/daemon.js')], { env, stdio: ['ignore', 'inherit', 'inherit'] });
+  for (let i = 0; i < 80; i++) { await sleep(100); if (await admin('/status', null, 'GET').catch(() => null)) return d; }
+  throw new Error('the service did not start');
+};
+
+// The extension: answers every call, and holds wait_for_user until the test presses Done.
+const calls = [];
+let pressDone = null;
+let ext = null;
+let extOn = true;
+function extension() {
+  const ws = new WebSocket(`ws://127.0.0.1:${HUB}`, { origin: 'chrome-extension://dmehgchfmkfakmcdiadkakfifmmjojjc' });
+  ws.on('open', () => ws.send(JSON.stringify({ type: 'hello', role: 'extension', browserId: 'b1', name: 'Test Chrome', platform: 'test', version: '0' })));
+  ws.on('message', (raw) => {
+    const m = JSON.parse(raw);
+    if (m.type !== 'call') return;
+    calls.push(m);
+    const done = (result) => ws.send(JSON.stringify({ type: 'result', id: m.id, ok: true, result }));
+    if (m.tool === 'wait_for_user') pressDone = () => done({ text: 'The user pressed Done.', tabId: 1 });
+    else if (m.tool === 'capture') done({ image: { data: 'aGk=', mime: 'image/jpeg', width: 10, height: 10, viewport: { width: 10, height: 10 } } });
+    else setTimeout(() => done({ text: `${m.tool} ok`, tabId: 1 }), m.args.slow || 0);
+  });
+  ws.on('error', () => {});
+  ws.on('close', () => { if (extOn) setTimeout(extension, 200); });
+  ext = ws;
+}
+
+console.log('web connector e2e');
+let daemon = await start();
+extension();
+const provider = new Provider(CALLBACK);
+let client;
+try {
+  await check('off by default: nothing answers on the public port', async () => {
+    for (const p of ['/mcp', '/.well-known/oauth-authorization-server', '/oauth/authorize']) assert((await fetch(BASE + p)).status === 404, `${p} answered`);
+  });
+
+  await check('only a plain https address is taken as your own', async () => {
+    for (const url of ['http://example.com', 'https://example.com/other', 'javascript:alert(1)', 'https://u:p@example.com']) assert((await admin('/web/url', { url })).code === 400, `${url} was accepted`);
+    assert((await admin('/web/url', { url: 'https://bridge.example.com/mcp' })).body.web.address === 'https://bridge.example.com', 'the /mcp ending was not trimmed');
+    await admin('/web/enable', { on: true });
+    const st = await admin('/web/url', { url: BASE });
+    assert(st.body.web.url === `${BASE}/mcp` && !st.body.enabled && !st.body.link, JSON.stringify(st.body.web));
+  });
+
+  await check('no token: 401 that points to the sign-in; the admin routes are not on the public port', async () => {
+    const r = await rpc('', LIST);
+    assert(r.status === 401 && r.headers.get('www-authenticate').includes('/.well-known/oauth-protected-resource/mcp'), `${r.status}`);
+    assert((await rpc('x'.repeat(43), LIST)).status === 401, 'a made-up token was accepted');
+    assert((await fetch(`${BASE}/web/approve`, { method: 'POST', headers: { 'x-bridge-token': TOKEN } })).status === 404, 'admin route on the public port');
+  });
+
+  await check('Deny sends the chat app away without a code', async () => {
+    let msg = '';
+    await connect(BASE, new Provider(CALLBACK), answer('deny')).catch((e) => { msg = e.message; });
+    assert(msg === 'refused: access_denied', msg || 'it got in');
+    assert(!(await web()).connections.length, 'a connection was stored');
+  });
+
+  await check('the SDK client signs in, named after where the answer goes, not what it calls itself', async () => {
+    client = await connect(BASE, provider, async (code) => {
+      const p = await answer('approve')(code);
+      assert(p.name === 'Claude.ai' && p.host === 'claude.ai', JSON.stringify(p));
+    });
+    assert((await web()).connections.length === 1, 'not listed');
+    const saved = fs.readFileSync(STATE, 'utf8');
+    assert(!saved.includes(provider.saved.tokens.access_token) && !saved.includes(provider.saved.tokens.refresh_token), 'a token is stored in the clear');
+  });
+
+  await check('an unknown site is shown by its address', async () => {
+    const p = new Provider('https://claude.ai.evil.example/cb');
+    let seen;
+    await connect(BASE, p, async (code) => { seen = await answer('deny')(code); }).catch(() => {});
+    assert(seen.name === 'claude.ai.evil.example', JSON.stringify(seen));
+  });
+
+  await check('20 tools: none that run code or touch files, with read-only ones marked', async () => {
+    const { tools } = await client.listTools();
+    const names = tools.map((t) => t.name);
+    assert(tools.length === 20, `${tools.length}: ${names}`);
+    for (const n of ['javascript_tool', 'file_upload', 'gif_creator', 'save_pdf', 'downloads']) assert(!names.includes(n), n);
+    assert(tools.find((t) => t.name === 'read_page').annotations.readOnlyHint === true && tools.find((t) => t.name === 'computer').annotations.readOnlyHint === false, 'annotations');
+    assert(!JSON.stringify(tools).includes('"save_to_disk"'), 'save_to_disk is offered');
+  });
+
+  await check('a call reaches the browser and comes back with its screenshot', async () => {
+    let r;
+    for (let i = 0; i < 30; i++) { r = await client.callTool({ name: 'navigate', arguments: { url: 'example.com', tabId: 1 } }); if (!r.isError) break; await sleep(200); }
+    assert(text(r).includes('navigate ok') && r.content.some((c) => c.type === 'image'), text(r));
+    const c = calls.find((x) => x.tool === 'navigate');
+    assert(c.agent === 'Claude.ai' && c.sessionId.startsWith('web-'), JSON.stringify(c));
+  });
+
+  await check('left-out tools are refused, also inside a batch; nothing is saved to disk', async () => {
+    const n = calls.length;
+    for (const name of ['javascript_tool', 'file_upload', 'save_pdf']) {
+      assert((await client.callTool({ name, arguments: { tabId: 1, text: '1', ref: 'r', paths: ['/etc/hostname'] } })).isError, `${name} ran`);
+      const r = await client.callTool({ name: 'browser_batch', arguments: { actions: [{ name: `mcp__chrome-bridge__${name}`, input: { tabId: 1, text: '1', ref: 'r', paths: ['/etc/hostname'] } }] } });
+      assert(r.isError && text(r).includes('not available from a web chat'), text(r));
+    }
+    for (const url of ['file:///etc/hostname', ' FILE:/etc/hostname', 'fi\nle:///etc/hostname']) {
+      for (const r of [await client.callTool({ name: 'navigate', arguments: { tabId: 1, url } }), await client.callTool({ name: 'browser_batch', arguments: { actions: [{ name: 'navigate', input: { tabId: 1, url } }] } })]) assert(r.isError && text(r).includes('not available from a web chat'), `${JSON.stringify(url)}: ${text(r)}`);
+    }
+    assert(!calls.slice(n).some((c) => c.tool !== 'capture'), `the browser was asked: ${calls.slice(n).map((c) => c.tool)}`);
+    await client.callTool({ name: 'computer', arguments: { tabId: 1, action: 'screenshot', save_to_disk: true } });
+    assert(!('save_to_disk' in calls.findLast((c) => c.tool === 'computer').args), 'save_to_disk was passed on');
+  });
+
+  await check('shared folders: read, list and search there, and nowhere else', async () => {
+    const root = path.join(OUT, 'web-share');
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.mkdirSync(path.join(root, 'proj', 'src'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'proj2'));
+    const P = fs.realpathSync(path.join(root, 'proj'));
+    const put = (f, s) => fs.writeFileSync(path.join(root, f), s);
+    put('proj/src/app.php', '<?php\necho "Needle here";\n'); put('proj/.env', 'PASS=topsecret Needle'); put('proj/wp-config.php', 'topsecret Needle'); put('proj2/other.txt', 'topsecret');
+    if (process.platform !== 'win32') fs.symlinkSync(path.join(root, 'proj2'), path.join(root, 'proj', 'link'));
+    const tool = async (name, args) => { const r = await client.callTool({ name, arguments: args }); return { bad: !!r.isError, t: text(r) }; };
+    assert((await tool('read_file', { path: path.join(P, 'src/app.php') })).bad, 'read before any folder was shared');
+    for (const add of ['/', process.env.HOME || process.env.USERPROFILE, 'relative', path.join(root, 'nope')]) assert((await admin('/web/folders', { add })).code === 400, `${add} was shared`);
+    assert((await admin('/web/folders', { add: P })).body.web.folders.join() === P, 'not added');
+    assert((await client.listTools()).tools.length === 23, 'file tools are not offered');
+    const got = await tool('read_file', { path: path.join(P, 'src', 'app.php') });
+    assert(!got.bad && got.t.includes('2\techo "Needle here";'), got.t);
+    assert(calls.some((c) => c.args.action_summary?.startsWith('Reads file:')), 'not in the activity log');
+    const ls = await tool('list_files', { path: P, depth: 2 });
+    assert(ls.t.includes('app.php') && !/\.env|wp-config|link/.test(ls.t), ls.t);
+    const found = await tool('search_files', { path: P, query: 'needle' });
+    assert(found.t.includes('app.php:2') && !found.t.includes('topsecret'), found.t);
+    const out = [path.join(P, '.env'), path.join(P, 'wp-config.php'), path.join(P, '..', 'proj2', 'other.txt'), path.join(root, 'proj2', 'other.txt'), path.join(P, 'link', 'other.txt'), '/etc/passwd', P + '2'];
+    for (const f of out) { const r = await tool('read_file', { path: f }); assert(r.bad && !r.t.includes('topsecret'), `${f}: ${r.t}`); }
+    assert((await tool('browser_batch', { actions: [{ name: 'read_file', input: { path: out[0] } }] })).bad, 'read .env in a batch');
+  });
+
+  await check('Full control: all 25 tools, uploads only from shared folders; switching it off takes them back', async () => {
+    await admin('/web/full', { on: true });
+    assert((await client.listTools()).tools.length === 28, 'not all tools');
+    assert(!(await client.callTool({ name: 'javascript_tool', arguments: { tabId: 1, text: '1' } })).isError, 'JavaScript refused');
+    const P = (await web()).folders[0];
+    const up = (f) => client.callTool({ name: 'file_upload', arguments: { tabId: 1, ref: 'r', paths: [f] } });
+    const ok = await up(path.join(P, 'src', 'app.php'));
+    assert(!ok.isError, text(ok));
+    for (const f of [path.join(P, '.env'), path.join(OUT, 'web-state.json')]) assert((await up(f)).isError, `${f} was uploaded`);
+    assert((await client.callTool({ name: 'navigate', arguments: { tabId: 1, url: 'file:///etc/hostname' } })).isError, 'file:// opened');
+    await admin('/web/full', { on: false });
+    await admin('/web/folders', { remove: P });
+    assert((await client.listTools()).tools.length === 20, 'still offered');
+    assert((await client.callTool({ name: 'javascript_tool', arguments: { tabId: 1, text: '1' } })).isError && (await client.callTool({ name: 'read_file', arguments: { path: path.join(P, 'src', 'app.php') } })).isError, 'still works');
+  });
+
+  await check('a long batch stops in time and says where', async () => {
+    const r = await client.callTool({ name: 'browser_batch', arguments: { actions: Array.from({ length: 6 }, () => ({ name: 'read_page', input: { tabId: 1, slow: 300 } })) } });
+    assert(!r.isError && /Stopped after [345] of 6/.test(text(r)), text(r));
+  });
+
+  await check('wait_for_user answers early, and a Done between two calls is kept', async () => {
+    const wait = () => client.callTool({ name: 'wait_for_user', arguments: { tabId: 1, message: 'Log in' } });
+    const t = Date.now();
+    assert(text(await wait()).includes('not pressed Done yet') && Date.now() - t < 5000, 'did not answer early');
+    assert(text(await wait()).includes('not pressed Done yet'), 'second wait');
+    assert(calls.filter((c) => c.tool === 'wait_for_user').length === 1, 'Chrome was asked twice');
+    pressDone();
+    await sleep(150);
+    assert(text(await wait()).includes('pressed Done.'), 'Done was lost');
+  });
+
+  await check('ChatGPT conversations get a tab group each; other chats share one per connection', async () => {
+    const t = provider.saved.tokens.access_token;
+    const sid = async (meta) => { await rpc(t, callMsg('tabs_context', {}, meta)); return calls.findLast((c) => c.tool === 'tabs_context').sessionId; };
+    const [a, b, a2, none, none2] = [await sid({ 'openai/session': 'A' }), await sid({ 'openai/session': 'B' }), await sid({ 'openai/session': 'A' }), await sid(), await sid()];
+    assert(a === a2 && a !== b && none === none2 && none !== a, [a, b, a2, none, none2].join(' '));
+  });
+
+  await check('a restart keeps the connection, with no new sign-in', async () => {
+    daemon.kill();
+    await new Promise((r) => daemon.on('exit', r));
+    daemon = await start();
+    let r;
+    for (let i = 0; i < 40; i++) { r = await client.callTool({ name: 'tabs_context', arguments: {} }); if (!r.isError) return; await sleep(200); }
+    throw new Error(text(r));
+  });
+
+  await check('refresh tokens work, and only for the app they were given to', async () => {
+    const { client: c, tokens } = provider.saved;
+    const other = await (await fetch(`${BASE}/oauth/register`, { method: 'POST', body: JSON.stringify({ redirect_uris: [CALLBACK], token_endpoint_auth_method: 'none' }) })).json();
+    assert((await tokenReq({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: other.client_id })).status === 400, 'another app used it');
+    const r = await tokenReq({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: c.client_id });
+    const j = await r.json();
+    assert(r.status === 200 && j.refresh_token !== tokens.refresh_token, JSON.stringify(j));
+    assert((await rpc(j.access_token, LIST)).status === 200, 'the new token does not work');
+  });
+
+  await check('codes: once only, PKCE checked, client secret checked', async () => {
+    const verifier = crypto.randomBytes(32).toString('base64url');
+    const reg = await (await fetch(`${BASE}/oauth/register`, { method: 'POST', body: JSON.stringify({ redirect_uris: [CALLBACK], token_endpoint_auth_method: 'client_secret_post' }) })).json();
+    const url = (over = {}) => `${BASE}/oauth/authorize?${new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: CALLBACK, state: 's', code_challenge_method: 'S256', code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), ...over })}`;
+    const code = async () => (await signInPage(BASE, url(), answer('approve'))).searchParams.get('code');
+    const good = { grant_type: 'authorization_code', client_id: reg.client_id, client_secret: reg.client_secret, redirect_uri: CALLBACK, code_verifier: verifier };
+    assert((await tokenReq({ ...good, code: await code(), code_verifier: 'wrong' })).status === 400, 'a wrong verifier passed');
+    assert((await tokenReq({ ...good, code: await code(), client_secret: 'wrong' })).status === 401, 'a wrong secret passed');
+    const c = await code();
+    assert((await tokenReq({ ...good, code: c })).status === 200, 'a good code failed');
+    assert((await tokenReq({ ...good, code: c })).status === 400, 'a code worked twice');
+    const at = async (over) => { const r = await fetch(url(over), { redirect: 'manual' }); return [r.status, r.headers.get('location') || '']; };
+    assert((await at({ redirect_uri: 'https://evil.example/cb' }))[0] === 400, 'sent to an unregistered address');
+    assert((await at({ code_challenge_method: 'plain' }))[1].includes('error=invalid_request'), 'PKCE plain passed');
+    assert((await at({ resource: 'https://other.example/mcp' }))[1].includes('error=invalid_target'), 'another resource passed');
+  });
+
+  await check('apps cannot register an unsafe address; waiting sign-ins are limited', async () => {
+    for (const u of ['http://example.com/cb', 'javascript:alert(1)', 'https://a.example/#x']) assert((await fetch(`${BASE}/oauth/register`, { method: 'POST', body: JSON.stringify({ redirect_uris: [u] }) })).status === 400, u);
+    const { client: c } = provider.saved;
+    const u = `${BASE}/oauth/authorize?${new URLSearchParams({ response_type: 'code', client_id: c.client_id, redirect_uri: CALLBACK, code_challenge_method: 'S256', code_challenge: 'a'.repeat(43) })}`;
+    const codes = [];
+    for (let i = 0; i < 4; i++) codes.push((await fetch(u)).status);
+    assert(codes.join() === '200,200,200,429', codes.join());
+    for (const p of (await web()).pending) await admin('/web/deny', { id: p.id });
+  });
+
+  await check('Remove cuts the connection at once, and Off closes the door', async () => {
+    const t = provider.saved.tokens.access_token;
+    assert((await rpc(t, LIST)).status === 200, 'not connected before the test');
+    assert((await rpc(t, null, 'GET')).status === 405, 'GET');
+    const c = (await web()).connections.find((x) => x.name === 'Claude.ai');
+    for (const x of (await web()).connections) await admin('/web/remove', { id: x.id });
+    assert(c && (await rpc(t, LIST)).status === 401, 'still connected after Remove');
+    await admin('/web/enable', { on: false });
+    assert((await rpc(t, LIST)).status === 404, 'still answering when off');
+  });
+} finally {
+  extOn = false;
+  ext?.close();
+  daemon.kill();
+}
+console.log(`\n${passed} passed, ${failures.length} failed${failures.length ? `: ${failures.join('; ')}` : ''}`);
+process.exit(failures.length ? 1 : 0);

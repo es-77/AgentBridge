@@ -19,24 +19,30 @@ export async function admin(method, route, body) {
   return res.json();
 }
 
-// Start the remote service in the background if it isn't running (it stays local-only until remote access is on).
-// enable: also turn remote access on (the popup's switch, when the service wasn't running yet).
-export async function ensureDaemon({ enable = false } = {}) {
-  try {
-    const st = await admin('GET', '/status');
-    return enable && !st.enabled ? await admin('POST', '/enable', { on: true }) : st;
-  } catch {}
-  const env = { ...process.env, ...(enable ? { BRIDGE_REMOTE_ENABLE: '1' } : {}) };
-  const child = spawn(process.execPath, [DAEMON], { detached: true, stdio: 'ignore', env });
-  child.unref();
-  for (let i = 0; i < 40; i++) {
-    await sleep(100);
-    try { return await admin('GET', '/status'); } catch {}
+// Start the remote service in the background if it isn't running (it stays local-only until something is turned on).
+// enable: also turn remote access (the phone) on. web: also turn the web connector on. These are the popup's switches.
+export async function ensureDaemon({ enable = false, web = false } = {}) {
+  let st = null;
+  try { st = await admin('GET', '/status'); } catch {}
+  if (st && web && !st.web) { // a service from before the web connector existed is still running: replace it
+    await admin('POST', '/stop').catch(() => {});
+    for (let i = 0; i < 30 && st; i++) { await sleep(100); try { await admin('GET', '/status'); } catch { st = null; } }
   }
-  throw new Error('the remote service did not start');
+  if (!st) {
+    const child = spawn(process.execPath, [DAEMON], { detached: true, stdio: 'ignore', env: process.env });
+    child.unref();
+    for (let i = 0; i < 40 && !st; i++) {
+      await sleep(100);
+      try { st = await admin('GET', '/status'); } catch {}
+    }
+    if (!st) throw new Error('the remote service did not start');
+  }
+  if (enable && !st.enabled) st = await admin('POST', '/enable', { on: true });
+  if (web && !st.web.enabled) st = await admin('POST', '/web/enable', { on: true });
+  return st;
 }
 
-// Was remote access left on (it survives restarts until it is turned off)?
+// Was remote access or the web connector left on (they survive restarts until turned off)?
 export function remoteWasOn() {
-  try { return JSON.parse(fs.readFileSync(REMOTE_FILE, 'utf8')).enabled === true; } catch { return false; }
+  try { const s = JSON.parse(fs.readFileSync(REMOTE_FILE, 'utf8')); return s.enabled === true || s.web?.enabled === true; } catch { return false; }
 }

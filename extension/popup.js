@@ -182,10 +182,12 @@ async function refreshRemote() {
   const browserSessions = liveSessions.map(({ sessionId, agent, name, state, last }) => ({ sessionId, agent, name, state, last }));
   try { remote = await remoteCall('POST', '/status', { browserSessions }); } catch { remote = null; }
   renderRemote();
+  renderWeb();
 }
 async function remoteAct(route, body) {
   try { remote = await remoteCall('POST', route, body); } catch { await refreshRemote(); return; }
   renderRemote();
+  renderWeb();
 }
 
 function renderRemote() {
@@ -243,6 +245,76 @@ function renderRemote() {
   body.replaceChildren(...rows);
 }
 let starting = 0;
+
+// ---------------------------------------------------------------- web chats (Claude.ai, ChatGPT, Gemini), same service
+const WEB_GUIDE = 'https://github.com/shayan2772/chrome-bridge/blob/main/docs/WEB.md';
+let webStarting = false;
+function renderWeb() {
+  const w = remote?.web;
+  const on = !!w?.enabled;
+  $('wswitch').classList.toggle('on', on);
+  $('wswitch').setAttribute('aria-checked', String(on));
+  $('where').textContent = on ? 'Open to the web chats you allow' : remote?.enabled ? 'Open to the phones you allow' : 'Local only · no login';
+  if (webStarting && !on) return;
+  const guide = () => el('a', { href: WEB_GUIDE, target: '_blank', textContent: 'How to connect' });
+  $('wfolder').hidden = !on;
+  if (!on) {
+    $('wsub').textContent = 'Off · no web chat can connect';
+    return $('wbody').replaceChildren(el('div', { className: 'note' }, 'Use this Chrome from Claude.ai, ChatGPT or Gemini. ', guide()));
+  }
+  const n = w.connections.length;
+  $('wsub').textContent = w.url ? (n ? `${n} connected` : 'Ready · add the address to your chat app') : remote.tunnel.status === 'disabled' ? 'Tunnel is turned off (BRIDGE_REMOTE_TUNNEL)' : remote.tunnel.error || 'Opening the secure link…';
+  const rows = [];
+  for (const p of w.pending) {
+    rows.push(el('div', { className: 'req', title: 'Allow only if you started this and the sign-in page shows the same code' },
+      el('span', { className: 'code', textContent: p.code }), el('span', { className: 'who', textContent: `${p.name === p.host ? p.host : `${p.name} (${p.host})`} wants to use this Chrome. Same code on its page?` }),
+      el('button', { className: 'btn go', textContent: 'Allow', onclick: () => remoteAct('/web/approve', { id: p.id }) }),
+      el('button', { className: 'btn quiet', textContent: 'Deny', onclick: () => remoteAct('/web/deny', { id: p.id }) })));
+  }
+  if (w.url) {
+    const copy = el('button', { className: 'btn', textContent: 'Copy' });
+    copy.onclick = async () => { await navigator.clipboard.writeText(w.url); copy.textContent = 'Copied'; };
+    rows.push(el('div', { className: 'linkrow' }, el('code', { textContent: w.url, title: w.url }), copy));
+  }
+  for (const c of w.connections) {
+    rows.push(el('div', { className: 'dev' }, el('span', { textContent: c.name, title: c.host }), el('small', { textContent: `${ago(c.lastSeen)} ago` }),
+      el('button', { className: 'btn quiet', textContent: 'Remove', title: 'It will have to be allowed again', onclick: () => remoteAct('/web/remove', { id: c.id }) })));
+  }
+  const full = el('button', { className: `s-switch${w.full ? ' on' : ''}`, title: 'All tools a local agent has, with JavaScript, downloads and uploads from shared folders', onclick: () => remoteAct('/web/full', { on: !w.full }) });
+  full.setAttribute('role', 'switch');
+  full.setAttribute('aria-checked', String(w.full));
+  full.setAttribute('aria-label', 'Full control');
+  rows.push(el('div', { className: 'dev' }, el('span', { textContent: 'Full control, like Claude Code' }), full));
+  for (const f of w.folders) {
+    rows.push(el('div', { className: 'dev' }, el('span', { textContent: `📁 ${f}`, title: `Web chats can read ${f}` }),
+      el('button', { className: 'btn quiet', textContent: 'Remove', title: 'Stop sharing this folder', onclick: () => remoteAct('/web/folders', { remove: f }) })));
+  }
+  rows.push(el('div', { className: 'note' }, 'What it sees in its tabs and shared folders goes to that chat app. ', guide()));
+  $('wbody').replaceChildren(...rows);
+}
+$('wfolder').onsubmit = async (e) => {
+  e.preventDefault();
+  const { port } = await chrome.storage.local.get(DEFAULTS);
+  const r = await fetch(`http://127.0.0.1:${port + 2}/web/folders`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ add: $('wpath').value }) }).catch(() => null);
+  const j = await r?.json().catch(() => null);
+  $('wpath').setCustomValidity(r?.ok ? '' : j?.error || 'Could not add it');
+  if (!r?.ok) return $('wpath').reportValidity();
+  $('wpath').value = '';
+  await refreshRemote();
+};
+$('wpath').oninput = () => $('wpath').setCustomValidity('');
+$('wswitch').onclick = async () => {
+  if (remote?.web) return remoteAct('/web/enable', { on: !remote.web.enabled });
+  // Not running yet, or from before this switch existed: the hub starts it.
+  const r = await chrome.runtime.sendMessage({ type: 'remote-start', what: 'web' });
+  if (!r?.ok) { $('wsub').textContent = r?.error || 'Could not start it'; return; }
+  webStarting = true;
+  $('wsub').textContent = 'Starting…';
+  for (let i = 0; i < 40 && !remote?.web?.enabled; i++) { await new Promise((res) => setTimeout(res, 300)); await refreshRemote(); }
+  webStarting = false;
+  renderWeb();
+  poll();
+};
 $('rswitch').onclick = async () => {
   if (remote) return remoteAct('/enable', { on: !remote.enabled });
   // Not running yet: ask the hub (any agent session's Chrome Bridge server) to start it, already switched on.

@@ -5,7 +5,7 @@
 ## Test
 
 ```bash
-cd server && npm test             # 75 end-to-end checks + 22 remote-access checks in Playwright's Chromium
+cd server && npm test             # 76 end-to-end, 23 remote-access and 19 web-connector checks
 npm run smoke                     # a short live run against your own Chrome (opens and closes one tab)
 npm run readme-images             # rebuilds the images in docs/images/ (WebP, ~40 KB each)
 ```
@@ -24,12 +24,14 @@ npm run readme-images             # rebuilds the images in docs/images/ (WebP, ~
   (real push services only, none while the app is on screen, the ask and the reply), the installed phone app on its
   own site (pairing from the `#h=…&k=…` link, other sites refused, moving to a new address a notification
   brought), revoke, new link, lockout and the admin port's refusals.
+- `web.mjs` covers the web connector with the MCP SDK's own client: sign-in, deny, PKCE, refresh, the left-out tools,
+  early answers, a restart, Remove and Off. The e2e test allows a web chat from the popup and drives the page with it.
 - GitHub Actions runs `npm test` on Ubuntu, Windows and macOS (`.github/workflows/test.yml`).
 - It uses its own port, so it never touches a Chrome Bridge you have running.
 
 ## Results
 
-**Tests:** 75 of 75 end-to-end checks and 22 of 22 remote-access checks pass (2026-12-10). Used day to day with Claude Code. The Cursor, Codex and
+**Tests:** 76 of 76 end-to-end, 23 of 23 remote-access and 19 of 19 web-connector checks pass (2026-12-17). Used day to day with Claude Code. The Cursor, Codex and
 Gemini CLI setups and hooks follow each agent's documentation as of December 2026; the e2e test covers a Cursor
 session and Cursor's hook input.
 

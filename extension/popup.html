@@ -130,33 +130,37 @@
   .s-reset { flex: none; border: 1px solid var(--line); background: transparent; color: var(--muted); font: inherit; font-size: 11.5px; padding: 5px 9px; border-radius: 8px; cursor: pointer; }
   .s-reset:hover { color: var(--text); }
 
-  /* remote access (phone) */
-  #remote { margin: 10px 12px 0; padding: 12px 13px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
-  #remote .rhead { display: flex; align-items: center; gap: 10px; }
-  #remote .rhead .t { flex: 1; min-width: 0; }
-  #remote .rhead b { font-weight: 650; display: block; }
-  #remote .rhead span { color: var(--muted); font-size: 11px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #remote .s-switch.off-disabled { opacity: .4; cursor: default; }
-  #remote { min-width: 0; overflow: hidden; }
-  #remote .rbody { margin-top: 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; } /* rows shrink to the card; a long address gets an ellipsis */
-  #remote .rbody:empty { display: none; }
-  #remote .req { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px; background: #fbbf2414; border: 1px solid #fbbf2440; }
-  #remote .req .code { font: 700 20px/1 ui-monospace, Menlo, monospace; letter-spacing: 3px; color: var(--accent2); }
-  #remote .req .who { flex: 1; min-width: 0; font-size: 11.5px; color: var(--muted); }
-  #remote .btn { border: 1px solid var(--line); background: var(--card2); color: var(--text); font: inherit; font-size: 11.5px; font-weight: 600; padding: 5px 9px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
-  #remote .btn:hover { border-color: #ffffff30; }
-  #remote .btn.go { color: #1c0a00; border: 0; background: linear-gradient(135deg, var(--accent2), var(--accent)); }
-  #remote .btn.quiet { color: var(--muted); }
-  #remote .linkrow { display: flex; gap: 6px; align-items: center; }
-  #remote .linkrow code { flex: 1; min-width: 0; font: 11px ui-monospace, Menlo, monospace; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #remote .qr { background: #fff; border-radius: 10px; padding: 8px; width: 172px; margin: 2px auto 0; }
-  #remote .qr img { width: 156px; height: 156px; display: block; }
-  #remote .dev { display: flex; align-items: center; gap: 8px; font-size: 12px; }
-  #remote .dev span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #remote .dev small { color: var(--muted); }
-  #remote .note { color: var(--muted); font-size: 11.5px; }
-  #remote .note code { color: var(--text); font: 11px ui-monospace, Menlo, monospace; background: var(--card2); padding: 1px 5px; border-radius: 5px; }
-  #remote .note a { color: var(--accent); }
+  /* remote access (phone) and web chats */
+  .rcard { margin: 10px 12px 0; padding: 12px 13px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
+  .rcard .rhead { display: flex; align-items: center; gap: 10px; }
+  .rcard .rhead .t { flex: 1; min-width: 0; }
+  .rcard .rhead b { font-weight: 650; display: block; }
+  .rcard .rhead span { color: var(--muted); font-size: 11px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rcard .s-switch.off-disabled { opacity: .4; cursor: default; }
+  .rcard { min-width: 0; overflow: hidden; }
+  .rcard .rbody { margin-top: 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; } /* rows shrink to the card; a long address gets an ellipsis */
+  .rcard .rbody:empty { display: none; }
+  .rcard .req { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px; background: #fbbf2414; border: 1px solid #fbbf2440; }
+  .rcard .req .code { font: 700 20px/1 ui-monospace, Menlo, monospace; letter-spacing: 3px; color: var(--accent2); }
+  .rcard .req .who { flex: 1; min-width: 0; font-size: 11.5px; color: var(--muted); }
+  .rcard .btn { border: 1px solid var(--line); background: var(--card2); color: var(--text); font: inherit; font-size: 11.5px; font-weight: 600; padding: 5px 9px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+  .rcard .btn:hover { border-color: #ffffff30; }
+  .rcard .btn.go { color: #1c0a00; border: 0; background: linear-gradient(135deg, var(--accent2), var(--accent)); }
+  .rcard .btn.quiet { color: var(--muted); }
+  .rcard .linkrow { display: flex; gap: 6px; align-items: center; }
+  .rcard .linkrow code { flex: 1; min-width: 0; font: 11px ui-monospace, Menlo, monospace; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rcard form.linkrow { margin-top: 8px; }
+  .rcard form[hidden] { display: none; }
+  .rcard input { flex: 1; min-width: 0; font: inherit; font-size: 11.5px; color: var(--text); background: var(--card2); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; outline: none; }
+  .rcard input:focus { border-color: #f9731688; }
+  .rcard .qr { background: #fff; border-radius: 10px; padding: 8px; width: 172px; margin: 2px auto 0; }
+  .rcard .qr img { width: 156px; height: 156px; display: block; }
+  .rcard .dev { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+  .rcard .dev span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rcard .dev small { color: var(--muted); }
+  .rcard .note { color: var(--muted); font-size: 11.5px; }
+  .rcard .note code { color: var(--text); font: 11px ui-monospace, Menlo, monospace; background: var(--card2); padding: 1px 5px; border-radius: 5px; }
+  .rcard .note a { color: var(--accent); }
 
   footer { display: flex; justify-content: space-between; padding: 10px 16px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
   footer span { display: flex; align-items: center; gap: 5px; }
@@ -190,13 +194,25 @@
       <div class="sechead" style="margin:8px 6px 0"><span>Agent sessions here</span></div>
       <ul id="sess"></ul>
     </div>
-    <section id="remote">
+    <section id="remote" class="rcard">
       <div class="rhead">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent)"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>
         <div class="t"><b>Remote access</b><span id="rsub">Drive your agents from your phone</span></div>
         <button class="s-switch" id="rswitch" role="switch" title="Remote access on or off"></button>
       </div>
       <div class="rbody" id="rbody"></div>
+    </section>
+    <section id="web" class="rcard">
+      <div class="rhead">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent)"><path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/><path d="M9 12h.01M13 12h.01M17 12h.01"/></svg>
+        <div class="t"><b>Web chats</b><span id="wsub">Off</span></div>
+        <button class="s-switch" id="wswitch" role="switch" title="Web chats on or off"></button>
+      </div>
+      <div class="rbody" id="wbody"></div>
+      <form class="linkrow" id="wfolder" hidden>
+        <input id="wpath" placeholder="Share a folder: /home/you/project" aria-label="Folder to share" spellcheck="false">
+        <button class="btn">Add</button>
+      </form>
     </section>
     <div class="sechead"><span>Recent activity</span></div>
     <div class="list"><ul id="log"></ul></div>
@@ -213,7 +229,7 @@
   </section>
 
   <footer>
-    <span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Local only · no login</span>
+    <span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span id="where">Local only · no login</span></span>
     <span id="foot"></span>
   </footer>
 <script type="module" src="popup.js"></script>
