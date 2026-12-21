@@ -18,6 +18,7 @@
 //   bridge web url <address>|auto    use a fixed address of your own, or the free one
 //   bridge web full on | off         all 25 tools, as a local agent has (off: 20, no JavaScript or files)
 //   bridge web folder add | remove <path>   let web chats read a folder of this computer
+//   bridge web folder edit | readonly <path>   also let them change its files, or stop that
 //   bridge web approve [code]        allow a chat app waiting to connect (or use the popup);  bridge web deny [code]
 //   bridge web remove <name or id>   disconnect a chat app
 import path from 'node:path';
@@ -100,7 +101,7 @@ async function web(sub, arg, arg2) {
     if (w.url) console.log(`\nAdd this as a custom MCP connector in your chat app (sign-in: OAuth):\n  ${w.url}\n`);
     else if (w.enabled) console.log(`Tunnel: ${st.tunnel.status}${st.tunnel.error ? ` (${st.tunnel.error})` : ''}`);
     console.log(`Full control: ${w.full ? 'on' : 'off'}`);
-    for (const f of w.folders) console.log(`Shared folder (read only): ${f}`);
+    for (const f of w.folders) console.log(`Shared folder (${w.writable?.includes(f) ? 'can change files' : 'read only'}): ${f}`);
     for (const p of w.pending) console.log(`Waiting: ${p.name} (${p.host}), code ${p.code}  → bridge web approve ${p.code}`);
     for (const c of w.connections) console.log(`Connected: ${c.name} (${c.host})  ${c.id}  last used ${ago(c.lastSeen)}`);
   };
@@ -120,8 +121,8 @@ async function web(sub, arg, arg2) {
       st = await admin('POST', '/web/full', { on: arg === 'on' });
       return show();
     case 'folder':
-      if (!['add', 'remove'].includes(arg) || !arg2) { console.error('bridge web folder add | remove <path>'); process.exit(2); }
-      st = await admin('POST', '/web/folders', { [arg]: path.resolve(arg2) });
+      if (!['add', 'remove', 'edit', 'readonly'].includes(arg) || !arg2) { console.error('bridge web folder add | remove | edit | readonly <path>'); process.exit(2); }
+      st = await admin('POST', '/web/folders', ['add', 'remove'].includes(arg) ? { [arg]: path.resolve(arg2) } : { write: { folder: path.resolve(arg2), on: arg === 'edit' } });
       return show();
     case 'approve': case 'deny': {
       const p = arg ? st.web.pending.find((x) => x.code === arg) : st.web.pending.length === 1 ? st.web.pending[0] : null;
@@ -156,6 +157,6 @@ else {
   bridge autostart on|off        start the server when you log in
   bridge web on|off|status       let Claude.ai, ChatGPT or Gemini in the browser use your Chrome
   bridge web url <address>|auto, approve [code], deny [code], remove <name>
-  bridge web full on|off, folder add|remove <path>`);
+  bridge web full on|off, folder add|remove|edit|readonly <path>`);
   process.exit(cmd ? 2 : 0);
 }

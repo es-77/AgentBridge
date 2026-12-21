@@ -17,6 +17,8 @@ fs.rmSync(STATE, { force: true });
 const HUB = 18780, ADMIN = 18782, BASE = 'http://127.0.0.1:18781';
 const TOKEN = 'web-test-token-0123456789abcdef';
 const env = { ...process.env, BRIDGE_PORT: String(HUB), BRIDGE_REMOTE_PORT: '18781', BRIDGE_REMOTE_ADMIN_PORT: String(ADMIN), BRIDGE_REMOTE_FILE: STATE, BRIDGE_REMOTE_TUNNEL: 'off', BRIDGE_REMOTE_AUTOSTART: 'off', BRIDGE_TOKEN: TOKEN, BRIDGE_WEB_ANSWER_MS: '700' };
+const DAEMON_HOME = fs.mkdtempSync(path.join(fs.realpathSync(OUT), 'home-')); // backups go here, not to the real home
+process.on('exit', () => fs.rmSync(DAEMON_HOME, { recursive: true, force: true }));
 const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -44,7 +46,7 @@ const callMsg = (name, args, meta) => ({ jsonrpc: '2.0', id: 1, method: 'tools/c
 const tokenReq = (p) => fetch(`${BASE}/oauth/token`, { method: 'POST', body: new URLSearchParams(p) });
 
 const start = async () => {
-  const d = spawn(process.execPath, [path.join(DIR, 'src/remote/daemon.js')], { env, stdio: ['ignore', 'inherit', 'inherit'] });
+  const d = spawn(process.execPath, [path.join(DIR, 'src/remote/daemon.js')], { env: { ...env, AGENTBRIDGE_DATA: DAEMON_HOME }, stdio: ['ignore', 'inherit', 'inherit'] });
   for (let i = 0; i < 80; i++) { await sleep(100); if (await admin('/status', null, 'GET').catch(() => null)) return d; }
   throw new Error('the service did not start');
 };
@@ -126,10 +128,10 @@ try {
     assert(seen.name === 'claude.ai.evil.example', JSON.stringify(seen));
   });
 
-  await check('20 browser tools and 3 for reading files: none that run code or touch files, with read-only ones marked', async () => {
+  await check('20 browser tools and 5 for files: none that run code or touch files, with read-only ones marked', async () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name);
-    assert(tools.length === 23, `${tools.length}: ${names}`);
+    assert(tools.length === 25, `${tools.length}: ${names}`);
     for (const n of ['javascript_tool', 'file_upload', 'gif_creator', 'save_pdf', 'downloads']) assert(!names.includes(n), n);
     assert(tools.find((t) => t.name === 'read_page').annotations.readOnlyHint === true && tools.find((t) => t.name === 'computer').annotations.readOnlyHint === false, 'annotations');
     assert(!JSON.stringify(tools).includes('"save_to_disk"'), 'save_to_disk is offered');
@@ -171,7 +173,7 @@ try {
     assert((await tool('read_file', { path: path.join(P, 'src/app.php') })).bad, 'read before any folder was shared');
     for (const add of ['/', process.env.HOME || process.env.USERPROFILE, 'relative', path.join(root, 'nope')]) assert((await admin('/web/folders', { add })).code === 400, `${add} was shared`);
     assert((await admin('/web/folders', { add: P })).body.web.folders.join() === P, 'not added');
-    assert((await client.listTools()).tools.length === 23, 'file tools are not offered');
+    assert((await client.listTools()).tools.length === 25, 'file tools are not offered');
     const got = await tool('read_file', { path: path.join(P, 'src', 'app.php') });
     assert(!got.bad && got.t.includes('2\techo "Needle here";'), got.t);
     assert(calls.some((c) => c.args.action_summary?.startsWith('Reads file:')), 'not in the activity log');
@@ -216,9 +218,48 @@ try {
     assert(!(await web()).folders.includes(real) && other, 'shared after Deny');
   });
 
+  await check('changing files: asked separately, a backup each time, and never outside or in secret files', async () => {
+    const dir = path.join(OUT, 'web-edit');
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(path.join(dir, 'proj', '.git'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'secret'));
+    const P = fs.realpathSync(path.join(dir, 'proj'));
+    const at = (...x) => path.join(P, ...x);
+    fs.writeFileSync(at('README.md'), '# Title\r\nsame\r\nsame\r\n');
+    fs.writeFileSync(at('.env'), 'A=1');
+    fs.writeFileSync(at('bin.dat'), Buffer.from([0x41, 0xff, 0x42]));
+    const tool = async (name, args) => { const r = await client.callTool({ name, arguments: args }); return { bad: !!r.isError, t: text(r) }; };
+    const edit = (o, n, more = {}) => tool('edit_file', { path: at('README.md'), old_text: o, new_text: n, ...more });
+    await admin('/web/folders', { add: P });
+    // Shared for reading is not enough; the second yes is its own request, and the waiting call goes on.
+    const first = edit('# Title', 'Hello $& there\n# Title');
+    await sleep(150);
+    const [ask] = (await web()).asks;
+    assert(ask.write === true && ask.folder === P && fs.readFileSync(at('README.md'), 'utf8').startsWith('# Title'), JSON.stringify(ask));
+    await admin('/web/share', { id: ask.id, allow: true });
+    const done = await first;
+    assert(!done.bad && fs.readFileSync(at('README.md'), 'utf8') === 'Hello $& there\r\n# Title\r\nsame\r\nsame\r\n', done.t + JSON.stringify(fs.readFileSync(at('README.md'), 'utf8')));
+    const kept = /kept in (.+)$/.exec(done.t)[1];
+    assert(kept.startsWith(DAEMON_HOME) && fs.readFileSync(kept, 'utf8') === '# Title\r\nsame\r\nsame\r\n', `backup: ${kept}`);
+    assert((await edit('same', 'x')).t.includes('2 times') && !(await edit('same', 'x', { replace_all: true })).bad && (await edit('nope', 'x')).bad, 'matching');
+    assert(!(await tool('write_file', { path: at('src', 'new', 'a.txt'), content: 'new' })).bad && fs.readFileSync(at('src', 'new', 'a.txt'), 'utf8') === 'new', 'not created');
+    assert((await tool('write_file', { path: at('README.md'), content: 'gone' })).bad, 'overwrote without being told to');
+    if (process.platform !== 'win32') { fs.symlinkSync(path.join(dir, 'secret'), at('link')); fs.symlinkSync(path.join(dir, 'secret', 'made.txt'), at('dangling')); }
+    for (const f of [at('.env'), at('.git', 'hooks', 'pre-commit'), at('id_rsa'), at('wp-config.php'), at('..', 'secret', 'x.txt'), at('link', 'x.txt'), at('dangling'), P]) assert((await tool('write_file', { path: f, content: 'x', overwrite: true })).bad, `${f} was written`);
+    assert(fs.readFileSync(at('.env'), 'utf8') === 'A=1' && !fs.readdirSync(path.join(dir, 'secret')).length, 'something got through');
+    assert((await tool('edit_file', { path: at('bin.dat'), old_text: 'A', new_text: 'C' })).bad, 'a file that is not UTF-8 was changed');
+    for (const a of (await web()).asks) await admin('/web/share', { id: a.id, allow: false });
+    await admin('/web/folders', { write: { folder: P, on: false } });
+    const off = edit('Title', 'x'); await sleep(150);
+    for (const a of (await web()).asks) await admin('/web/share', { id: a.id, allow: false });
+    assert((await off).bad && fs.readFileSync(at('README.md'), 'utf8').includes('Title'), 'changed while read only');
+    await admin('/web/folders', { remove: P });
+    assert(!(await web()).writable.length, 'still writable after Remove');
+  });
+
   await check('Full control: all 25 tools, uploads only from shared folders; switching it off takes them back', async () => {
     await admin('/web/full', { on: true });
-    assert((await client.listTools()).tools.length === 28, 'not all tools');
+    assert((await client.listTools()).tools.length === 30, 'not all tools');
     assert(!(await client.callTool({ name: 'javascript_tool', arguments: { tabId: 1, text: '1' } })).isError, 'JavaScript refused');
     const P = (await web()).folders[0];
     const up = (f) => client.callTool({ name: 'file_upload', arguments: { tabId: 1, ref: 'r', paths: [f] } });
@@ -228,7 +269,7 @@ try {
     assert((await client.callTool({ name: 'navigate', arguments: { tabId: 1, url: 'file:///etc/hostname' } })).isError, 'file:// opened');
     await admin('/web/full', { on: false });
     await admin('/web/folders', { remove: P });
-    assert((await client.listTools()).tools.length === 23, 'still offered');
+    assert((await client.listTools()).tools.length === 25, 'still offered');
     assert((await client.callTool({ name: 'javascript_tool', arguments: { tabId: 1, text: '1' } })).isError && (await client.callTool({ name: 'read_file', arguments: { path: path.join(P, 'src', 'app.php') } })).isError, 'still works');
   });
 

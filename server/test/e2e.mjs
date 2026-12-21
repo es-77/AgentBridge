@@ -121,7 +121,7 @@ assert(new URL(sw.url()).host === 'dmehgchfmkfakmcdiadkakfifmmjojjc', `unexpecte
 // ------------------------------------------------------------------ two MCP sessions
 async function mcp(name, sessionId = `test-${name}-${process.pid}`, extraEnv = {}) {
   const transport = new StdioClientTransport({
-    command: process.execPath, args: [SERVER], env: { ...process.env, BRIDGE_PORT: String(PORT), BRIDGE_TOKEN: TOKEN, BRIDGE_SESSION_ID: sessionId, BRIDGE_AGENT: 'claude', BRIDGE_REMOTE_FILE: REMOTE_STATE, BRIDGE_REMOTE_TUNNEL: 'off', ...extraEnv }, stderr: 'pipe',
+    command: process.execPath, args: [SERVER], env: { ...process.env, BRIDGE_PORT: String(PORT), BRIDGE_TOKEN: TOKEN, BRIDGE_SESSION_ID: sessionId, BRIDGE_AGENT: 'claude', BRIDGE_REMOTE_FILE: REMOTE_STATE, BRIDGE_REMOTE_TUNNEL: 'off', AGENTBRIDGE_DATA: path.join(OUT, 'data'), ...extraEnv }, stderr: 'pipe',
   });
   const client = new Client({ name, version: '1' });
   await client.connect(transport);
@@ -746,17 +746,26 @@ await check('popup: the Connect web tab sets the connector up, and a web chat al
     await pg.fill('#wpath', OUT);
     await pg.click('#wfolder button');
     await pg.locator('#wfolders .dev', { hasText: '📁' }).waitFor({ timeout: 4000 });
-    assert((await chat.listTools()).tools.length === 28, 'the popup switches did not reach the web chat');
+    assert((await chat.listTools()).tools.length === 30, 'the popup switches did not reach the web chat');
     // Not shared yet: the popup asks, and Allow lets the waiting call go on.
     const askDir = fs.mkdtempSync(path.join(OUT, 'ask-'));
     fs.writeFileSync(path.join(askDir, 'README.md'), 'asked and allowed');
-    await pg.click('#wfolders .btn'); // OUT itself is no longer shared
+    await pg.locator('#wfolders .btn', { hasText: 'Remove' }).click(); // OUT itself is no longer shared
     const asked = chat.callTool({ name: 'read_file', arguments: { path: path.join(askDir, 'README.md') } });
     await pg.locator('#wreqs .req', { hasText: 'ChatGPT wants to read this folder' }).waitFor({ timeout: 6000 });
     assert(await soon(async () => sw.evaluate(async () => Object.keys(await chrome.notifications.getAll()).some((k) => k.startsWith('cb-web-'))), 3000), 'no notification');
     await pg.screenshot({ path: path.join(OUT, 'popup-web-ask.png') });
     await pg.click('#wreqs .btn.go');
     assert(text(await asked).includes('asked and allowed'), text(await asked));
+    const change = chat.callTool({ name: 'edit_file', arguments: { path: path.join(askDir, 'README.md'), old_text: 'asked', new_text: 'Hello, asked' } });
+    await pg.locator('#wreqs .btn.go', { hasText: 'Allow changes' }).waitFor({ timeout: 6000 });
+    await pg.evaluate(() => scrollTo(0, 0));
+    assert(await pg.locator('#wreqs .btn.go').evaluate((b) => b.getBoundingClientRect().bottom < innerHeight), 'the request is not at the top');
+    await pg.screenshot({ path: path.join(OUT, 'popup-web-edit.png') });
+    await pg.click('#wreqs .btn.go');
+    assert(text(await change).includes('Changed') && fs.readFileSync(path.join(askDir, 'README.md'), 'utf8') === 'Hello, asked and allowed', text(await change));
+    await pg.locator('#wfolders .btn', { hasText: 'Can edit' }).click();
+    await pg.locator('#wfolders .btn', { hasText: 'Read only' }).waitFor({ timeout: 4000 });
     fs.rmSync(askDir, { recursive: true, force: true });
     await fetch(`http://127.0.0.1:${PORT + 2}/web/folders`, { method: 'POST', headers: { 'x-bridge-token': TOKEN }, body: JSON.stringify({ add: OUT }) });
     fs.writeFileSync(path.join(OUT, 'shared.txt'), 'shared file text');

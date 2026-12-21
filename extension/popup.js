@@ -305,9 +305,9 @@ function renderWeb() {
   const ready = w.ready ?? !!w.url; // a service from before v0.16 does not say
   $('wsub').textContent = n ? `On · ${n} app${n === 1 ? '' : 's'} connected` : 'On · no app connected yet';
 
-  redraw('wreqs', [pending, asks], () => [...asks.map((a) => el('div', { className: 'req' },
-    el('span', { className: 'who', title: a.folder }, `${a.name} wants to read this folder: `, el('b', { textContent: a.folder }), ' It stays shared with your web chats, read only, until you remove it.'),
-    el('button', { className: 'btn go', textContent: 'Allow', onclick: () => remoteAct('/web/share', { id: a.id, allow: true }) }),
+  redraw('wreqs', [pending, asks], () => [...asks.map((a) => el('div', { className: 'req ask' },
+    el('span', { className: 'who', title: a.folder }, `${a.name} wants to ${a.write ? 'change files in' : 'read'} this folder: `, el('b', { textContent: a.folder }), a.write ? ' Your web chats can then edit and create files there until you stop it.' : ' It stays shared with your web chats, read only, until you remove it.'),
+    el('button', { className: 'btn go', textContent: a.write ? 'Allow changes' : 'Allow', onclick: () => remoteAct('/web/share', { id: a.id, allow: true }) }),
     el('button', { className: 'btn quiet', textContent: 'Deny', onclick: () => remoteAct('/web/share', { id: a.id, allow: false }) }))), ...pending.map((p) => el('div', { className: 'req', title: 'Allow only if you started this and the sign-in page shows the same code' },
     el('span', { className: 'code', textContent: p.code }), el('span', { className: 'who', textContent: `${p.name === p.host ? p.host : `${p.name} (${p.host})`} wants to use this Chrome. Same code on its page?` }),
     el('button', { className: 'btn go', textContent: 'Allow', onclick: () => remoteAct('/web/approve', { id: p.id }) }),
@@ -344,7 +344,8 @@ function renderWeb() {
   // what they may do
   $('wfull').classList.toggle('on', w.full);
   $('wfull').setAttribute('aria-checked', String(w.full));
-  redraw('wfolders', w.folders, () => w.folders.map((f) => el('div', { className: 'dev' }, el('span', { textContent: `📁 ${f}`, title: f }),
+  redraw('wfolders', [w.folders, w.writable], () => w.folders.map((f) => el('div', { className: 'dev' }, el('span', { textContent: `📁 ${f}`, title: f }),
+    ...(w.writable ? [el('button', { className: `btn${w.writable.includes(f) ? '' : ' quiet'}`, textContent: w.writable.includes(f) ? '✎ Can edit' : 'Read only', title: w.writable.includes(f) ? 'Web chats can change files here. Click for read only' : 'Click to let web chats change files here', onclick: () => remoteAct('/web/folders', { write: { folder: f, on: !w.writable.includes(f) } }) })] : []),
     el('button', { className: 'btn quiet', textContent: 'Remove', title: 'Stop sharing this folder', onclick: () => remoteAct('/web/folders', { remove: f }) }))));
 }
 
