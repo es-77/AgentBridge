@@ -1,12 +1,12 @@
-# How Chrome Bridge works
+# How AgentBridge works
 
 [← Back to the README](../README.md)
 
 ## How it works
 
-![Architecture: agent sessions → chrome-bridge server (hub) → extension → your Chrome tab groups](images/architecture.webp)
+![Architecture: agent sessions → agentbridge server (hub) → extension → your Chrome tab groups](images/architecture.webp)
 
-- **Your agent** talks to the **chrome-bridge server** over MCP (stdio). Each agent session starts its own copy
+- **Your agent** talks to the **agentbridge server** over MCP (stdio). Each agent session starts its own copy
   of the server.
 - **The first server becomes the hub.** It listens on `ws://127.0.0.1:8765` (your machine only). Servers
   started later, from any agent, connect through it. If the hub exits, another one takes over. A newer server

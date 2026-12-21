@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Coding-agent hook: tells the chrome-bridge hub what an agent session is doing, so its tab group chip is exact
+// Coding-agent hook: tells the agentbridge hub what an agent session is doing, so its tab group chip is exact
 // (◐ working, 💤 your turn, 🔔 asking for permission) and the desktop notifications fire. Works for Claude Code,
 // Codex, Gemini CLI and Cursor; `npm run hooks -- install --agent <name>` (server/scripts/hooks.mjs) wires it up:
 //   hook.js prompt   a turn starts            hook.js stop   the agent finished and waits for you
@@ -88,7 +88,7 @@ async function takeMidTask(sessionId) {
   try { token = getToken(); } catch { return done(); }
   const r = await post(REMOTE_ADMIN_PORT, '/take', { session: sessionId }, token, 600);
   if (typeof r?.message === 'string' && r.message) {
-    const additionalContext = `The user sent this from their phone (Chrome Bridge remote access) while you were working. Treat it like a message they typed now:\n\n${r.message}`;
+    const additionalContext = `The user sent this from their phone (AgentBridge remote access) while you were working. Treat it like a message they typed now:\n\n${r.message}`;
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext } }) + '\n');
   }
   process.exit(0);
@@ -111,7 +111,7 @@ async function hold(sessionId, token, info = {}) {
     misses = 0;
     if (r.release) return;
     if (typeof r.message === 'string' && r.message) {
-      const reason = `Message from the user, sent from their phone (Chrome Bridge remote access). Treat it as their next prompt:\n\n${r.message}`;
+      const reason = `Message from the user, sent from their phone (AgentBridge remote access). Treat it as their next prompt:\n\n${r.message}`;
       process.stdout.write(JSON.stringify({ decision: 'block', reason }) + '\n');
       process.exit(0);
     }

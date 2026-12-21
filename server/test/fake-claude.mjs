@@ -24,6 +24,6 @@ if (/permission/.test(prompt)) {
   extra = r?.allow ? ' Deploy allowed.' : ' Deploy denied.';
 }
 const facts = [`resume=${sid}`, `run=${process.env.BRIDGE_REMOTE_RUN}`, `nested=${process.env.CLAUDECODE ? 'yes' : 'no'}`,
-  `prompt-tool=${args.includes('mcp__chrome-bridge__remote_permission')}`, `mode=${mode}`, `cwd=${process.cwd()}`].join(' ');
+  `prompt-tool=${args.includes('mcp__agentbridge__remote_permission')}`, `mode=${mode}`, `cwd=${process.cwd()}`].join(' ');
 add({ type: 'assistant', message: { id: `w${Date.now()}`, role: 'assistant', content: [{ type: 'text', text: `Woken: ${facts}.${extra}` }] } });
 process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'done' }) + '\n');

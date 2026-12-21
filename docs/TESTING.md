@@ -27,7 +27,7 @@ npm run readme-images             # rebuilds the images in docs/images/ (WebP, ~
 - `web.mjs` covers the web connector with the MCP SDK's own client: sign-in, deny, PKCE, refresh, the left-out tools,
   early answers, a restart, Remove and Off. The e2e test allows a web chat from the popup and drives the page with it.
 - GitHub Actions runs `npm test` on Ubuntu, Windows and macOS (`.github/workflows/test.yml`).
-- It uses its own port, so it never touches a Chrome Bridge you have running.
+- It uses its own port, so it never touches an AgentBridge you have running.
 
 ## Results
 

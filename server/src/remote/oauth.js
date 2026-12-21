@@ -1,6 +1,6 @@
 // Sign-in for the web connector: a small OAuth 2.1 server, as the MCP spec asks of a remote server. Web chats
 // (Claude.ai, ChatGPT, Gemini) register themselves, then send the user's browser to /oauth/authorize. There is no
-// password: that page shows a code, and the user allows the same code in the Chrome Bridge popup on this computer.
+// password: that page shows a code, and the user allows the same code in the AgentBridge popup on this computer.
 //
 // - PKCE (S256) is required; codes work once and for a minute; the redirect address must match the registered one.
 // - Only hashes of tokens and client secrets are stored. Access tokens last an hour, refresh tokens rotate.
@@ -131,7 +131,7 @@ export class OAuth {
     switch (`${req.method} ${url.pathname}`) {
       case 'GET /.well-known/oauth-protected-resource':
       case 'GET /.well-known/oauth-protected-resource/mcp':
-        return json(200, { resource: `${base}/mcp`, resource_name: 'Chrome Bridge', authorization_servers: [base], bearer_methods_supported: ['header'], scopes_supported: ['browser'] });
+        return json(200, { resource: `${base}/mcp`, resource_name: 'AgentBridge', authorization_servers: [base], bearer_methods_supported: ['header'], scopes_supported: ['browser'] });
       case 'GET /.well-known/oauth-authorization-server':
       case 'GET /.well-known/oauth-authorization-server/mcp':
         return json(200, {
@@ -186,7 +186,7 @@ export class OAuth {
 
   page(res, code, title, html, id = '') {
     res.writeHead(code, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CSP, 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
-    res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chrome Bridge</title><style>${CSS}</style></head><body><main data-id="${esc(id)}"><h1>${esc(title)}</h1>${html}</main>${id ? '<script src="/oauth/page.js"></script>' : ''}</body></html>`);
+    res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AgentBridge</title><style>${CSS}</style></head><body><main data-id="${esc(id)}"><h1>${esc(title)}</h1>${html}</main>${id ? '<script src="/oauth/page.js"></script>' : ''}</body></html>`);
     return true;
   }
 
@@ -194,7 +194,7 @@ export class OAuth {
     const client = this.web.clients.find((c) => c.id === q.get('client_id'));
     const redirectUri = q.get('redirect_uri') || (client?.redirectUris.length === 1 ? client.redirectUris[0] : '');
     // Until the client and its address are known to match, never redirect: show the problem here.
-    if (!client) return this.page(res, 400, 'Unknown app', '<p>Remove the Chrome Bridge connector in your chat app and add it again.</p>');
+    if (!client) return this.page(res, 400, 'Unknown app', '<p>Remove the AgentBridge connector in your chat app and add it again.</p>');
     if (!client.redirectUris.includes(redirectUri)) return this.page(res, 400, 'Wrong return address', '<p>The address to go back to is not the one this app registered.</p>');
     const back = (error, text) => {
       const to = new URL(redirectUri);
@@ -209,16 +209,16 @@ export class OAuth {
     const challenge = q.get('code_challenge') || '';
     if (q.get('code_challenge_method') !== 'S256' || !/^[\w-]{43}$/.test(challenge)) return back('invalid_request', 'PKCE with S256 is required.');
     const resource = q.get('resource');
-    if (resource && ![base, `${base}/mcp`].includes(resource.replace(/\/$/, ''))) return back('invalid_target', 'This is not the address of this Chrome Bridge.');
+    if (resource && ![base, `${base}/mcp`].includes(resource.replace(/\/$/, ''))) return back('invalid_target', 'This is not the address of this AgentBridge.');
     const waiting = [...this.pending.values()].filter((p) => !p.to);
-    if (waiting.length >= MAX_PENDING || waiting.filter((p) => p.ip === ip).length >= 3) return this.page(res, 429, 'Too many requests', '<p>Several sign-ins are already waiting. Answer them in the Chrome Bridge popup, or try again in 5 minutes.</p>');
+    if (waiting.length >= MAX_PENDING || waiting.filter((p) => p.ip === ip).length >= 3) return this.page(res, 429, 'Too many requests', '<p>Several sign-ins are already waiting. Answer them in the AgentBridge popup, or try again in 5 minutes.</p>');
     const { name, host } = whoIs(redirectUri);
     let code;
     do { code = String(crypto.randomInt(1000, 10000)); } while (waiting.some((p) => p.code === code));
     const id = rnd();
     this.pending.set(id, { key: rnd(9), name, host, code, ip, clientId: client.id, redirectUri, challenge, state: q.get('state') || '', at: Date.now(), to: '' });
     return this.page(res, 200, `Connect ${name} to your Chrome?`,
-      `<p>It will be able to see and use websites in the Chrome on your computer, with your logins.${this.web.full ? ' <b>Full control is on:</b> it can also run code in pages.' : ''}${this.web.folders.length ? ` It can read the ${this.web.folders.length} folder${this.web.folders.length === 1 ? '' : 's'} you shared.` : ''}</p><div class="code">${code}</div><p>On that computer, open the <b>Chrome Bridge</b> popup and press <b>Allow</b> next to this same code.</p><p>Returns to <b>${esc(host)}</b></p><p id="st">Waiting for you…</p>`, id);
+      `<p>It will be able to see and use websites in the Chrome on your computer, with your logins.${this.web.full ? ' <b>Full control is on:</b> it can also run code in pages.' : ''}${this.web.folders.length ? ` It can read the ${this.web.folders.length} folder${this.web.folders.length === 1 ? '' : 's'} you shared.` : ''}</p><div class="code">${code}</div><p>On that computer, open the <b>AgentBridge</b> popup and press <b>Allow</b> next to this same code.</p><p>Returns to <b>${esc(host)}</b></p><p id="st">Waiting for you…</p>`, id);
   }
 
   token(req, b, json, err) {

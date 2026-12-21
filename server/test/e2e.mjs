@@ -144,7 +144,7 @@ for (let i = 0; i < 40 && !connected; i++) {
   connected = text(r).includes('deviceId');
   if (!connected) await new Promise((r) => setTimeout(r, 500));
 }
-console.log(`\nChrome Bridge e2e against ${SITE}\n`);
+console.log(`\nAgentBridge e2e against ${SITE}\n`);
 
 let tabId;
 const js = async (code) => text(await call(A, 'javascript_tool', { tabId, text: code }));
@@ -890,7 +890,7 @@ await check('wait_for_user signals the tab and returns when the user presses Don
   assert(title.includes('Claude needs you'), `group title while waiting: ${title}`);
   // A real (trusted) click on the banner's Done button, sent the way a user's click arrives.
   await sw.evaluate(async (id) => {
-    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: id }, func: () => window.__chromeBridge.call('attentionRect') });
+    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: id }, func: () => window.__agentBridge.call('attentionRect') });
     const [x, y] = result.value;
     for (const type of ['mousePressed', 'mouseReleased']) {
       await chrome.debugger.sendCommand({ tabId: id }, 'Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
@@ -911,11 +911,11 @@ await check('wait_for_user times out with a clear message', async () => {
 // Helpers for the "Claude needs you" checks.
 const groupTitle = (id) => sw.evaluate(async (id) => (await chrome.tabGroups.get((await chrome.tabs.get(id)).groupId)).title, id);
 const inPage = (id, fn, args) => sw.evaluate(async ([id, fn, args]) => {
-  const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: id }, func: (fn, args) => window.__chromeBridge?.call(fn, args), args: [fn, args ?? {}] });
+  const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: id }, func: (fn, args) => window.__agentBridge?.call(fn, args), args: [fn, args ?? {}] });
   return result?.value;
 }, [id, fn, args]);
 const clickDone = (id) => sw.evaluate(async (id) => {
-  const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: id }, func: () => window.__chromeBridge.call('attentionRect') });
+  const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: id }, func: () => window.__agentBridge.call('attentionRect') });
   const [x, y] = result.value;
   for (const type of ['mousePressed', 'mouseReleased']) {
     await chrome.debugger.sendCommand({ tabId: id }, 'Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });

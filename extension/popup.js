@@ -259,7 +259,7 @@ const APPS = {
   claude: { name: 'Claude', url: 'https://claude.ai/settings/connectors', how: 'In Connectors, choose Add custom connector, paste the address and press Continue.',
     fields: (u) => [['Server URL', u, true]] },
   chatgpt: { name: 'ChatGPT', url: 'https://chatgpt.com/#settings/Connectors', how: 'Turn on Developer mode, add a custom MCP server and fill in these. Leave the advanced settings alone and tick "I understand".',
-    fields: (u) => [['Name', 'Chrome Bridge', true], ['Server URL', u, true], ['Authentication', 'OAuth', false]] },
+    fields: (u) => [['Name', 'AgentBridge', true], ['Server URL', u, true], ['Authentication', 'OAuth', false]] },
   gemini: { name: 'Gemini', url: 'https://gemini.google.com/customize/connectors', how: 'Add a custom app, paste the address and press Next. Leave the additional settings closed.',
     fields: (u) => [['MCP Server URL', u, true]] },
 };
@@ -386,7 +386,7 @@ $('wswitch').onclick = async () => {
 };
 $('rswitch').onclick = async () => {
   if (remote) return remoteAct('/enable', { on: !remote.enabled });
-  // Not running yet: ask the hub (any agent session's Chrome Bridge server) to start it, already switched on.
+  // Not running yet: ask the hub (any agent session's AgentBridge server) to start it, already switched on.
   const r = await chrome.runtime.sendMessage({ type: 'remote-start' });
   if (!r?.ok) { $('rsub').textContent = r?.error || 'Could not start it'; return; }
   starting = Date.now();

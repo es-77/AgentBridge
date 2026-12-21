@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// chrome-bridge MCP server (stdio), for any MCP client: Claude Code, Cursor, Codex, Gemini CLI, Qoder, ...
-// Setup per agent is in the README. Claude Code: claude mcp add chrome-bridge -s user -- node <abs>/server/src/index.js
+// agentbridge MCP server (stdio), for any MCP client: Claude Code, Cursor, Codex, Gemini CLI, Qoder, ...
+// Setup per agent is in the README. Claude Code: claude mcp add agentbridge -s user -- node <abs>/server/src/index.js
 import http from 'node:http';
 import path from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -12,7 +12,7 @@ import { Tools, TOOL_DEFS } from './tools.js';
 import { agentKey, agentName, sessionFor } from './agent.js';
 import { INSTRUCTIONS } from './instructions.js';
 
-const log = (...a) => process.stderr.write(`[chrome-bridge] ${a.join(' ')}\n`);
+const log = (...a) => process.stderr.write(`[agentbridge] ${a.join(' ')}\n`);
 // One agent session = one tab group, even when the agent restarts this server (after a crash or a kill), so the
 // id never comes from this process. Claude Code passes its session id. Other agents: "<agent>:<project folder>"
 // (see agent.js), which their hooks can work out too. BRIDGE_AGENT names the agent (the README sets it per agent);
@@ -29,17 +29,17 @@ bridge.ready.catch((e) => log(e.message));
 const tools = new Tools(bridge, log);
 
 
-const server = new Server({ name: 'chrome-bridge', version: '0.1.0' }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
+const server = new Server({ name: 'agentbridge', version: '0.1.0' }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
 // No BRIDGE_AGENT: name the agent after the MCP client ("cursor-vscode" -> Cursor) for the chip and alerts.
 server.oninitialized = () => { if (!agent) bridge.agentName = agentName(agentKey(server.getClientVersion()?.name)); };
 
 // Remote access (src/remote/daemon.js) wakes an idle Claude Code session from the phone by running
-// `claude -p --resume <id> --permission-prompt-tool mcp__chrome-bridge__remote_permission` with BRIDGE_REMOTE_RUN set.
+// `claude -p --resume <id> --permission-prompt-tool mcp__agentbridge__remote_permission` with BRIDGE_REMOTE_RUN set.
 // Only that run gets this tool: it shows Claude Code's permission prompt on the phone and waits for Allow or Deny.
 const REMOTE_RUN = process.env.BRIDGE_REMOTE_RUN || '';
 const PERMISSION_TOOL = {
   name: 'remote_permission',
-  description: 'Internal to Chrome Bridge remote access: asks the user on their phone to allow a tool call. Claude Code calls it by itself; never call it directly.',
+  description: 'Internal to AgentBridge remote access: asks the user on their phone to allow a tool call. Claude Code calls it by itself; never call it directly.',
   inputSchema: { type: 'object', properties: { tool_name: { type: 'string' }, input: { type: 'object' }, tool_use_id: { type: 'string' } }, required: ['tool_name'] },
 };
 function askPhone({ tool_name: tool, input = {} }) {
@@ -61,7 +61,7 @@ function askPhone({ tool_name: tool, input = {} }) {
   }).then((r) => {
     const decision = r?.allow
       ? { behavior: 'allow', updatedInput: input }
-      : { behavior: 'deny', message: r ? `Not allowed: ${r.message || 'denied on the phone'} (Chrome Bridge remote access).` : 'Could not reach the phone to ask, so this was not allowed.' };
+      : { behavior: 'deny', message: r ? `Not allowed: ${r.message || 'denied on the phone'} (AgentBridge remote access).` : 'Could not reach the phone to ask, so this was not allowed.' };
     return { content: [{ type: 'text', text: JSON.stringify(decision) }] };
   });
 }

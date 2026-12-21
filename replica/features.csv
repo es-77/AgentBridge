@@ -45,4 +45,4 @@ Shortcuts and scheduled tasks,automation,skip,yes,skip,Claude Code /loop and /sc
 Workflow recording (teach by demo),automation,skip,yes,skip,out of slice
 1Password sign-in,credentials,skip,yes,skip,partner integration
 Contextual suggestions per site,ui,skip,yes,skip,out of slice
-Branding and name,brand,skip,yes,skip,"ours is ""Chrome Bridge"""
+Branding and name,brand,skip,yes,skip,"ours is ""AgentBridge"""

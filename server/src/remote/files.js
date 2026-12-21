@@ -48,7 +48,7 @@ function inside(folder, p) {
 
 // The real path (links followed) of something the web chat may read; throws otherwise.
 export function allowedPath(folders, p) {
-  const no = () => new Error(`Not shared: ${p}. ${folders.length ? `Shared folders: ${folders.join(', ')}.` : 'The user has shared no folders.'} They can add one in the Chrome Bridge popup (Connect web).`);
+  const no = () => new Error(`Not shared: ${p}. ${folders.length ? `Shared folders: ${folders.join(', ')}.` : 'The user has shared no folders.'} They can add one in the AgentBridge popup (Connect web).`);
   if (!path.isAbsolute(String(p || ''))) throw new Error('Use an absolute path.');
   // Asked for outside: the same answer whether it exists or not.
   let real;

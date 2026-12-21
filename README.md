@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.webp" alt="Chrome Bridge: your coding agent drives your real Chrome, in the background, and taps you when it needs a hand">
+  <img src="docs/images/banner.webp" alt="AgentBridge: your coding agent drives your real Chrome, in the background, and taps you when it needs a hand">
 </p>
 
 <p align="center">
@@ -57,7 +57,7 @@ Windows: run `setup.cmd` instead. Then in `chrome://extensions` turn on **Develo
 By hand, or for any other MCP client: [docs/SETUP.md](docs/SETUP.md).
 </details>
 
-![How Chrome Bridge is wired: agent sessions, the local server, the extension, your Chrome](docs/images/architecture.webp)
+![How AgentBridge is wired: agent sessions, the local server, the extension, your Chrome](docs/images/architecture.webp)
 
 | | |
 |---|---|
@@ -66,7 +66,7 @@ By hand, or for any other MCP client: [docs/SETUP.md](docs/SETUP.md).
 | [How it works](docs/HOW-IT-WORKS.md) · [Tests](docs/TESTING.md) · [vs Claude in Chrome](docs/COMPARISON.md) | The hub and file map; checks and timings; feature by feature |
 
 <p align="center">
-  ⭐ <b>If Chrome Bridge saves you time, <a href="https://github.com/shayan2772/chrome-bridge">star the repo</a></b> so more people find it.
+  ⭐ <b>If AgentBridge saves you time, <a href="https://github.com/shayan2772/chrome-bridge">star the repo</a></b> so more people find it.
 </p>
 
 <p align="center">

@@ -3,7 +3,7 @@
 [← Back to the README](../README.md)
 
 
-Claude in Chrome has Anthropic's prompt-injection classifiers. Chrome Bridge doesn't, so it relies on hard rules,
+Claude in Chrome has Anthropic's prompt-injection classifiers. AgentBridge doesn't, so it relies on hard rules,
 the same for every agent:
 
 - **Tab isolation**: each session acts only inside its own tab group. Your tabs and other sessions' tabs are

@@ -1,4 +1,4 @@
-// Adds (or removes) the hooks that tell Chrome Bridge exactly when an agent session is working, finished (your
+// Adds (or removes) the hooks that tell AgentBridge exactly when an agent session is working, finished (your
 // turn) or asking for permission, so each tab group's status is exact and the desktop notifications fire.
 //   npm run hooks -- install   [--agent claude|codex|gemini|cursor]   (default: claude)
 //   npm run hooks -- uninstall [--agent ...]
@@ -40,7 +40,7 @@ const AGENTS = {
   codex: {
     file: process.env.CODEX_HOOKS_FILE || path.join(process.env.CODEX_HOME || path.join(home, '.codex'), 'hooks.json'), shape: 'nested',
     events: { UserPromptSubmit: 'prompt', Stop: 'stop', PermissionRequest: 'ask' },
-    note: 'Codex runs a new hook only after you trust it: open /hooks in Codex and trust the three Chrome Bridge hooks.',
+    note: 'Codex runs a new hook only after you trust it: open /hooks in Codex and trust the three AgentBridge hooks.',
   },
   gemini: {
     file: process.env.GEMINI_SETTINGS_FILE || path.join(home, '.gemini', 'settings.json'), shape: 'nested', matcher: '*', timeout: 5000, // ms in Gemini
@@ -54,7 +54,8 @@ const AGENTS = {
   },
 };
 
-const ours = (h) => typeof h?.command === 'string' && h.command.includes('chrome-bridge') && h.command.includes('hook.js');
+// The folder may still have the project's old name, chrome-bridge.
+const ours = (h) => typeof h?.command === 'string' && /(chrome-bridge|agent-?bridge)/i.test(h.command) && h.command.includes('hook.js');
 const args = process.argv.slice(2);
 const ai = args.indexOf('--agent');
 const cmd = args.find((a, i) => !a.startsWith('--') && !(ai >= 0 && i === ai + 1)) || 'status';
@@ -91,7 +92,7 @@ for (const [name, a] of Object.entries(AGENTS)) {
     console.log(`${name.padEnd(7)} ${have.length ? `installed for ${have.join(', ')}` : 'not installed'} (${a.file})`);
     continue;
   }
-  if (fs.existsSync(a.file)) fs.copyFileSync(a.file, `${a.file}.bak-chrome-bridge`);
+  if (fs.existsSync(a.file)) fs.copyFileSync(a.file, `${a.file}.bak-agentbridge`);
   strip(a, hooks);
   if (cmd === 'install') {
     const agentArg = name === 'claude' ? '' : ` --agent ${name}`;
@@ -109,6 +110,6 @@ for (const [name, a] of Object.entries(AGENTS)) {
   fs.mkdirSync(path.dirname(a.file), { recursive: true });
   fs.writeFileSync(a.file, JSON.stringify(settings, null, 2) + '\n');
   console.log(cmd === 'install'
-    ? `Added the Chrome Bridge hooks for ${name} to ${a.file} (backup: ${a.file}.bak-chrome-bridge). ${a.note}`
-    : `Removed the Chrome Bridge hooks for ${name} from ${a.file}.`);
+    ? `Added the AgentBridge hooks for ${name} to ${a.file} (backup: ${a.file}.bak-agentbridge). ${a.note}`
+    : `Removed the AgentBridge hooks for ${name} from ${a.file}.`);
 }

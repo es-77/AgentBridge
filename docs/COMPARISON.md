@@ -1,4 +1,4 @@
-# Chrome Bridge vs Claude in Chrome
+# AgentBridge vs Claude in Chrome
 
 [← Back to the README](../README.md)
 
@@ -7,7 +7,7 @@
 Based on Anthropic's public documentation for Claude in Chrome (see [replica/recon.md](../replica/recon.md)) and
 the feature-by-feature list in [replica/features.csv](../replica/features.csv).
 
-| | Claude in Chrome | Chrome Bridge |
+| | Claude in Chrome | AgentBridge |
 |---|---|---|
 | **Setup** | | |
 | Agents | Claude (Claude Code, Claude apps) | Any MCP agent: Claude Code, Cursor, Codex, Gemini CLI, Qoder, ... |
@@ -40,7 +40,7 @@ the feature-by-feature list in [replica/features.csv](../replica/features.csv).
 
 - **Choose Claude in Chrome** for Anthropic's prompt-injection protection, per-site approvals, or driving a
   browser on another machine.
-- **Choose Chrome Bridge** to use any coding agent, run everything locally with no account, change the code
+- **Choose AgentBridge** to use any coding agent, run everything locally with no account, change the code
   yourself, and keep working in your own tabs while the agent works in the background.
 
 ## Known gaps
@@ -57,7 +57,7 @@ the feature-by-feature list in [replica/features.csv](../replica/features.csv).
   Clicking Cancel detaches; the next action re-attaches.
 - Native Chrome popups (the "Check your saved passwords" / data-breach warning after a login, HTTP sign-in
   prompts, print dialogs) float above the page as browser UI, so they aren't in `read_page` and clicks can't reach
-  them. Chrome Bridge notices instead: before a click, key or scroll it arms every frame of the tab, and if none
+  them. AgentBridge notices instead: before a click, key or scroll it arms every frame of the tab, and if none
   of them received the input (or the input stalls for 5 s) the result says **Input blocked** and tells the agent
   to press Escape once, then hand off with `wait_for_user`. It never guesses from a screenshot. To avoid the breach
   dialog entirely, use a test password that isn't in a breach list, or turn off Chrome's "Warn you if passwords

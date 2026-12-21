@@ -1,4 +1,4 @@
-// `bridge run <agent> [args]`: start a coding agent inside a terminal that Chrome Bridge owns. You use it in your
+// `bridge run <agent> [args]`: start a coding agent inside a terminal that AgentBridge owns. You use it in your
 // own terminal exactly as before; the same screen is mirrored to the remote service, and a phone you approved can
 // type into it. The agent's hooks see BRIDGE_PTY, so their prompts and replies also show up as chat on the phone.
 // If the remote service can't be reached, the agent still runs normally.

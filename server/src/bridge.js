@@ -59,7 +59,7 @@ export class Bridge {
         await sleep(300 + Math.random() * 700);
       }
     }
-    throw new Error(`Could not start or reach the chrome-bridge hub on port ${this.port}.`);
+    throw new Error(`Could not start or reach the agentbridge hub on port ${this.port}.`);
   }
 
   // ------------------------------------------------------------------ hub side
@@ -88,7 +88,7 @@ export class Bridge {
       return;
     }
     res.writeHead(426);
-    res.end(`chrome-bridge hub v${HUB_VERSION}\n`);
+    res.end(`agentbridge hub v${HUB_VERSION}\n`);
   }
 
   // Remote access (src/remote/) runs as its own background process, so it outlives any one session. The hub starts
@@ -258,11 +258,11 @@ export class Bridge {
       return ext;
     }
     if (this.extensions.size === 0) {
-      throw new Error('No browsers are connected. Open Chrome with the Chrome Bridge extension loaded and not paused (see README.md).');
+      throw new Error('No browsers are connected. Open Chrome with the AgentBridge extension loaded and not paused (see README.md).');
     }
     if (this.extensions.size > 1) {
       const list = this.browserList().map((b) => `- "${b.name}"`).join('\n');
-      throw new MultipleBrowsersError(`${this.extensions.size} Chrome browsers have Chrome Bridge connected:\n${list}\nAsk the user which one to use (each Chrome shows its name at the top of the Chrome Bridge popup, and the user can rename it there), then call select_browser with that name. Do not pick one yourself.`);
+      throw new MultipleBrowsersError(`${this.extensions.size} Chrome browsers have AgentBridge connected:\n${list}\nAsk the user which one to use (each Chrome shows its name at the top of the AgentBridge popup, and the user can rename it there), then call select_browser with that name. Do not pick one yourself.`);
     }
     return [...this.extensions.values()][0];
   }
@@ -338,7 +338,7 @@ export class Bridge {
       ws.on('close', () => {
         if (!welcomed) return reject(new Error('hub closed the connection'));
         this.hubSocket = null;
-        for (const [id, p] of this.pending) { clearTimeout(p.timer); this.pending.delete(id); p.reject(new Error('The chrome-bridge hub restarted. Retry the call.')); }
+        for (const [id, p] of this.pending) { clearTimeout(p.timer); this.pending.delete(id); p.reject(new Error('The agentbridge hub restarted. Retry the call.')); }
         // The server that asked for the hand-over retries first, so it (not another old one) gets the port.
         const wait = this.askedTakeover ? 50 : 200 + Math.random() * 600;
         this.askedTakeover = false;

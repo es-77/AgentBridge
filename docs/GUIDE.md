@@ -1,10 +1,10 @@
-# Using Chrome Bridge
+# Using AgentBridge
 
 [← Back to the README](../README.md)
 
 ## Using it
 
-- **Ask in plain words**: *"use chrome-bridge to open wikipedia.org and search for Lahore"*. The server tells
+- **Ask in plain words**: *"use agentbridge to open wikipedia.org and search for Lahore"*. The server tells
   every agent how to use it: open its own tab group, name it after the task, ask before anything risky, hand
   logins and CAPTCHAs to you, and close its tabs when done.
 - **Several agents at once is fine.** A Cursor session and a Claude Code session each get their own group, and
@@ -15,7 +15,7 @@
 
 ## Hooks: exact status and notifications
 
-Without hooks, Chrome Bridge guesses from browser activity: ◐ while the agent acts, 💤 after 30 s of silence. A
+Without hooks, AgentBridge guesses from browser activity: ◐ while the agent acts, 💤 after 30 s of silence. A
 hook tells it exactly when a turn starts, when the agent finishes and waits for you, and when it asks for
 permission. That makes the chip exact and turns on the **"Claude finished: your turn"** and **"Codex is asking
 for permission"** desktop notifications.
@@ -36,7 +36,7 @@ npm run hooks -- uninstall --agent cursor
 | Cursor | `~/.cursor/hooks.json` | beforeSubmitPrompt, afterAgentResponse, stop | Cursor has no permission event, so no 🔔. Restart Cursor after installing |
 | Qoder, others | none yet | | Status is guessed from browser activity |
 
-- A backup is written next to the file first (`*.bak-chrome-bridge`), and only Chrome Bridge's own entries are
+- A backup is written next to the file first (`*.bak-agentbridge`), and only AgentBridge's own entries are
   added or removed. Your other hooks stay as they are.
 - **How a hook finds the right tab group**: Claude Code gives the hook and the server the same session id. The
   other agents don't, so a session there is identified by the agent's name plus the project folder, which both

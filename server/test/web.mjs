@@ -140,7 +140,7 @@ try {
     const n = calls.length;
     for (const name of ['javascript_tool', 'file_upload', 'save_pdf']) {
       assert((await client.callTool({ name, arguments: { tabId: 1, text: '1', ref: 'r', paths: ['/etc/hostname'] } })).isError, `${name} ran`);
-      const r = await client.callTool({ name: 'browser_batch', arguments: { actions: [{ name: `mcp__chrome-bridge__${name}`, input: { tabId: 1, text: '1', ref: 'r', paths: ['/etc/hostname'] } }] } });
+      const r = await client.callTool({ name: 'browser_batch', arguments: { actions: [{ name: `mcp__agentbridge__${name}`, input: { tabId: 1, text: '1', ref: 'r', paths: ['/etc/hostname'] } }] } });
       assert(r.isError && text(r).includes('not available from a web chat'), text(r));
     }
     for (const url of ['file:///etc/hostname', ' FILE:/etc/hostname', 'fi\nle:///etc/hostname']) {
