@@ -105,3 +105,7 @@ AgentBridge is the new name. Run `./setup.sh` again to move your agents to it; t
 
 <sub>Built clean-room from public documentation; no code from Claude in Chrome. Agent logos from
 [Simple Icons](https://simpleicons.org) (CC0) and qoder.com, trademarks of their owners.</sub>
+
+<p align="center">
+  Made by <a href="https://github.com/es-77"><b>Emmanuel Saleem</b></a>
+</p>

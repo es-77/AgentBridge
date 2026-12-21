@@ -2,6 +2,7 @@
   "name": "agentbridge-server",
   "version": "0.1.0",
   "private": true,
+  "author": "Emmanuel Saleem (https://github.com/es-77)",
   "type": "module",
   "description": "MCP server that lets any coding agent drive your real Chrome through the AgentBridge extension",
   "bin": {

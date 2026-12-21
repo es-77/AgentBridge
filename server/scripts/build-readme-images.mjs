@@ -58,6 +58,7 @@ await shoot('banner.png', `<html><head><style>
   .f { position: absolute; box-shadow: 0 18px 40px #7c2d1240; }
   .chip { right: 150px; top: 56px; background: #fff; font-weight: 700; font-size: 15px; padding: 9px 14px; border-radius: 12px; transform: rotate(-4deg); display: flex; gap: 8px; align-items: center; }
   .chip i { width: 12px; height: 12px; border-radius: 4px; background: #f97316; }
+  .by { position: absolute; right: 34px; bottom: 24px; font: 700 17px ${FONT}; color: #431407; }
   .works { display: flex; gap: 10px; margin-top: 22px; }
   .works span { display: flex; align-items: center; gap: 8px; background: #ffffffe6; border-radius: 12px; padding: 7px 12px 7px 9px;
     font: 700 14.5px ${FONT}; color: #1c0a00; box-shadow: 0 6px 16px #7c2d1230; }
@@ -68,8 +69,8 @@ await shoot('banner.png', `<html><head><style>
     transform: rotate(-2deg); box-shadow: 0 0 0 3px #fff, 0 20px 40px #7c2d1255; }
   .ask b { display: flex; align-items: center; gap: 6px; color: #fbbf24; font-size: 14px; margin-bottom: 2px; }
   .ask .d { background: linear-gradient(135deg, #fbbf24, #f97316); color: #1c0a00; font-weight: 800; padding: 9px 14px; border-radius: 11px; }
-</style></head><body><div class="poster"><div class="noise"></div><div class="ring"></div>
-  <div class="wm"><div class="row"><div class="ic">${icon(56)}</div><h1>AgentBridge</h1></div>
+</style></head><body><div class="poster"><div class="noise"></div><div class="ring"></div><div class="by">by Emmanuel Saleem</div>
+  <div class="wm"><div class="row"><div class="ic">${icon(78)}</div><h1>AgentBridge</h1></div>
     <p>Your coding agent drives your real Chrome, in the background, and taps you when it needs a hand.</p>
     <div class="works">${AGENTS.map(([k, n]) => `<span>${logo(k, 20, k === 'cursor' || k === 'codex' ? '#18181b' : null)}${n}</span>`).join('')}</div></div>
   <div class="f chip">${logo('claude', 17)}Claude · Coffee order</div>
