@@ -47,6 +47,8 @@
   summary { cursor: pointer; font-size: 11.5px; color: var(--muted); }
   details[open] summary { margin-bottom: 7px; }
   .empty { text-align: center; color: var(--muted); padding: 34px 16px; }
+  footer { text-align: center; padding: 6px 0 14px; font-size: 11px; }
+  .by { color: var(--muted); text-decoration: none; } .by:hover { color: var(--accent); }
   .empty b { display: block; color: var(--text); margin-bottom: 3px; }
   .err { color: #fca5a5; }
 </style>
@@ -58,6 +60,7 @@
     <div id="waiting" style="display:contents"></div>
     <div id="done" style="display:contents"></div>
   </main>
+  <footer><a class="by" href="https://github.com/es-77" target="_blank">by Emmanuel Saleem</a></footer>
 <script type="module" src="panel.js"></script>
 </body>
 </html>
