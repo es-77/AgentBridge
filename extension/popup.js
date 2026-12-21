@@ -353,37 +353,75 @@ function renderWeb() {
 // ---- the server's commands, for each system: what to run, and why
 const REPO = 'https://github.com/es-77/AgentBridge.git';
 const CF = 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-';
-// Joined with &&, so it is one command: sudo's password question would swallow lines pasted after it.
+// Each command is copied and run by itself: sudo's password question would swallow lines pasted after it.
 const OSES = {
   ubuntu: { term: 'Open Terminal with Ctrl+Alt+T. sudo asks for your computer password; it stays hidden while you type.',
-    needs: `sudo apt update && sudo apt install -y git curl &&\n{ { command -v npm && node -v | grep -E 'v(1[89]|[2-9][0-9])'; } || { curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt install -y nodejs; }; } &&\n{ command -v cloudflared || { curl -fsSL -o /tmp/cloudflared.deb "${CF}$(dpkg --print-architecture).deb" && sudo dpkg -i /tmp/cloudflared.deb; }; }` },
+    here: 'Open the folder in Files, right-click an empty place and choose Open in Terminal.',
+    needs: ['sudo apt update && sudo apt install -y git curl',
+      `{ command -v npm && node -v | grep -E 'v(1[89]|[2-9][0-9])'; } || { curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt install -y nodejs; }`,
+      `command -v cloudflared || { curl -fsSL -o /tmp/cloudflared.deb "${CF}$(dpkg --print-architecture).deb" && sudo dpkg -i /tmp/cloudflared.deb; }`] },
   linux: { term: 'Install git and Node.js 18 or newer with your own package manager (dnf, pacman, zypper…), then run this for the tunnel.',
-    needs: `sudo curl -fsSL -o /usr/local/bin/cloudflared "${CF}$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')" &&\nsudo chmod +x /usr/local/bin/cloudflared` },
-  mac: { term: 'Open Terminal: press Cmd+Space and type Terminal. The first command needs Homebrew (brew.sh).', needs: 'brew install git node cloudflared' },
+    here: 'Open the folder in your file manager and choose Open Terminal Here.',
+    needs: [`sudo curl -fsSL -o /usr/local/bin/cloudflared "${CF}$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')" &&\nsudo chmod +x /usr/local/bin/cloudflared`] },
+  mac: { term: 'Open Terminal: press Cmd+Space and type Terminal. The first command needs Homebrew (brew.sh).',
+    here: 'In Finder, right-click the folder and choose Services, New Terminal at Folder.', needs: ['brew install git node cloudflared'] },
   win: { term: 'Open PowerShell from the Start menu. After step 1 close it and open a new one, so it finds the new programs.',
-    needs: 'winget install -e --id Git.Git\nwinget install -e --id OpenJS.NodeJS.LTS\nwinget install -e --id Cloudflare.cloudflared' },
+    here: 'Open the folder in File Explorer, click its address bar, type powershell and press Enter.',
+    needs: ['winget install -e --id Git.Git', 'winget install -e --id OpenJS.NodeJS.LTS', 'winget install -e --id Cloudflare.cloudflared'] },
 };
 let webOs = '';
 let webDir = ''; // typed here, or told by the running server
+let webPick = null; // { name, ready }: a folder chosen with Browse. Chrome gives its name, never its path
 const defaultDir = () => (webOs === 'win' ? '$HOME\\AgentBridge' : '$HOME/AgentBridge');
+// A path as people paste it: quoted (Windows' "Copy as path"), a file:// address, or Git Bash's /c/folder.
+function cleanPath(p) {
+  p = p.trim().replace(/^(["'])(.*)\1$/, '$2');
+  if (p.startsWith('file://')) try { p = decodeURIComponent(p.slice(7)).replace(/^\/(?=[a-z]:)/i, ''); } catch {}
+  if (webOs === 'win') p = p.replace(/^\/([a-z])(?=\/|$)/i, (_, d) => `${d.toUpperCase()}:`).replace(/\//g, '\\');
+  return p;
+}
 function commands() {
   const win = webOs === 'win';
+  const known = !!remote?.dir;
+  const here = !known && !!webPick; // run from a terminal opened in the picked folder, so no path is needed
   const dir = webDir || defaultDir();
   // Quoted for the shell. Only our own $HOME may still be expanded; in a typed path nothing is.
   const q = (p) => (p.startsWith('$HOME') ? `"$HOME${p.slice(5).replace(/["$`\\]/g, (c) => (win ? (c === '\\' ? c : `\`${c}`) : `\\${c}`))}"`
     : `'${p.replace(/'/g, win ? "''" : "'\\''")}'`);
-  const cli = `node ${q(win ? `${dir}\\server\\src\\cli.js` : `${dir}/server/src/cli.js`)}`;
-  const known = !!remote?.dir;
+  const cli = `node ${here ? 'server/src/cli.js' : q(win ? `${dir}\\server\\src\\cli.js` : `${dir}/server/src/cli.js`)}`;
   const old = known && (remote.version || 1) < SERVICE;
-  const pull = old ? (win ? 'git pull\n' : 'git pull && ') : '';
-  const setup = win ? `cd ${q(dir)}\n${pull}.\\setup.cmd` : `cd ${q(dir)} && ${pull}./setup.sh`;
+  const run = win ? './setup.cmd' : './setup.sh'; // with /, setup.cmd starts from PowerShell and from Git Bash
+  const setup = [...(known || !here ? [`cd ${q(dir)}`] : []), ...(old ? ['git pull'] : []), run];
   return [
-    { t: 'Install what it needs', run: OSES[webOs].needs, why: 'Git downloads AgentBridge, Node.js runs it, and cloudflared gives your computer its https address. Skip this step if you have them.', done: known && remote.tunnel?.provider === 'cloudflare' && remote.tunnel.status === 'on' },
-    { t: known ? 'Set up AgentBridge' : 'Download and set up AgentBridge', run: known ? setup : `git clone ${REPO} ${q(dir)}${win ? '' : ' &&'}\n${setup}`, why: 'Installs the server and connects it to the coding agents you have. Safe to run again after an update.', done: known && !old },
-    { t: 'Start the server', run: `${cli} web on`, why: 'Runs in the background and prints your address: https://…/mcp. You can close the terminal afterwards.', done: !!remote?.web?.enabled && known && !old },
-    { t: 'Start it with the computer', run: `${cli} autostart on`, why: 'Without this you start it again after every restart. To undo it, use off instead of on.', done: !!remote?.autostart },
+    { t: 'Install what it needs', run: OSES[webOs].needs, why: 'Git downloads AgentBridge, Node.js runs it, and cloudflared gives your computer its https address. Skip this step if you have them.', done: (known && remote.tunnel?.provider === 'cloudflare' && remote.tunnel.status === 'on') || (here && webPick.ready) },
+    { t: known || here ? 'Set up AgentBridge' : 'Download and set up AgentBridge', run: known || here ? setup : [`git clone ${REPO} ${q(dir)}`, ...setup], why: 'Installs the server and connects it to the coding agents you have. Safe to run again after an update.', done: (known && !old) || (here && webPick.ready) },
+    { t: 'Start the server', run: [`${cli} web on`], why: 'Runs in the background and prints your address: https://…/mcp. You can close the terminal afterwards.', done: !!remote?.web?.enabled && known && !old },
+    { t: 'Start it with the computer', run: [`${cli} autostart on`], why: 'Without this you start it again after every restart. To undo it, use off instead of on.', done: !!remote?.autostart },
   ];
 }
+// Browse: checks that it is AgentBridge's folder and whether its setup has finished.
+async function pickAgentBridge() {
+  let dir;
+  try { dir = await window.showDirectoryPicker({ id: 'agentbridge', mode: 'read' }); } catch (e) {
+    if (e.name !== 'AbortError') pickNote(`The folder could not be opened: ${e.message}`);
+    return;
+  }
+  const at = async (...parts) => { let d = dir; for (const p of parts) d = await d.getDirectoryHandle(p); return d; };
+  try { await (await at('server', 'src')).getFileHandle('cli.js'); } catch { return pickNote(`"${dir.name}" is not AgentBridge's folder. Choose the one with setup.sh and setup.cmd in it.`); }
+  const ready = await at('server', 'node_modules', 'qrcode').then(() => true, () => false);
+  webPick = { name: dir.name, ready };
+  webDir = '';
+  await chrome.storage.local.set({ webPick, webDir });
+  renderServer();
+}
+function pickNote(text) { $('wpicked').hidden = false; $('wpicked').className = 'note'; $('wpicked').textContent = text; }
+$('wbrowse').onclick = async () => {
+  // Chrome closes the popup when a file window opens, so there the picking happens in a small window of its own.
+  if (await chrome.tabs.getCurrent()) return pickAgentBridge();
+  await chrome.storage.local.set({ popupView: 'web' });
+  await chrome.windows.create({ url: chrome.runtime.getURL('popup.html?pick'), type: 'popup', width: 400, height: 720 });
+  window.close();
+};
 let srvOpened = false;
 function renderServer() {
   if (!webOs) return;
@@ -394,16 +432,29 @@ function renderServer() {
   sub.textContent = !remote ? 'Not running · open for the commands' : old ? 'Running an older version · run steps 2 and 3 to update it' : remote.autostart ? 'Running · starts with the computer' : 'Running · does not start by itself after a restart';
   if (!srvOpened) { srvOpened = true; $('wserver').open = !remote || !!old; }
   for (const b of $('wos').children) { b.classList.toggle('on', b.dataset.os === webOs); b.setAttribute('aria-pressed', String(b.dataset.os === webOs)); }
-  $('wterm').textContent = OSES[webOs].term;
-  $('wdir').placeholder = defaultDir();
+  const picked = !remote?.dir && webPick;
+  $('wterm').textContent = picked ? OSES[webOs].here : OSES[webOs].term;
+  $('wbrowse').hidden = !!remote?.dir;
+  if (picked) {
+    pickNote(picked.ready ? `✓ ${picked.name}: already set up. Start it with step 3.` : `✓ ${picked.name}: not set up yet. Run step 2 in it first.`);
+    $('wpicked').classList.add(picked.ready ? 'ok' : 'wait');
+  } else if (remote?.dir) $('wpicked').hidden = true;
+  $('wdir').placeholder = picked ? picked.name : defaultDir();
   if (document.activeElement !== $('wdir')) $('wdir').value = webDir;
   $('wdir').readOnly = !!remote?.dir; // the running server knows where it is
   const list = commands();
-  redraw('wcmds', list, () => list.map((c) => {
-    const copy = el('button', { className: 'btn', textContent: 'Copy' });
-    copy.onclick = () => copyText(copy, c.run);
-    return el('li', { className: c.done ? 'done' : '' }, el('b', { textContent: c.t }), el('div', { className: 'note', textContent: c.why }), el('pre', { textContent: c.run }), copy);
-  }));
+  // One step open at a time: the first that is not done.
+  redraw('wcmds', list, () => {
+    const next = list.findIndex((c) => !c.done);
+    const steps = list.map((c, i) => el('details', { name: 'wcmd', open: i === next }, el('summary', { textContent: c.t }), el('div', { className: 'note', textContent: c.why }),
+      ...c.run.map((run) => {
+        const copy = el('button', { className: 'btn', textContent: 'Copy' });
+        copy.onclick = () => copyText(copy, run);
+        return el('div', { className: 'cmd' }, el('pre', { textContent: run }), copy);
+      }),
+      ...(i < list.length - 1 ? [el('button', { className: 'btn quiet', textContent: 'Next step', onclick: () => { steps[i].open = false; steps[i + 1].open = true; } })] : [])));
+    return steps.map((d, i) => el('li', { className: list[i].done ? 'done' : '' }, d));
+  });
 }
 $('wos').onclick = (e) => {
   if (!e.target.dataset.os) return;
@@ -411,9 +462,10 @@ $('wos').onclick = (e) => {
   chrome.storage.local.set({ webOs });
   renderServer();
 };
-$('wdir').oninput = () => { webDir = $('wdir').value.trim(); chrome.storage.local.set({ webDir }); renderServer(); };
-Promise.all([chrome.storage.local.get({ webOs: '', webDir: '' }), chrome.runtime.getPlatformInfo()]).then(([s, { os }]) => {
+$('wdir').oninput = () => { webDir = cleanPath($('wdir').value); webPick = null; $('wpicked').hidden = true; chrome.storage.local.set({ webDir, webPick }); renderServer(); };
+Promise.all([chrome.storage.local.get({ webOs: '', webDir: '', webPick: null }), chrome.runtime.getPlatformInfo()]).then(([s, { os }]) => {
   webDir = webDir || s.webDir;
+  webPick = webPick || s.webPick;
   webOs = OSES[s.webOs] ? s.webOs : os === 'mac' ? 'mac' : os === 'win' ? 'win' : 'ubuntu';
   if (polled) renderServer();
 });
@@ -453,6 +505,16 @@ function webForm(form, input, route, key) {
 }
 webForm('wfolder', 'wpath', '/web/folders', 'add');
 webForm('wown', 'wownurl', '/web/url', 'url');
+$('wpick').onclick = async () => { // the service opens the system's picker and adds the folder, even if this popup closes meanwhile
+  const { port } = await chrome.storage.local.get(DEFAULTS);
+  $('wpick').disabled = true;
+  const r = await fetch(`http://127.0.0.1:${port + 2}/web/folders/pick`, { method: 'POST' }).catch(() => null);
+  const j = await r?.json().catch(() => null);
+  $('wpick').disabled = false;
+  $('wpath').setCustomValidity(r?.ok ? '' : j?.error || 'Could not open the folder picker');
+  if (!r?.ok) return $('wpath').reportValidity();
+  await refreshRemote();
+};
 chrome.storage.local.get({ webApp, port: DEFAULTS.port }).then((s) => { if (APPS[s.webApp]) webApp = s.webApp; $('wport').textContent = `http://127.0.0.1:${s.port + 1}`; renderWeb(); });
 
 $('wswitch').onclick = async () => {

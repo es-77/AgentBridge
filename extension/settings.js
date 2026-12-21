@@ -89,7 +89,7 @@ export const FIELDS = [
 
 // The server version this extension needs (server/src/config.js SERVICE_VERSION). An older one still runs after an update
 // until it is started again; the popup and the panel then say so.
-export const SERVICE = 6;
+export const SERVICE = 7;
 
 export const DEFAULTS = Object.fromEntries(FIELDS.map((f) => [f.key, f.default]));
 

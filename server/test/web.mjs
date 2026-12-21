@@ -45,8 +45,14 @@ const LIST = { jsonrpc: '2.0', id: 1, method: 'tools/list' };
 const callMsg = (name, args, meta) => ({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args, ...(meta ? { _meta: meta } : {}) } });
 const tokenReq = (p) => fetch(`${BASE}/oauth/token`, { method: 'POST', body: new URLSearchParams(p) });
 
+// A stand-in for the system's folder picker (Linux): it "chooses" what this file says, or cancels when it is empty.
+const PICKED = path.join(DAEMON_HOME, 'picked');
+const FAKE_BIN = path.join(DAEMON_HOME, 'bin');
+fs.mkdirSync(FAKE_BIN);
+fs.writeFileSync(path.join(FAKE_BIN, 'zenity'), `#!/bin/sh\n[ -s '${PICKED}' ] || exit 1\ncat '${PICKED}'\n`, { mode: 0o755 });
+
 const start = async () => {
-  const d = spawn(process.execPath, [path.join(DIR, 'src/remote/daemon.js')], { env: { ...env, AGENTBRIDGE_DATA: DAEMON_HOME }, stdio: ['ignore', 'inherit', 'inherit'] });
+  const d = spawn(process.execPath, [path.join(DIR, 'src/remote/daemon.js')], { env: { ...env, AGENTBRIDGE_DATA: DAEMON_HOME, PATH: `${FAKE_BIN}${path.delimiter}${process.env.PATH}` }, stdio: ['ignore', 'inherit', 'inherit'] });
   for (let i = 0; i < 80; i++) { await sleep(100); if (await admin('/status', null, 'GET').catch(() => null)) return d; }
   throw new Error('the service did not start');
 };
@@ -172,6 +178,15 @@ try {
     const tool = async (name, args) => { const r = await client.callTool({ name, arguments: args }); return { bad: !!r.isError, t: text(r) }; };
     assert((await tool('read_file', { path: path.join(P, 'src/app.php') })).bad, 'read before any folder was shared');
     for (const add of ['/', process.env.HOME || process.env.USERPROFILE, 'relative', path.join(root, 'nope')]) assert((await admin('/web/folders', { add })).code === 400, `${add} was shared`);
+    if (process.platform === 'linux') { // Browse: the same rules as a typed folder
+      const pick = async (dir) => { fs.writeFileSync(PICKED, dir ? `${dir}\n` : ''); return admin('/web/folders/pick'); };
+      const none = await pick('');
+      assert(none.code === 200 && !none.body.web.folders.length, 'cancelling the picker shared something');
+      assert((await pick(process.env.HOME)).code === 400, 'the picker shared the home folder');
+      assert((await pick(P)).body.web.folders.join() === P, 'the picked folder was not added');
+      await admin('/web/folders', { remove: P });
+      assert((await fetch(`http://127.0.0.1:${ADMIN}/web/folders/pick`, { method: 'POST', headers: { origin: 'https://evil.example' } })).status === 403, 'a web page can open the picker');
+    }
     assert((await admin('/web/folders', { add: P })).body.web.folders.join() === P, 'not added');
     assert((await client.listTools()).tools.length === 25, 'file tools are not offered');
     const got = await tool('read_file', { path: path.join(P, 'src', 'app.php') });

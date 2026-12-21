@@ -693,16 +693,46 @@ await check('popup: the Connect web tab sets the connector up, and a web chat al
     assert(await pg.locator('#wserver').evaluate((d) => d.open), 'the commands are folded away');
     for (const [sys, word] of [['mac', 'brew install'], ['win', 'winget install'], ['linux', 'uname -m'], ['ubuntu', 'apt install']]) {
       await pg.click(`#wos [data-os=${sys}]`);
-      const all = await pg.locator('#wcmds pre').allTextContents();
+      const all = await pg.locator('#wcmds li').evaluateAll((x) => x.map((li) => [...li.querySelectorAll('pre')].map((p) => p.textContent).join('\n')));
       assert(all.length === 4 && all[0].includes(word) && all[1].includes('git clone https://github.com/es-77/AgentBridge.git') && all[2].endsWith(' web on') && all[3].endsWith(' autostart on'), `${sys}: ${all.join(' | ')}`);
     }
     await pg.fill('#wdir', "/tmp/it's $(mine)");
-    assert((await pg.locator('#wcmds pre').nth(2).textContent()) === `node '/tmp/it'\\''s $(mine)/server/src/cli.js' web on`, await pg.locator('#wcmds pre').nth(2).textContent());
+    const cmd = (step) => pg.locator('#wcmds li').nth(step - 1).locator('pre').allTextContents();
+    assert((await cmd(3)).join() === `node '/tmp/it'\\''s $(mine)/server/src/cli.js' web on`, (await cmd(3)).join());
+    // One step open at a time, each command with its own Copy.
+    assert(await pg.locator('#wcmds details[open]').count() === 1, 'more than one step is open');
+    await pg.locator('#wcmds details[open] button', { hasText: 'Next step' }).click();
+    assert(await pg.locator('#wcmds li').nth(1).locator('details').evaluate((d) => d.open), 'Next step did not open step 2');
+    // Windows: a path pasted from "Copy as path" or Git Bash, and a setup command that runs in both shells.
+    await pg.click('#wos [data-os=win]');
+    for (const typed of ['"C:\\laragon\\www\\AgentBridge"', '/c/laragon/www/AgentBridge']) {
+      await pg.fill('#wdir', typed);
+      assert((await cmd(3)).join() === "node 'C:\\laragon\\www\\AgentBridge\\server\\src\\cli.js' web on", (await cmd(3)).join());
+    }
+    assert((await cmd(2)).at(-1) === './setup.cmd', (await cmd(2)).join(' | '));
+    // Browse: the folder is checked, and its commands need no path.
+    const fakePick = (tree) => pg.evaluate((t) => {
+      const h = (name, node) => ({ name, getDirectoryHandle: async (n) => { if (typeof node[n] !== 'object') throw new Error('none'); return h(n, node[n]); }, getFileHandle: async (n) => { if (node[n] !== 1) throw new Error('none'); return {}; } });
+      window.showDirectoryPicker = async () => h('MyCopy', t);
+    }, tree);
+    await fakePick({ src: {} });
+    await pg.click('#wbrowse');
+    await pg.locator('#wpicked', { hasText: "not AgentBridge's folder" }).waitFor({ timeout: 3000 });
+    await fakePick({ server: { src: { 'cli.js': 1 } } });
+    await pg.click('#wbrowse');
+    await pg.locator('#wpicked', { hasText: 'not set up yet' }).waitFor({ timeout: 3000 });
+    assert((await cmd(2)).join() === './setup.cmd' && (await cmd(3)).join() === 'node server/src/cli.js web on', (await cmd(2)).concat(await cmd(3)).join(' | '));
+    await pg.screenshot({ path: path.join(OUT, 'popup-web-picked.png'), fullPage: true });
+    await fakePick({ server: { src: { 'cli.js': 1 }, node_modules: { qrcode: {} } } });
+    await pg.click('#wbrowse');
+    await pg.locator('#wpicked', { hasText: 'already set up' }).waitFor({ timeout: 3000 });
+    assert(await pg.locator('#wcmds li').nth(2).locator('details').evaluate((d) => d.open), 'step 3 is not the open one');
+    await pg.click('#wos [data-os=ubuntu]');
     await pg.fill('#wdir', '');
     await pg.screenshot({ path: path.join(OUT, 'popup-web-off.png'), fullPage: true });
     await pg.click('#wswitch');
     await pg.locator('#wready', { hasText: 'Tunnel is turned off' }).waitFor({ timeout: 15000 });
-    assert(await pg.locator('#wcmds pre').nth(1).textContent().then((x) => !x.includes('git clone') && x.includes('setup')), 'it does not know its own folder');
+    assert(await cmd(2).then((x) => !x.join().includes('git clone') && x.join().includes('setup')), 'it does not know its own folder');
     assert((await pg.locator('#rsub').textContent()).startsWith('Off'), 'it turned the phone side on too');
     const base = `http://127.0.0.1:${PORT + 1}`;
     assert(await pg.locator('#wopen').isDisabled(), 'it can be used before the address is ready');

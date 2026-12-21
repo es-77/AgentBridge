@@ -21,7 +21,9 @@ The popup's **Connect web** tab walks you through this, with the fields for each
    **Allow**. If you didn't start a sign-in, press **Deny**.
 
 Your computer and Chrome must be on, and the server must run here. The tab's **This computer as the server** part has the
-commands for Ubuntu, other Linux, Mac and Windows, with what each is for. `bridge autostart on` starts the server when
+commands for Ubuntu, other Linux, Mac and Windows, one step at a time, with what each is for. Already have the folder?
+Press **Browse…** and choose it: the popup checks whether its setup has finished, and gives commands to run in a terminal
+opened in that folder. `bridge autostart on` starts the server when
 you log in.
 
 **Don't paste `http://127.0.0.1:8766`** into a chat app: that address means "this computer" and only works on it. Use

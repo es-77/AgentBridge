@@ -34,6 +34,7 @@ import { TUNNEL_API, nameExists } from './cloud.js';
 import { autostartOn, setAutostart } from './autostart.js';
 import { WebChat } from './web-chat.js';
 import { sharedFolder } from './files.js';
+import { pickFolder } from './pick-folder.js';
 import { findTranscript, safeTranscript, readTranscript } from './transcript.js';
 
 const require = createRequire(import.meta.url);
@@ -874,6 +875,12 @@ const adminHttp = http.createServer(async (req, res) => {
       state.web.folders = folders; state.web.autoEdit = autoEdit; save();
       return json(res, 200, await status(), req);
     }
+    case 'POST /web/folders/pick': // the system's own picker; the popup closes when it opens, so the folder is added here
+      try {
+        const picked = await pickFolder();
+        if (picked) { const f = sharedFolder(picked); state.web.folders = [...new Set([...state.web.folders, f])]; save(); }
+      } catch (e) { return json(res, 400, { error: e.message }, req); }
+      return json(res, 200, await status(), req);
     case 'POST /web/change': case 'POST /web/undo': {
       const ids = Array.isArray(body.ids) ? body.ids.map(String).slice(0, 100) : null;
       const undo = url.pathname === '/web/undo';
