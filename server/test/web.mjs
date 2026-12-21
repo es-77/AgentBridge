@@ -1,8 +1,9 @@
 // The web connector end to end, with no tunnel, test ports and its own state: the service, the MCP SDK's client
 // signing in as a web chat does, and a stand-in for the extension (e2e.mjs covers the real one and the popup).
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
@@ -271,6 +272,46 @@ try {
     assert(c && (await rpc(t, LIST)).status === 401, 'still connected after Remove');
     await admin('/web/enable', { on: false });
     assert((await rpc(t, LIST)).status === 404, 'still answering when off');
+  });
+  await check('a free address that Cloudflare dropped is noticed and replaced', async () => {
+    // A stand-in for Cloudflare: "gone" does not exist any more, a new request gets "fresh".
+    const cloud = http.createServer((q, r) => { const u = new URL(q.url, 'http://x'); r.end(JSON.stringify(u.pathname === '/tunnel' ? { result: { id: 'i2', secret: 's', account_tag: 'a', hostname: 'fresh-test.trycloudflare.com' } } : u.searchParams.get('name').startsWith('gone') ? { Status: 3 } : { Status: 0, Answer: [1] })); });
+    await new Promise((r) => cloud.listen(0, '127.0.0.1', r));
+    const fake = path.join(OUT, 'fake-cloudflared.mjs');
+    fs.writeFileSync(fake, "console.log('INF Registered tunnel connection'); setInterval(() => {}, 1000);");
+    const file = path.join(OUT, 'tunnel-state.json');
+    fs.writeFileSync(file, JSON.stringify({ web: { enabled: true, connections: [{ id: 'c', name: 'Claude.ai', host: 'claude.ai', clientId: 'x', approvedAt: 1, lastSeen: Date.now(), access: [], refresh: [] }] }, lastHost: 'gone-test.trycloudflare.com', quick: { id: 'i1', secret: 's', account: 'a', hostname: 'gone-test.trycloudflare.com' } }));
+    const d = spawn(process.execPath, [path.join(DIR, 'src/remote/daemon.js')], { env: { ...env, BRIDGE_PORT: '18775', BRIDGE_REMOTE_PORT: '18776', BRIDGE_REMOTE_ADMIN_PORT: '18777', BRIDGE_REMOTE_FILE: file, BRIDGE_REMOTE_TUNNEL: 'cloudflare', BRIDGE_CLOUDFLARED: fake, BRIDGE_TEST_CLOUD: `http://127.0.0.1:${cloud.address().port}`, BRIDGE_TUNNEL_CHECK_MS: '100' }, stdio: ['ignore', 'inherit', 'inherit'] });
+    try {
+      const urls = [];
+      let st;
+      for (let i = 0; i < 100 && !String(urls.at(-1)).includes('fresh'); i++) {
+        await sleep(50);
+        st = await fetch('http://127.0.0.1:18777/status', { headers: { 'x-bridge-token': TOKEN } }).then((r) => r.json()).catch(() => null);
+        if (st?.web.url && urls.at(-1) !== st.web.url) urls.push(st.web.url);
+      }
+      assert(urls[0]?.includes('gone') && urls.at(-1).includes('fresh-test'), urls.join(' '));
+      assert(st.web.moved === true && st.dir && st.version >= 2, JSON.stringify(st.web));
+    } finally { d.kill(); cloud.close(); }
+  });
+
+  await check('starting with the computer: the right file for each system, and it really starts the server', async () => {
+    const { autostartFile } = await import('../src/remote/autostart.js');
+    const mac = autostartFile('darwin', '/opt/node', '/Users/a & b/daemon.js', '/Users/a', {});
+    assert(mac.file.endsWith('com.agentbridge.server.plist') && mac.text.includes('<string>/Users/a &amp; b/daemon.js</string>'), mac.text);
+    const win = autostartFile('win32', 'C:\\node.exe', 'C:\\My App\\daemon.js', 'C:\\Users\\a', { APPDATA: 'C:\\R' });
+    assert(win.text.includes('.Run """C:\\node.exe"" ""C:\\My App\\daemon.js""", 0, False'), win.text);
+    const lin = autostartFile('linux', '/usr/bin/node', '/home/a b/100%/daemon.js', '/home/a', {});
+    assert(lin.file === path.join('/home/a', '.config', 'autostart', 'agentbridge.desktop') && lin.text.includes('Exec="/usr/bin/node" "/home/a b/100%%/daemon.js"'), lin.text);
+    // On and off, in a home of its own.
+    const home = path.join(OUT, 'auto-home');
+    fs.rmSync(home, { recursive: true, force: true });
+    const e = { ...env, HOME: home, USERPROFILE: home, APPDATA: path.join(home, 'AppData'), XDG_CONFIG_HOME: '' };
+    const cli = (on) => execFileSync(process.execPath, [path.join(DIR, 'src/cli.js'), 'autostart', on], { env: e, encoding: 'utf8' });
+    const file = /\((.+)\)/.exec(cli('on'))[1];
+    assert(file.startsWith(home) && fs.existsSync(file), file);
+    cli('off');
+    assert(!fs.existsSync(file), 'off left the file');
   });
 } finally {
   extOn = false;

@@ -26,6 +26,9 @@ export const REMOTE_FILE = process.env.BRIDGE_REMOTE_FILE || path.join(SERVER_DI
 const APP_ENV = process.env.BRIDGE_REMOTE_APP;
 export const REMOTE_APP_URL = APP_ENV === 'off' ? '' : (APP_ENV || 'https://es-77.github.io/AgentBridge/app/').replace(/\/?$/, '/');
 
+// Raised when the service (src/remote/daemon.js) changes: `bridge web on` and setup replace an older one that still runs.
+export const SERVICE_VERSION = 2;
+
 export function getToken() {
   if (process.env.BRIDGE_TOKEN) return process.env.BRIDGE_TOKEN.trim();
   try {

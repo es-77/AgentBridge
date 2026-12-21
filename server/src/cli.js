@@ -13,6 +13,7 @@
 //
 // The web connector lets Claude.ai, ChatGPT or Gemini in the browser use your Chrome. See docs/WEB.md.
 //
+//   bridge autostart on | off       start the server when you log in, so web chats work after a restart
 //   bridge web on | off | status     turn it on (prints the connector address) or off
 //   bridge web url <address>|auto    use a fixed address of your own, or the free one
 //   bridge web full on | off         all 25 tools, as a local agent has (off: 20, no JavaScript or files)
@@ -21,6 +22,7 @@
 //   bridge web remove <name or id>   disconnect a chat app
 import path from 'node:path';
 import QRCode from 'qrcode';
+import { setAutostart } from './remote/autostart.js';
 import { run, admin, ensureDaemon } from './remote/run.js';
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -142,12 +144,16 @@ async function web(sub, arg, arg2) {
 
 if (cmd === 'run') await run(rest[0], rest.slice(1));
 else if (cmd === 'remote') await remote(rest[0], rest[1]).catch((e) => { console.error(`bridge: ${e.message}`); process.exit(1); });
-else if (cmd === 'web') await web(rest[0], rest[1], rest[2]).catch((e) => { console.error(`bridge: ${e.message}`); process.exit(1); });
+else if (cmd === 'autostart' && ['on', 'off'].includes(rest[0])) {
+  const file = setAutostart(rest[0] === 'on');
+  console.log(rest[0] === 'on' ? `The server will start when you log in (${file}).` : `The server no longer starts when you log in (removed ${file}).`);
+} else if (cmd === 'web') await web(rest[0], rest[1], rest[2]).catch((e) => { console.error(`bridge: ${e.message}`); process.exit(1); });
 else {
   console.log(`Usage:
   bridge run <agent> [args...]   start an agent you can also drive from your phone, e.g. bridge run claude
   bridge remote on|off           turn remote access on (prints the link + QR) or off
   bridge remote status|link|devices|approve [code]|deny [code]|revoke <name>|new-link|stop
+  bridge autostart on|off        start the server when you log in
   bridge web on|off|status       let Claude.ai, ChatGPT or Gemini in the browser use your Chrome
   bridge web url <address>|auto, approve [code], deny [code], remove <name>
   bridge web full on|off, folder add|remove <path>`);

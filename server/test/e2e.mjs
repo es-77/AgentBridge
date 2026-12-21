@@ -688,9 +688,21 @@ await check('popup: the Connect web tab sets the connector up, and a web chat al
   try {
     await pg.click('#tabWeb');
     await pg.locator('#wsub', { hasText: 'Off' }).waitFor({ timeout: 15000 });
+    // The server isn't running: its commands are open, for each system.
+    await pg.locator('#srvsub', { hasText: 'Not running' }).waitFor({ timeout: 8000 });
+    assert(await pg.locator('#wserver').evaluate((d) => d.open), 'the commands are folded away');
+    for (const [sys, word] of [['mac', 'brew install'], ['win', 'winget install'], ['linux', 'uname -m'], ['ubuntu', 'apt install']]) {
+      await pg.click(`#wos [data-os=${sys}]`);
+      const all = await pg.locator('#wcmds pre').allTextContents();
+      assert(all.length === 4 && all[0].includes(word) && all[1].includes('git clone https://github.com/es-77/AgentBridge.git') && all[2].endsWith(' web on') && all[3].endsWith(' autostart on'), `${sys}: ${all.join(' | ')}`);
+    }
+    await pg.fill('#wdir', "/tmp/it's $(mine)");
+    assert((await pg.locator('#wcmds pre').nth(2).textContent()) === `node '/tmp/it'\\''s $(mine)/server/src/cli.js' web on`, await pg.locator('#wcmds pre').nth(2).textContent());
+    await pg.fill('#wdir', '');
     await pg.screenshot({ path: path.join(OUT, 'popup-web-off.png'), fullPage: true });
     await pg.click('#wswitch');
     await pg.locator('#wready', { hasText: 'Tunnel is turned off' }).waitFor({ timeout: 15000 });
+    assert(await pg.locator('#wcmds pre').nth(1).textContent().then((x) => !x.includes('git clone') && x.includes('setup')), 'it does not know its own folder');
     assert((await pg.locator('#rsub').textContent()).startsWith('Off'), 'it turned the phone side on too');
     const base = `http://127.0.0.1:${PORT + 1}`;
     assert(await pg.locator('#wopen').isDisabled(), 'it can be used before the address is ready');

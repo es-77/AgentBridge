@@ -28,8 +28,10 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
-import { REMOTE_PORT, REMOTE_ADMIN_PORT, REMOTE_FILE, REMOTE_APP_URL, EXTENSION_IDS, PROJECT_DIR, getToken } from '../config.js';
+import { REMOTE_PORT, REMOTE_ADMIN_PORT, REMOTE_FILE, REMOTE_APP_URL, EXTENSION_IDS, PROJECT_DIR, SERVICE_VERSION, getToken } from '../config.js';
 import { agentKey, agentName } from '../agent.js';
+import { TUNNEL_API, nameExists } from './cloud.js';
+import { autostartOn, setAutostart } from './autostart.js';
 import { WebChat } from './web-chat.js';
 import { sharedFolder } from './files.js';
 import { findTranscript, safeTranscript, readTranscript } from './transcript.js';
@@ -500,6 +502,7 @@ function tunnelUp(gen, url) {
   if (host && host !== state.lastHost) {
     const had = state.lastHost;
     state.lastHost = host;
+    if (had) state.web.movedAt = Date.now(); // chat apps still have the old address
     save();
     if (had) notify({ kind: 'address', host, title: 'AgentBridge reconnected', body: 'Your computer has a new address. The app has switched to it.', tag: 'address' });
   }
@@ -532,7 +535,7 @@ async function startCloudflare(gen) {
     tunnel.error = 'Asking Cloudflare for a free address (it can take a minute)';
     let res;
     try {
-      res = await fetch('https://api.trycloudflare.com/tunnel', {
+      res = await fetch(TUNNEL_API, {
         method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'cloudflared/agentbridge' }, signal: AbortSignal.timeout(90000),
       });
     } catch (e) { throw new Error(/abort|timeout/i.test(e.name + e.message) ? 'Cloudflare did not answer in 90 s' : `Cloudflare: ${e.message}`); }
@@ -583,6 +586,31 @@ function stopTunnel() {
   cfFails = 0;
   if (p) p.kill();
 }
+// Cloudflare drops a free address after a while (often when the computer slept), and cloudflared goes on as if nothing
+// happened. So look at the address from outside: gone from the internet means a new one is needed; there but not
+// reaching us means connecting again. Being offline changes nothing.
+const CHECK_MS = Number(process.env.BRIDGE_TUNNEL_CHECK_MS) || 30 * 1000;
+const seen = { url: '', ok: false, since: 0, bad: 0, busy: false };
+async function watchTunnel() {
+  if (tunnel.provider !== 'cloudflare' || tunnel.status !== 'on' || seen.busy) return;
+  const { url } = tunnel;
+  if (seen.url !== url) Object.assign(seen, { url, ok: false, since: Date.now(), bad: 0 });
+  seen.busy = true;
+  const exists = await nameExists(new URL(url).hostname);
+  let cut = false;
+  if (exists) cut = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(8000) }).then((r) => r.status >= 520, () => false);
+  seen.busy = false;
+  if (tunnel.url !== url || exists === null) return;
+  if (exists && !cut) { seen.ok = true; seen.bad = 0; return; }
+  if (!seen.ok && Date.now() - seen.since < 8 * CHECK_MS) return; // a new address takes a while to show up
+  if (++seen.bad < 3) return;
+  log('tunnel address', exists ? 'does not reach this computer; reconnecting' : 'is gone; getting a new one');
+  if (!exists) { state.quick = null; save(); }
+  seen.url = '';
+  stopTunnel();
+  syncTunnel();
+}
+setInterval(watchTunnel, CHECK_MS).unref();
 // The link the popup shows and the QR holds. With the phone app (REMOTE_APP_URL): the app's fixed address, with this
 // computer's tunnel address and the secret in the #fragment (a fragment never reaches GitHub or any server).
 // Without it: the page the tunnel itself serves.
@@ -777,13 +805,13 @@ const readBody = (req) => new Promise((resolve) => {
 async function status() {
   const l = link();
   return {
-    running: true, enabled: state.enabled, tunnel: { status: TUNNEL ? tunnel.status : 'disabled', url: tunnel.url, error: tunnel.error, provider: tunnel.provider },
+    running: true, version: SERVICE_VERSION, dir: PROJECT_DIR, autostart: autostartOn(), enabled: state.enabled, tunnel: { status: TUNNEL ? tunnel.status : 'disabled', url: tunnel.url, error: tunnel.error, provider: tunnel.provider },
     link: l, qr: l ? await QRCode.toString(l, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) : '',
     sessions: sessionList(),
     pending: [...pending.values()].map(({ id, name, code, at }) => ({ id, name, code, at })),
     devices: state.devices.map(({ id, name, approvedAt, lastSeen, push }) => ({ id, name, approvedAt, lastSeen, notifications: !!push, online: online(id) })),
     app: REMOTE_APP_URL,
-    web: { enabled: state.web.enabled, address: state.web.url, full: state.web.full, folders: state.web.folders, url: state.web.enabled && webBase() ? `${webBase()}/mcp` : '', ready: webChat.ready(), ...webChat.oauth.list() },
+    web: { enabled: state.web.enabled, address: state.web.url, full: state.web.full, folders: state.web.folders, url: state.web.enabled && webBase() ? `${webBase()}/mcp` : '', ready: webChat.ready(), moved: !state.web.url && state.web.connections.length > 0 && !state.web.connections.some((c) => c.approvedAt > (state.web.movedAt || 0)), ...webChat.oauth.list() },
   };
 }
 
@@ -812,6 +840,9 @@ const adminHttp = http.createServer(async (req, res) => {
       if (!state.enabled) { releaseAll(); for (const p of phones) p.close(4403, 'remote access is off'); }
       return json(res, 200, await status(), req);
     }
+    case 'POST /autostart':
+      try { setAutostart(body.on === true); } catch (e) { return json(res, 500, { error: e.message }, req); }
+      return json(res, 200, await status(), req);
     case 'POST /web/enable':
       state.web.enabled = !!body.on; save();
       syncTunnel();

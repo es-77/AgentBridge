@@ -188,8 +188,10 @@ async function refreshRemote() {
   const { liveSessions = [] } = await chrome.storage.session.get('liveSessions');
   const browserSessions = liveSessions.map(({ sessionId, agent, name, state, last }) => ({ sessionId, agent, name, state, last }));
   try { remote = await remoteCall('POST', '/status', { browserSessions }); } catch { remote = null; }
+  polled = true;
   renderRemote();
   renderWeb();
+  renderServer();
 }
 async function remoteAct(route, body) {
   try { remote = await remoteCall('POST', route, body); } catch { await refreshRemote(); return; }
@@ -264,6 +266,7 @@ const APPS = {
     fields: (u) => [['MCP Server URL', u, true]] },
 };
 let webApp = 'claude';
+let polled = false; // the service has been asked at least once
 let webBusy = '';
 const drawn = new Map();
 function redraw(id, key, make) { // only when something changed
@@ -318,6 +321,7 @@ function renderWeb() {
     : t.status === 'disabled' ? 'Tunnel is turned off (BRIDGE_REMOTE_TUNNEL)' : t.error || 'Opening the secure link…';
   $('step1').classList.toggle('done', ready);
   $('wfree').hidden = !w.address;
+  $('wmoved').hidden = !w.moved;
 
   // 2. the chat app
   const app = APPS[webApp];
@@ -338,6 +342,72 @@ function renderWeb() {
   redraw('wfolders', w.folders, () => w.folders.map((f) => el('div', { className: 'dev' }, el('span', { textContent: `📁 ${f}`, title: f }),
     el('button', { className: 'btn quiet', textContent: 'Remove', title: 'Stop sharing this folder', onclick: () => remoteAct('/web/folders', { remove: f }) }))));
 }
+
+// ---- the server's commands, for each system: what to run, and why
+const REPO = 'https://github.com/es-77/AgentBridge.git';
+const CF = 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-';
+// Joined with &&, so it is one command: sudo's password question would swallow lines pasted after it.
+const OSES = {
+  ubuntu: { term: 'Open Terminal with Ctrl+Alt+T. sudo asks for your computer password; it stays hidden while you type.',
+    needs: `sudo apt update && sudo apt install -y git curl &&\ncurl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - &&\nsudo apt install -y nodejs &&\ncurl -fsSL -o /tmp/cloudflared.deb "${CF}$(dpkg --print-architecture).deb" &&\nsudo dpkg -i /tmp/cloudflared.deb` },
+  linux: { term: 'Install git and Node.js 18 or newer with your own package manager (dnf, pacman, zypper…), then run this for the tunnel.',
+    needs: `sudo curl -fsSL -o /usr/local/bin/cloudflared "${CF}$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')" &&\nsudo chmod +x /usr/local/bin/cloudflared` },
+  mac: { term: 'Open Terminal: press Cmd+Space and type Terminal. The first command needs Homebrew (brew.sh).', needs: 'brew install git node cloudflared' },
+  win: { term: 'Open PowerShell from the Start menu. After step 1 close it and open a new one, so it finds the new programs.',
+    needs: 'winget install -e --id Git.Git\nwinget install -e --id OpenJS.NodeJS.LTS\nwinget install -e --id Cloudflare.cloudflared' },
+};
+let webOs = '';
+let webDir = ''; // typed here, or told by the running server
+const defaultDir = () => (webOs === 'win' ? '$HOME\\AgentBridge' : '$HOME/AgentBridge');
+function commands() {
+  const win = webOs === 'win';
+  const dir = webDir || defaultDir();
+  // Quoted for the shell. Only our own $HOME may still be expanded; in a typed path nothing is.
+  const q = (p) => (p.startsWith('$HOME') ? `"$HOME${p.slice(5).replace(/["$`\\]/g, (c) => (win ? (c === '\\' ? c : `\`${c}`) : `\\${c}`))}"`
+    : `'${p.replace(/'/g, win ? "''" : "'\\''")}'`);
+  const cli = `node ${q(win ? `${dir}\\server\\src\\cli.js` : `${dir}/server/src/cli.js`)}`;
+  const setup = win ? `cd ${q(dir)}\n.\\setup.cmd` : `cd ${q(dir)} && ./setup.sh`;
+  const known = !!remote?.dir;
+  return [
+    { t: 'Install what it needs', run: OSES[webOs].needs, why: 'Git downloads AgentBridge, Node.js runs it, and cloudflared gives your computer its https address. Skip this if you have them.', done: known && remote.tunnel?.provider === 'cloudflare' && remote.tunnel.status === 'on' },
+    { t: known ? 'Set up AgentBridge' : 'Download and set up AgentBridge', run: known ? setup : `git clone ${REPO} ${q(dir)}${win ? '' : ' &&'}\n${setup}`, why: 'Installs the server and connects it to the coding agents you have. Safe to run again after an update.', done: known },
+    { t: 'Start the server', run: `${cli} web on`, why: 'Runs in the background and prints your address: https://…/mcp. You can close the terminal afterwards.', done: !!remote?.web?.enabled && known },
+    { t: 'Start it with the computer', run: `${cli} autostart on`, why: 'Without this you start it again after every restart. To undo it, use off instead of on.', done: !!remote?.autostart },
+  ];
+}
+let srvOpened = false;
+function renderServer() {
+  if (!webOs) return;
+  if (remote?.dir && remote.dir !== webDir) { webDir = remote.dir; chrome.storage.local.set({ webDir }); }
+  const sub = $('srvsub');
+  const old = remote && !remote.dir;
+  sub.className = remote && !old ? 'ok' : 'wait';
+  sub.textContent = !remote ? 'Not running · open for the commands' : old ? 'Running an older version · run step 3 to update it' : remote.autostart ? 'Running · starts with the computer' : 'Running · does not start by itself after a restart';
+  if (!srvOpened) { srvOpened = true; $('wserver').open = !remote || !!old; }
+  for (const b of $('wos').children) { b.classList.toggle('on', b.dataset.os === webOs); b.setAttribute('aria-pressed', String(b.dataset.os === webOs)); }
+  $('wterm').textContent = OSES[webOs].term;
+  $('wdir').placeholder = defaultDir();
+  if (document.activeElement !== $('wdir')) $('wdir').value = webDir;
+  $('wdir').readOnly = !!remote?.dir; // the running server knows where it is
+  const list = commands();
+  redraw('wcmds', list, () => list.map((c) => {
+    const copy = el('button', { className: 'btn', textContent: 'Copy' });
+    copy.onclick = () => copyText(copy, c.run);
+    return el('li', { className: c.done ? 'done' : '' }, el('b', { textContent: c.t }), el('div', { className: 'note', textContent: c.why }), el('pre', { textContent: c.run }), copy);
+  }));
+}
+$('wos').onclick = (e) => {
+  if (!e.target.dataset.os) return;
+  webOs = e.target.dataset.os;
+  chrome.storage.local.set({ webOs });
+  renderServer();
+};
+$('wdir').oninput = () => { webDir = $('wdir').value.trim(); chrome.storage.local.set({ webDir }); renderServer(); };
+Promise.all([chrome.storage.local.get({ webOs: '', webDir: '' }), chrome.runtime.getPlatformInfo()]).then(([s, { os }]) => {
+  webDir = webDir || s.webDir;
+  webOs = OSES[s.webOs] ? s.webOs : os === 'mac' ? 'mac' : os === 'win' ? 'win' : 'ubuntu';
+  if (polled) renderServer();
+});
 
 $('wapps').onclick = (e) => {
   if (!e.target.dataset.app) return;
@@ -375,7 +445,7 @@ $('wswitch').onclick = async () => {
   if (remote?.web) return remoteAct('/web/enable', { on: !remote.web.enabled });
   // Not running yet, or from before this existed: the hub starts it.
   const r = await chrome.runtime.sendMessage({ type: 'remote-start', what: 'web' });
-  if (!r?.ok) { $('wsub').textContent = 'Start a coding agent first, then switch this on'; return; }
+  if (!r?.ok) { $('wsub').textContent = 'The server is not running'; $('wserver').open = true; $('wserver').scrollIntoView({ block: 'nearest' }); return; }
   webBusy = 'Starting…';
   renderWeb();
   for (let i = 0; i < 40 && !remote?.web?.enabled; i++) { await new Promise((res) => setTimeout(res, 300)); await refreshRemote(); }

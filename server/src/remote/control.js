@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { REMOTE_ADMIN_PORT, REMOTE_FILE, getToken } from '../config.js';
+import { REMOTE_ADMIN_PORT, REMOTE_FILE, SERVICE_VERSION, getToken } from '../config.js';
 
 const DAEMON = path.join(path.dirname(fileURLToPath(import.meta.url)), 'daemon.js');
 const ADMIN = `http://127.0.0.1:${REMOTE_ADMIN_PORT}`;
@@ -24,7 +24,7 @@ export async function admin(method, route, body) {
 export async function ensureDaemon({ enable = false, web = false } = {}) {
   let st = null;
   try { st = await admin('GET', '/status'); } catch {}
-  if (st && web && !st.web) { // a service from before the web connector existed is still running: replace it
+  if (st && web && (st.version || 1) < SERVICE_VERSION) { // an older service still runs: replace it (it keeps its settings)
     await admin('POST', '/stop').catch(() => {});
     for (let i = 0; i < 30 && st; i++) { await sleep(100); try { await admin('GET', '/status'); } catch { st = null; } }
   }
