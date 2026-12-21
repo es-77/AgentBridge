@@ -171,7 +171,7 @@ render();
 // ---------------------------------------------------------------- remote access (phone), from the local remote service
 // The service runs only on this computer (the hub starts it when the switch below is turned on); it accepts this popup
 // by the extension's own origin. Nothing here is reachable from the phone side.
-const GUIDE = 'https://github.com/shayan2772/chrome-bridge/blob/main/docs/REMOTE.md';
+const GUIDE = 'https://github.com/es-77/AgentBridge/blob/HEAD/docs/REMOTE.md';
 let remote = null;
 let showQr = null; // null: shown until the first phone is approved
 let armedRotate = 0;

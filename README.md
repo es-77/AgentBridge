@@ -4,17 +4,18 @@
 
 <p align="center">
   <b>Let any coding agent drive your real, signed-in Chrome.</b><br>
-  Claude Code, Cursor, Codex, Gemini CLI or Qoder. Free, local, no login.
+  Claude Code, Cursor, Codex, Gemini CLI or Qoder, and Claude.ai, ChatGPT or Gemini on the web.<br>
+  Free, on your own computer, no extra login.
 </p>
 
 <p align="center">
-  <a href="https://github.com/shayan2772/chrome-bridge/actions/workflows/test.yml"><img src="https://github.com/shayan2772/chrome-bridge/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
+  <a href="https://github.com/es-77/AgentBridge/actions/workflows/test.yml"><img src="https://github.com/es-77/AgentBridge/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
   <img src="https://img.shields.io/badge/macOS%20·%20Windows%20·%20Linux-f97316" alt="macOS, Windows and Linux">
-  <a href="https://github.com/shayan2772/chrome-bridge/stargazers"><img src="https://img.shields.io/github/stars/shayan2772/chrome-bridge?style=flat&color=f97316" alt="Stars"></a>
+  <a href="https://github.com/es-77/AgentBridge/stargazers"><img src="https://img.shields.io/github/stars/es-77/AgentBridge?style=flat&color=f97316" alt="Stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://shayan2772.github.io/chrome-bridge/">Website</a> ·
+  <a href="https://es-77.github.io/AgentBridge/">Website</a> ·
   <a href="#set-up">Set up</a> ·
   <a href="docs/REMOTE.md">On your phone</a> ·
   <a href="docs/WEB.md">Web chats</a> ·
@@ -40,10 +41,12 @@
 ![Set up in a minute: run setup, load the extension, ask in plain words](docs/images/setup-steps.webp)
 
 ```bash
-git clone https://github.com/shayan2772/chrome-bridge.git && cd chrome-bridge && ./setup.sh
+git clone https://github.com/es-77/AgentBridge.git && cd AgentBridge && ./setup.sh
 ```
 
 Windows: run `setup.cmd` instead. Then in `chrome://extensions` turn on **Developer mode**, click **Load unpacked** and pick the `extension/` folder.
+
+Then start your agent and ask: *"use agentbridge to open wikipedia.org and search for Lahore"*.
 
 <details>
 <summary>What setup does</summary>
@@ -57,6 +60,28 @@ Windows: run `setup.cmd` instead. Then in `chrome://extensions` turn on **Develo
 By hand, or for any other MCP client: [docs/SETUP.md](docs/SETUP.md).
 </details>
 
+## Use it from Claude.ai, ChatGPT or Gemini
+
+No coding agent needed in the chat: the web apps connect to your Chrome as a custom MCP connector.
+
+1. Open the AgentBridge popup, go to **Connect web** and switch on **Web chats**.
+2. When the address says **Ready to use**, pick your app. The popup shows what to fill in and opens its settings.
+3. The app shows a 4-digit code. Press **Allow** in the popup if it is the same.
+
+| | Default | You can switch on |
+|---|---|---|
+| Browser tools | 20: open pages, read, click, type, screenshots | **Full control:** all 25, with JavaScript, uploads and downloads |
+| Files on your computer | None | **Shared folders:** read only, without hidden or key files |
+
+What a web chat sees goes to that chat's company. Your computer and Chrome must be on, and which plans allow custom
+connectors is up to each app. [Full guide →](docs/WEB.md)
+
+## Coming from Chrome Bridge?
+
+AgentBridge is the new name. Run `./setup.sh` again to move your agents to it; the old entries keep working until then.
+
+## How it works
+
 ![How AgentBridge is wired: agent sessions, the local server, the extension, your Chrome](docs/images/architecture.webp)
 
 | | |
@@ -66,14 +91,14 @@ By hand, or for any other MCP client: [docs/SETUP.md](docs/SETUP.md).
 | [How it works](docs/HOW-IT-WORKS.md) · [Tests](docs/TESTING.md) · [vs Claude in Chrome](docs/COMPARISON.md) | The hub and file map; checks and timings; feature by feature |
 
 <p align="center">
-  ⭐ <b>If AgentBridge saves you time, <a href="https://github.com/shayan2772/chrome-bridge">star the repo</a></b> so more people find it.
+  ⭐ <b>If AgentBridge saves you time, <a href="https://github.com/es-77/AgentBridge">star the repo</a></b> so more people find it.
 </p>
 
 <p align="center">
-  <a href="https://star-history.com/#shayan2772/chrome-bridge&Date">
+  <a href="https://star-history.com/#es-77/AgentBridge&Date">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=shayan2772/chrome-bridge&type=Date&theme=dark">
-      <img width="600" alt="Star history chart for shayan2772/chrome-bridge" src="https://api.star-history.com/svg?repos=shayan2772/chrome-bridge&type=Date">
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=es-77/AgentBridge&type=Date&theme=dark">
+      <img width="600" alt="Star history chart for es-77/AgentBridge" src="https://api.star-history.com/svg?repos=es-77/AgentBridge&type=Date">
     </picture>
   </a>
 </p>

@@ -35,7 +35,7 @@ macOS, Windows or Linux.
 1. Open the AgentBridge popup and switch on **Remote access**. Any open agent session's AgentBridge server
    starts the remote service; nothing to run by hand.
 2. Press **QR** or **Copy link** and open the link on your phone. It opens the phone app at
-   `shayan2772.github.io/chrome-bridge/app/`, and the link tells it where your computer is. (The site's root is the
+   `es-77.github.io/AgentBridge/app/`, and the link tells it where your computer is. (The site's root is the
    project's landing page; old links to it still open the app.)
 3. The first time, the phone shows a 4-digit code. Check that the popup shows the same code, then press
    **Allow**. After that the phone reconnects by itself.
@@ -111,7 +111,7 @@ For an agent you want to watch keystroke by keystroke (any agent, not only Claud
 Bridge's own terminal:
 
 ```bash
-cd server && npm link            # once; or: alias bridge="node /absolute/path/to/chrome-bridge/server/src/cli.js"
+cd server && npm link            # once; or: alias bridge="node /absolute/path/to/AgentBridge/server/src/cli.js"
 bridge run claude                # or codex, gemini, any command with its arguments
 ```
 
@@ -189,7 +189,9 @@ Anyone holding an approved phone can instruct your agents, so remove phones you 
 | Starting it from the hub | on | `BRIDGE_REMOTE_AUTOSTART=off` |
 | Waking idle sessions | on | `BRIDGE_REMOTE_WAKE=off` |
 | Waiting while the phone has a session open | off | `BRIDGE_REMOTE_HOLD=on` |
-| The phone app the link opens | `https://shayan2772.github.io/chrome-bridge/app/` | `BRIDGE_REMOTE_APP=<your Pages address>`, or `off` to serve the page from the tunnel only (no notifications on iPhone, a new link per address) |
+| The phone app the link opens | `https://es-77.github.io/AgentBridge/app/` | `BRIDGE_REMOTE_APP=<your Pages address>`, or `off` to serve the page from the tunnel only (no notifications on iPhone, a new link per address) |
+
+While that address gives "not found", the link opens the page from the tunnel instead.
 
 **Your own copy of the app (forks):** in your fork, Settings → Pages → Source: **GitHub Actions**, push to `main`,
 and set `BRIDGE_REMOTE_APP` to `https://<you>.github.io/agentbridge/app/`. `cd server && npm run build-app` builds

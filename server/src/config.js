@@ -24,7 +24,7 @@ export const REMOTE_FILE = process.env.BRIDGE_REMOTE_FILE || path.join(SERVER_DI
 // address and secret travel in the link's #fragment and never reach GitHub. A fork sets its own Pages address here.
 // BRIDGE_REMOTE_APP=off: the phone opens the page the tunnel itself serves (no Home Screen app, no notifications).
 const APP_ENV = process.env.BRIDGE_REMOTE_APP;
-export const REMOTE_APP_URL = APP_ENV === 'off' ? '' : (APP_ENV || 'https://shayan2772.github.io/chrome-bridge/app/').replace(/\/?$/, '/');
+export const REMOTE_APP_URL = APP_ENV === 'off' ? '' : (APP_ENV || 'https://es-77.github.io/AgentBridge/app/').replace(/\/?$/, '/');
 
 export function getToken() {
   if (process.env.BRIDGE_TOKEN) return process.env.BRIDGE_TOKEN.trim();

@@ -336,7 +336,7 @@ function pushOk(sub) {
   } catch { return false; }
 }
 // Who the notifications say they are from (VAPID "subject"): the phone app's address, never a person's email.
-webpush.setVapidDetails(REMOTE_APP_URL.startsWith('https:') ? REMOTE_APP_URL : 'https://github.com/shayan2772/chrome-bridge', state.vapid.publicKey, state.vapid.privateKey);
+webpush.setVapidDetails(REMOTE_APP_URL.startsWith('https:') ? REMOTE_APP_URL : 'https://github.com/es-77/AgentBridge', state.vapid.publicKey, state.vapid.privateKey);
 function notify(payload, { allTurnsOnly = false } = {}) {
   if (!state.enabled) return;
   const body = JSON.stringify(payload);
@@ -587,7 +587,14 @@ function stopTunnel() {
 // computer's tunnel address and the secret in the #fragment (a fragment never reaches GitHub or any server).
 // Without it: the page the tunnel itself serves.
 const tunnelHost = () => { try { return new URL(tunnel.url).host; } catch { return ''; } };
-const link = () => (!tunnel.url || !state.enabled ? '' : REMOTE_APP_URL ? `${REMOTE_APP_URL}#h=${tunnelHost()}&k=${state.secret}` : `${tunnel.url}/#k=${state.secret}`);
+// While that site isn't there (a fork that hasn't switched GitHub Pages on), the tunnel's own page is used instead.
+let appMissing = false;
+async function checkApp() {
+  if (!REMOTE_APP_URL || !state.enabled) return;
+  try { appMissing = (await fetch(REMOTE_APP_URL, { method: 'HEAD', signal: AbortSignal.timeout(8000) })).status === 404; } catch {} // offline: no change
+}
+setInterval(checkApp, 60 * 1000).unref();
+const link = () => (!tunnel.url || !state.enabled ? '' : REMOTE_APP_URL && !appMissing ? `${REMOTE_APP_URL}#h=${tunnelHost()}&k=${state.secret}` : `${tunnel.url}/#k=${state.secret}`);
 
 // ---------------------------------------------------------------- phone side (REMOTE_PORT)
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
@@ -801,6 +808,7 @@ const adminHttp = http.createServer(async (req, res) => {
     case 'POST /enable': {
       state.enabled = !!body.on; save();
       syncTunnel();
+      checkApp();
       if (!state.enabled) { releaseAll(); for (const p of phones) p.close(4403, 'remote access is off'); }
       return json(res, 200, await status(), req);
     }
@@ -1021,6 +1029,7 @@ adminHttp.listen(REMOTE_ADMIN_PORT, '127.0.0.1', () => {
     log(`phone side 127.0.0.1:${REMOTE_PORT}, admin 127.0.0.1:${REMOTE_ADMIN_PORT}, state ${REMOTE_FILE}`);
     if (process.send) process.send('ready');
     syncTunnel();
+    checkApp();
     if (state.web.enabled) webChat.start();
   });
 });
