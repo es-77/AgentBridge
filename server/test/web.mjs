@@ -203,7 +203,7 @@ try {
     await sleep(150);
     const [ask, ...more] = (await web()).asks;
     assert(!more.length && ask.folder === real && ask.name === 'Claude.ai', JSON.stringify([ask, more]));
-    assert(calls.some((c) => c.tool === 'notice' && c.args.message.includes(real)), 'no notification');
+    assert(calls.some((c) => c.tool === 'notice' && c.args.message?.includes(real)), 'no notification');
     await admin('/web/share', { id: ask.id, allow: true });
     assert(text(await waiting).includes('hello from the readme'), text(await waiting));
     // Nothing to offer: missing, home, hidden, a system file's folder is offered but Deny holds.
@@ -218,7 +218,7 @@ try {
     assert(!(await web()).folders.includes(real) && other, 'shared after Deny');
   });
 
-  await check('changing files: asked separately, a backup each time, and never outside or in secret files', async () => {
+  await check('changing files: each one shown and accepted or rejected, with Undo, and never outside or in secret files', async () => {
     const dir = path.join(OUT, 'web-edit');
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(path.join(dir, 'proj', '.git'), { recursive: true });
@@ -231,30 +231,62 @@ try {
     const tool = async (name, args) => { const r = await client.callTool({ name, arguments: args }); return { bad: !!r.isError, t: text(r) }; };
     const edit = (o, n, more = {}) => tool('edit_file', { path: at('README.md'), old_text: o, new_text: n, ...more });
     await admin('/web/folders', { add: P });
-    // Shared for reading is not enough; the second yes is its own request, and the waiting call goes on.
-    const first = edit('# Title', 'Hello $& there\n# Title');
-    await sleep(150);
-    const [ask] = (await web()).asks;
-    assert(ask.write === true && ask.folder === P && fs.readFileSync(at('README.md'), 'utf8').startsWith('# Title'), JSON.stringify(ask));
-    await admin('/web/share', { id: ask.id, allow: true });
+    const read = (f) => fs.readFileSync(at(f), 'utf8');
+    const next = async () => { for (let i = 0; i < 40; i++) { const [c] = (await web()).changes; if (c) return c; await sleep(20); } throw new Error('nothing to review'); };
+    const answer1 = async (call, accept, always) => { const c = await next(); await admin('/web/change', { id: c.id, accept, always }); return call; };
+    // Shown first, with the diff; nothing is written until Accept, and the waiting call goes on.
+    const first = edit('# Title', 'Hello $& \u202e there\n# Title');
+    const c = await next();
+    assert(c.name === 'Claude.ai' && c.path === at('README.md') && c.added === 1 && c.removed === 0 && JSON.stringify(c.rows[0]) === JSON.stringify(['+', 1, 'Hello $& ⟨U+202E⟩ there']) && c.rows[1][0] === ' ', JSON.stringify(c));
+    assert(read('README.md').startsWith('# Title') && calls.some((x) => x.tool === 'notice' && x.args.title?.includes('change a file')), 'written too early, or no notice');
+    await admin('/web/change', { id: c.id, accept: true });
     const done = await first;
-    assert(!done.bad && fs.readFileSync(at('README.md'), 'utf8') === 'Hello $& there\r\n# Title\r\nsame\r\nsame\r\n', done.t + JSON.stringify(fs.readFileSync(at('README.md'), 'utf8')));
+    assert(!done.bad && read('README.md') === 'Hello $& \u202e there\r\n# Title\r\nsame\r\nsame\r\n', done.t);
     const kept = /kept in (.+)$/.exec(done.t)[1];
     assert(kept.startsWith(DAEMON_HOME) && fs.readFileSync(kept, 'utf8') === '# Title\r\nsame\r\nsame\r\n', `backup: ${kept}`);
-    assert((await edit('same', 'x')).t.includes('2 times') && !(await edit('same', 'x', { replace_all: true })).bad && (await edit('nope', 'x')).bad, 'matching');
-    assert(!(await tool('write_file', { path: at('src', 'new', 'a.txt'), content: 'new' })).bad && fs.readFileSync(at('src', 'new', 'a.txt'), 'utf8') === 'new', 'not created');
+    // Reject leaves the file alone, and the same change again gets the same No.
+    const was = read('README.md');
+    assert((await answer1(edit('# Title', 'BAD'), false)).t.includes('rejected') && (await edit('# Title', 'BAD')).t.includes('rejected') && read('README.md') === was, 'Reject did not hold');
+    // Accepted after the chat's call gave up: made at once, and the repeated call gets the result.
+    const slow = await edit('# Title', '# Late');
+    assert(slow.bad && slow.t.includes('same arguments'), slow.t);
+    await admin('/web/change', { id: (await next()).id, accept: true });
+    assert(read('README.md').includes('# Late') && (await edit('# Title', '# Late')).t.includes('Changed'), 'late accept');
+    // Undo, but not once the file was changed by someone else.
+    const [d] = (await web()).done;
+    assert((await admin('/web/undo', { id: d.id })).code === 200 && read('README.md') === was && (await admin('/web/undo', { id: d.id })).code === 409, 'undo');
+    const stale = edit('# Title', '# Stale');
+    const sc = await next();
+    fs.appendFileSync(at('README.md'), 'mine');
+    assert((await admin('/web/change', { id: sc.id, accept: true })).code === 409 && (await stale).bad && read('README.md') === `${was}mine`, 'overwrote my own edit');
+    assert((await edit('same', 'x')).t.includes('2 times') && (await edit('nope', 'x')).bad, 'matching');
+    // A new file, and "stop asking for this folder".
+    assert(!(await answer1(tool('write_file', { path: at('src', 'new', 'a.txt'), content: 'new' }), true)).bad && read('src/new/a.txt') === 'new', 'not created');
+    assert((await admin('/web/undo', { id: (await web()).done[0].id })).code === 200 && !fs.existsSync(at('src', 'new', 'a.txt')), 'undo of a new file');
+    assert(!(await answer1(edit('same', 'x', { replace_all: true }), true, true)).bad && (await web()).autoEdit.join() === P, 'always');
+    assert(!(await edit('# Title', '# Auto')).bad && read('README.md').includes('# Auto'), 'asked again after always');
     assert((await tool('write_file', { path: at('README.md'), content: 'gone' })).bad, 'overwrote without being told to');
     if (process.platform !== 'win32') { fs.symlinkSync(path.join(dir, 'secret'), at('link')); fs.symlinkSync(path.join(dir, 'secret', 'made.txt'), at('dangling')); }
     for (const f of [at('.env'), at('.git', 'hooks', 'pre-commit'), at('id_rsa'), at('wp-config.php'), at('..', 'secret', 'x.txt'), at('link', 'x.txt'), at('dangling'), P]) assert((await tool('write_file', { path: f, content: 'x', overwrite: true })).bad, `${f} was written`);
     assert(fs.readFileSync(at('.env'), 'utf8') === 'A=1' && !fs.readdirSync(path.join(dir, 'secret')).length, 'something got through');
     assert((await tool('edit_file', { path: at('bin.dat'), old_text: 'A', new_text: 'C' })).bad, 'a file that is not UTF-8 was changed');
     for (const a of (await web()).asks) await admin('/web/share', { id: a.id, allow: false });
-    await admin('/web/folders', { write: { folder: P, on: false } });
-    const off = edit('Title', 'x'); await sleep(150);
-    for (const a of (await web()).asks) await admin('/web/share', { id: a.id, allow: false });
-    assert((await off).bad && fs.readFileSync(at('README.md'), 'utf8').includes('Title'), 'changed while read only');
-    await admin('/web/folders', { remove: P });
-    assert(!(await web()).writable.length, 'still writable after Remove');
+    await admin('/web/folders', { auto: { folder: P, on: false } });
+    const off = edit('# Auto', 'x');
+    const oc = await next();
+    await admin('/web/folders', { remove: P }); // no longer shared: Accept can't write there any more
+    assert((await admin('/web/change', { id: oc.id, accept: true })).code === 409 && (await off).bad && read('README.md').includes('# Auto'), 'written to a folder that is not shared');
+    assert(!(await web()).autoEdit.length, 'still on after Remove');
+  });
+
+  await check('the diff: far-apart changes, long files, line ends', async () => {
+    const { diffRows } = await import('../src/remote/review.js');
+    const lines = Array.from({ length: 60 }, (_, i) => `l${i + 1}`);
+    const after = [...lines]; after[4] = 'X'; after.splice(50, 1);
+    const r = diffRows(lines.join('\n'), after.join('\n'));
+    assert(r.added === 1 && r.removed === 2 && r.rows.filter((x) => x[0] === '…').length === 1 && r.rows.some((x) => x.join() === '-,5,l5') && r.rows.some((x) => x.join() === '+,5,X') && r.rows.some((x) => x.join() === '-,51,l51') && r.rows.length === 16, JSON.stringify(r));
+    const big = diffRows(null, 'a\n'.repeat(5000));
+    assert(big.rows.length === 400 && big.hidden === 4601 && !diffRows('a\n', 'a\r\n').rows.length, `${big.rows.length} ${big.hidden}`);
   });
 
   await check('Full control: all 25 tools, uploads only from shared folders; switching it off takes them back', async () => {

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AgentBridge</title>
+<style>
+  :root { --bg: #0c0c0e; --card: #16161a; --card2: #1d1d22; --line: #ffffff12; --text: #f4f4f5; --muted: #8b8b94; --accent: #f97316; --accent2: #fbbf24; --ok: #22c55e; --bad: #ef4444; }
+  * { box-sizing: border-box; margin: 0; }
+  body { min-height: 100vh; background: var(--bg); color: var(--text); font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 9px; padding: 12px 14px; background: var(--bg); border-bottom: 1px solid var(--line); }
+  header img { width: 24px; height: 24px; }
+  header b { font-size: 14px; }
+  header span { margin-left: auto; font-size: 11.5px; color: var(--muted); }
+  header span.on { color: var(--accent2); font-weight: 600; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px; }
+  h2 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 8px 2px 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 13px; padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; }
+  [hidden] { display: none !important; }
+  .card.wait { border-color: #fbbf2455; }
+  .card p { color: var(--muted); }
+  .card p b, .path { color: var(--text); overflow-wrap: anywhere; }
+  .path { font-weight: 600; }
+  .path small { display: block; color: var(--muted); font-weight: 400; font-size: 11px; }
+  .add { color: var(--ok); } .del { color: #f87171; }
+  .code { font: 700 26px/1 ui-monospace, Menlo, monospace; letter-spacing: 4px; color: var(--accent2); }
+  .diff { font: 11.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; background: #08080a; border: 1px solid var(--line); border-radius: 9px; max-height: 46vh; overflow: auto; }
+  .diff div { display: grid; grid-template-columns: 38px 14px minmax(0, 1fr); }
+  .diff i { font-style: normal; color: #5b5b64; text-align: right; padding-right: 7px; user-select: none; }
+  .diff span { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 6px; }
+  .diff .p { background: #22c55e1f; color: #bbf7d0; } .diff .m { background: #ef444422; color: #fecaca; }
+  .diff .g { color: var(--muted); background: var(--card2); }
+  .acts { display: flex; gap: 7px; flex-wrap: wrap; }
+  button { font: inherit; font-weight: 600; font-size: 12.5px; border-radius: 9px; padding: 8px 12px; border: 1px solid var(--line); background: var(--card2); color: var(--text); cursor: pointer; }
+  button:hover { border-color: #ffffff38; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.yes { flex: 1; border: 0; background: var(--ok); color: #04140a; }
+  button.no { flex: 1; color: #fca5a5; border-color: #ef444455; }
+  button.more { flex-basis: 100%; font-weight: 500; font-size: 11.5px; padding: 6px; color: var(--muted); }
+  button.small { padding: 4px 9px; font-size: 11.5px; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .row .path { flex: 1; min-width: 0; font-weight: 500; }
+  .row.undone .path { text-decoration: line-through; opacity: .55; }
+  .empty { text-align: center; color: var(--muted); padding: 34px 16px; }
+  .empty b { display: block; color: var(--text); margin-bottom: 3px; }
+  .err { color: #fca5a5; }
+</style>
+</head>
+<body>
+  <header><img src="icons/icon-48.png" alt=""><b>AgentBridge</b><span id="count"></span><button class="small" id="dock" hidden title="Keep this next to your chat as Chrome's sidebar">Keep as sidebar</button></header>
+  <main>
+    <div id="err" class="card err" hidden></div>
+    <div id="waiting" style="display:contents"></div>
+    <div id="done" style="display:contents"></div>
+  </main>
+<script type="module" src="panel.js"></script>
+</body>
+</html>

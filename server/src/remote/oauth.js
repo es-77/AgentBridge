@@ -57,8 +57,8 @@ const CSP = `default-src 'none'; script-src 'self'; style-src 'sha256-${crypto.c
 export class OAuth {
   // web: the part of the saved state this owns ({ clients, connections }); save() writes it; base() is the public
   // address; onRemoved(id) tells the connector to drop a connection's open work.
-  constructor({ web, save, base, onRemoved = () => {} }) {
-    Object.assign(this, { web, save, base, onRemoved });
+  constructor({ web, save, base, onRemoved = () => {}, onAsk = () => {} }) {
+    Object.assign(this, { web, save, base, onRemoved, onAsk });
     // Connections from before a site was known by name.
     for (const c of web.connections) if (c.name === c.host) c.name = nameOf(c.host);
     this.pending = new Map(); // id (known only to the sign-in page) -> request
@@ -220,8 +220,9 @@ export class OAuth {
     do { code = String(crypto.randomInt(1000, 10000)); } while (waiting.some((p) => p.code === code));
     const id = rnd();
     this.pending.set(id, { key: rnd(9), name, host, code, ip, clientId: client.id, redirectUri, challenge, state: q.get('state') || '', at: Date.now(), to: '' });
+    this.onAsk({ name, code });
     return this.page(res, 200, `Connect ${name} to your Chrome?`,
-      `<p>It will be able to see and use websites in the Chrome on your computer, with your logins.${this.web.full ? ' <b>Full control is on:</b> it can also run code in pages.' : ''}${this.web.folders.length ? ` It can read the ${this.web.folders.length} folder${this.web.folders.length === 1 ? '' : 's'} you shared${this.web.writable.length ? `, and change files in ${this.web.writable.length}` : ''}.` : ''}</p><div class="code">${code}</div><p>On that computer, open the <b>AgentBridge</b> popup and press <b>Allow</b> next to this same code.</p><p>Returns to <b>${esc(host)}</b></p><p id="st">Waiting for you…</p>`, id);
+      `<p>It will be able to see and use websites in the Chrome on your computer, with your logins.${this.web.full ? ' <b>Full control is on:</b> it can also run code in pages.' : ''}${this.web.folders.length ? ` It can read the ${this.web.folders.length} folder${this.web.folders.length === 1 ? '' : 's'} you shared${this.web.autoEdit.length ? ', and change files without asking in some of them' : ', and suggest changes to files'}.` : ''}</p><div class="code">${code}</div><p>On that computer, press <b>Allow</b> in the <b>AgentBridge</b> panel that opens (or in its popup), if it shows this same code.</p><p>Returns to <b>${esc(host)}</b></p><p id="st">Waiting for you…</p>`, id);
   }
 
   token(req, b, json, err) {

@@ -452,9 +452,8 @@ chrome.notifications?.onClicked.addListener(async (id) => {
   const m = /^cb-wait-(\d+)$/.exec(id);
   if (m) { showTab(Number(m[1])); return; }           // CAPTCHA/login: go to the tab that needs you
   if (id.startsWith('cb-web-')) {
-    await chrome.storage.local.set({ popupView: 'web' });
     chrome.notifications.clear(id);
-    return chrome.action.openPopup?.().catch(() => {}); // newer Chromes only; else the user opens it
+    return openPanel(true).catch(() => {});
   }
   if (id.startsWith('cb-sess-')) {                     // permission/turn-end: go to that session's tab, then clear
     await showSessionTab(id.slice('cb-sess-'.length));
@@ -1583,12 +1582,14 @@ const TOOLS = {
     return { image: await capture(tabId, { scale, format }) };
   },
 
-  // A web chat is waiting for an answer in the popup (reading a folder). An empty message takes the notification away.
-  async notice({ sessionId, message }) {
-    const id = `cb-web-${sessionId}`;
+  // A web chat waits for the user's answer: open the panel and show a notification. Without a message: all answered.
+  async notice({ sessionId, title, message }) {
+    const id = `cb-web-${sessionId || 'signin'}`;
     await chrome.notifications?.clear(id);
-    if (message && chrome.notifications && (await getSettings()).notifyPermission) {
-      await chrome.notifications.create(id, { type: 'basic', iconUrl: 'icons/icon-128.png', title: `${agentOf(sessionId)} asks for a folder`, message: String(message).slice(0, 300), requireInteraction: true, priority: 2 });
+    if (!message) return { text: 'ok' };
+    openPanel().catch(() => {});
+    if (chrome.notifications && (await getSettings()).notifyPermission) {
+      await chrome.notifications.create(id, { type: 'basic', iconUrl: 'icons/icon-128.png', title: String(title || 'AgentBridge').slice(0, 100), message: String(message).slice(0, 300), requireInteraction: true, priority: 2 });
       playChime();
     }
     return { text: 'ok' };
@@ -1612,9 +1613,27 @@ const TOOLS = {
   },
 };
 
+// The approval panel (panel.html). Chrome lets only the user open its sidebar, so unless that is open already in the window
+// they use, the same page opens as a small window at that window's right edge.
+let opening = null;
+const openPanel = (force) => (opening ||= showPanel(force).finally(() => { opening = null; }));
+async function showPanel(force = false) {
+  if (!force && !(await getSettings()).panelAuto) return;
+  const url = chrome.runtime.getURL('panel.html');
+  const open = (await chrome.runtime.getContexts({})).filter((c) => c.documentUrl?.startsWith(url));
+  const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
+  if (open.some((c) => c.contextType === 'SIDE_PANEL' && (!win || c.windowId === win.id))) return;
+  const own = open.find((c) => c.contextType === 'TAB');
+  if (own) { await chrome.windows.update(own.windowId, { focused: true }); return; }
+  const size = { url: `${url}?auto=1`, type: 'popup', width: 430, height: Math.max(480, Math.min(win?.height || 760, 900)), focused: true };
+  const at = win && win.state !== 'minimized' ? { left: Math.round(win.left + win.width - size.width), top: Math.round(win.top) } : {};
+  await chrome.windows.create({ ...size, ...at }).catch(() => chrome.windows.create(size)); // the edge may be off the screen
+}
+
 const QUIET = new Set(['notice', 'capture', 'end_session', 'wait_for_user', 'wait_for', 'downloads']); // wait_for_user logs itself when it starts
 
 async function handleCall({ sessionId, label, agent, tool, args = {} }) {
+  if (tool === 'notice') return TOOLS.notice({ ...args, sessionId }); // a message for the user, not something in a tab
   const s = await getSettings();
   // Servers before v0.10 send no agent at all; only Claude Code ran those.
   const who = agent === undefined ? 'Claude' : String(agent || '').slice(0, 16);

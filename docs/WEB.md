@@ -52,9 +52,13 @@ Port 8766 also serves the phone page, which stays closed while Remote access is 
   come only from shared folders.
 - **Reading your files.** Give the chat a path, e.g. "read ~/projects/shop/README.md". The first time, the popup asks
   whether it may read that project's folder; press **Allow** and the chat goes on.
-- **Changing your files.** Ask for it ("add this line to the README"). The popup asks once more per folder: **Allow
-  changes**. The chat can then edit and create text files there, never delete. The version before each change is kept for
-  30 days in `~/.agentbridge/backups`. The **Can edit** button next to the folder goes back to read only.
+- **Changing your files.** Ask for it ("add this line to the README"). Each change shows in the approval panel as a diff,
+  with **Accept** and **Reject**; nothing is written before you accept. **Undo** takes a change back. "Stop asking for this
+  folder" accepts all later changes there (**Edits freely** in the popup; click it to be asked again). A web chat can't
+  delete or rename files. The version before each change is kept for 30 days in `~/.agentbridge/backups`.
+- **The approval panel** opens by itself at the right edge of Chrome when a chat needs you, and closes when you answered.
+  To have it always next to the chat, press **Keep as sidebar** in it, or **Open the approval sidebar** in the popup.
+  Chrome lets only a click open its sidebar. It is never drawn into the chat's page: a page could press Accept there.
 - **Shared folders** (popup, or `bridge web folder add /path/to/project`) let web chats list, read and search the files
   there, read only. Hidden files (`.env`, `.git`), key files and names such as `credentials.json` and `wp-config.php`
   are refused, but a password written inside ordinary code is not noticed. Each read shows in the popup's activity log.
@@ -85,7 +89,7 @@ Port 8766 also serves the phone page, which stays closed while Remote access is 
 | `bridge autostart on` / `off` | Start the server when you log in |
 | `bridge web url <address>` / `auto` | Your own address, or the free one |
 | `bridge web full on` / `off` | All 25 tools, or the safer 20 |
-| `bridge web folder edit <path>` / `readonly <path>` | Let web chats change files in a shared folder, or stop |
+| `bridge web folder auto <path>` / `ask <path>` | Accept every change in a folder, or be shown each one (default) |
 | `bridge web folder add <path>` / `remove <path>` | Share a folder, read only, or stop |
 | `bridge web approve [code]` / `deny [code]` | Answer an app waiting to connect |
 | `bridge web remove <name or id>` | Disconnect an app |

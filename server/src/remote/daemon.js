@@ -55,7 +55,8 @@ function load() {
 }
 const state = { enabled: false, secret: rnd(), devices: [], ...load() };
 // The web connector: its own switch, a fixed public address if the user has one, and who may use it.
-state.web = { enabled: false, url: '', full: false, folders: [], writable: [], clients: [], connections: [], ...state.web };
+state.web = { enabled: false, url: '', full: false, folders: [], autoEdit: [], clients: [], connections: [], ...state.web };
+delete state.web.writable; // before v0.20 one yes covered every change in a folder; now each change is shown
 // The keys this computer signs its notifications with (VAPID). The phone subscribes with the public one; the private
 // one never leaves .remote.json (mode 600).
 if (!state.vapid?.publicKey || !state.vapid?.privateKey) state.vapid = webpush.generateVAPIDKeys();
@@ -811,7 +812,7 @@ async function status() {
     pending: [...pending.values()].map(({ id, name, code, at }) => ({ id, name, code, at })),
     devices: state.devices.map(({ id, name, approvedAt, lastSeen, push }) => ({ id, name, approvedAt, lastSeen, notifications: !!push, online: online(id) })),
     app: REMOTE_APP_URL,
-    web: { enabled: state.web.enabled, address: state.web.url, full: state.web.full, folders: state.web.folders, writable: state.web.writable, asks: webChat.folderAsks(), url: state.web.enabled && webBase() ? `${webBase()}/mcp` : '', ready: webChat.ready(), moved: !state.web.url && state.web.connections.length > 0 && !state.web.connections.some((c) => c.approvedAt > (state.web.movedAt || 0)), ...webChat.oauth.list() },
+    web: { enabled: state.web.enabled, address: state.web.url, full: state.web.full, folders: state.web.folders, autoEdit: state.web.autoEdit, asks: webChat.folderAsks(), ...webChat.review.list(), url: state.web.enabled && webBase() ? `${webBase()}/mcp` : '', ready: webChat.ready(), moved: !state.web.url && state.web.connections.length > 0 && !state.web.connections.some((c) => c.approvedAt > (state.web.movedAt || 0)), ...webChat.oauth.list() },
   };
 }
 
@@ -863,22 +864,22 @@ const adminHttp = http.createServer(async (req, res) => {
       if (body.add) {
         try { folders = [...new Set([...folders, sharedFolder(body.add)])]; } catch (e) { return json(res, 400, { error: e.message }, req); }
       }
-      // write: { folder, on } allows or stops changes in a shared folder. A folder that is no longer shared loses it too.
-      let writable = state.web.writable.filter((f) => folders.includes(f));
-      if (body.write) {
-        if (!folders.includes(body.write.folder)) return json(res, 400, { error: 'share the folder first' }, req);
-        writable = writable.filter((f) => f !== body.write.folder);
-        if (body.write.on === true) writable.push(body.write.folder);
+      // auto: { folder, on } accepts every change in a shared folder without asking, or stops that. A folder that is no longer shared loses it too.
+      let autoEdit = state.web.autoEdit.filter((f) => folders.includes(f));
+      if (body.auto) {
+        if (!folders.includes(body.auto.folder)) return json(res, 400, { error: 'share the folder first' }, req);
+        autoEdit = autoEdit.filter((f) => f !== body.auto.folder);
+        if (body.auto.on === true) autoEdit.push(body.auto.folder);
       }
-      state.web.folders = folders; state.web.writable = writable; save();
+      state.web.folders = folders; state.web.autoEdit = autoEdit; save();
       return json(res, 200, await status(), req);
     }
+    case 'POST /web/change': case 'POST /web/undo': {
+      const bad = url.pathname === '/web/undo' ? webChat.review.undo(body.id) : webChat.review.decide(body.id, body.accept === true, body.always === true);
+      return bad ? json(res, 409, { error: bad }, req) : json(res, 200, await status(), req);
+    }
     case 'POST /web/share': // the answer to a web chat's request to read a folder
-      if (!webChat.answerFolder(body.id, body.allow === true, (f, write) => {
-        state.web.folders = [...new Set([...state.web.folders, f])];
-        if (write) state.web.writable = [...new Set([...state.web.writable, f])];
-        save();
-      })) return json(res, 404, { error: 'no such request' }, req);
+      if (!webChat.answerFolder(body.id, body.allow === true, (f) => { state.web.folders = [...new Set([...state.web.folders, f])]; save(); })) return json(res, 404, { error: 'no such request' }, req);
       return json(res, 200, await status(), req);
     case 'POST /web/approve': case 'POST /web/deny':
       if (!webChat.oauth.answer(body.id, url.pathname === '/web/approve')) return json(res, 404, { error: 'no such request' }, req);
