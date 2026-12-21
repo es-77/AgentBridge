@@ -146,6 +146,7 @@
   .rcard .btn { border: 1px solid var(--line); background: var(--card2); color: var(--text); font: inherit; font-size: 11.5px; font-weight: 600; padding: 5px 9px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
   .rcard .btn:hover { border-color: #ffffff30; }
   .rcard .btn.go { color: #1c0a00; border: 0; background: linear-gradient(135deg, var(--accent2), var(--accent)); }
+  .rcard .btn:disabled { opacity: .45; cursor: default; }
   .rcard .btn.quiet { color: var(--muted); }
   .rcard .linkrow { display: flex; gap: 6px; align-items: center; }
   .rcard .linkrow code { flex: 1; min-width: 0; font: 11px ui-monospace, Menlo, monospace; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -162,6 +163,39 @@
   .rcard .note code { color: var(--text); font: 11px ui-monospace, Menlo, monospace; background: var(--card2); padding: 1px 5px; border-radius: 5px; }
   .rcard .note a { color: var(--accent); }
 
+  /* Home and Connect web */
+  #tabs { display: flex; gap: 2px; margin: 0 12px 10px; padding: 3px; background: var(--card); border-radius: 11px; }
+  #tabs button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; padding: 6px; border-radius: 8px; cursor: pointer; }
+  #tabs button:hover { color: var(--text); }
+  #tabs button[aria-selected=true] { background: var(--card2); color: var(--text); }
+  #tabs i { font-style: normal; font-size: 10.5px; line-height: 16px; min-width: 16px; border-radius: 8px; background: var(--accent2); color: #1c0a00; }
+  #tabs i[hidden] { display: none; }
+  #web, body.web #main, body.settings #tabs { display: none; }
+  body.web #web { display: block; padding-bottom: 12px; }
+  #web > .rcard:first-child { margin-top: 0; }
+  .wintro { margin: 0 12px; padding: 28px 22px 16px; text-align: center; color: var(--muted); }
+  .wintro b { display: block; color: var(--text); margin-bottom: 4px; }
+  .steps { list-style: none; counter-reset: s; }
+  .steps li { counter-increment: s; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 0 0 16px 32px; position: relative; border-radius: 0; align-items: start; justify-items: stretch; }
+  .steps li:hover { background: none; }
+  .steps li:last-child { padding-bottom: 2px; }
+  .steps li::before { content: counter(s); position: absolute; left: 0; top: -1px; width: 21px; height: 21px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--card2); color: var(--accent2); }
+  .steps li:not(:last-child)::after { content: ""; position: absolute; left: 10px; top: 25px; bottom: 4px; width: 1px; background: var(--line); }
+  .steps li.done::before { content: "✓"; background: #22c55e26; color: var(--ok); }
+  .steps li > b { font-weight: 650; }
+  .steps .s-seg button { flex: 1; }
+  .steps .wide { width: 100%; padding: 8px; }
+  .steps #wtry { white-space: normal; }
+  .steps .ok { color: var(--ok); } .steps .wait { color: var(--warn); }
+  .steps summary { cursor: pointer; color: var(--muted); font-size: 11.5px; }
+  .steps details[open] > :not(summary) { margin-top: 8px; }
+  #wfields, #wfolders { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  #wfields:empty, #wfolders:empty { display: none; }
+  #wfields .linkrow small { width: 84px; flex: none; color: var(--muted); font-size: 11px; }
+  #wfields .linkrow code { color: var(--text); }
+  .rcard .dev .wrap { white-space: normal; }
+  .rcard .dev .wrap small { display: block; font-size: 11px; }
+
   footer { display: flex; justify-content: space-between; padding: 10px 16px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
   footer span { display: flex; align-items: center; gap: 5px; }
 </style>
@@ -173,6 +207,11 @@
     <div class="pill" id="pill"><i></i><span id="pillText">…</span></div>
     <button class="iconbtn gear" id="gear" title="Settings"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   </header>
+
+  <nav id="tabs" role="tablist">
+    <button role="tab" id="tabMain" aria-controls="main">Home</button>
+    <button role="tab" id="tabWeb" aria-controls="web">Connect web<i id="wbadge" hidden></i></button>
+  </nav>
 
   <div id="main">
   <section class="hero" id="hero">
@@ -202,20 +241,60 @@
       </div>
       <div class="rbody" id="rbody"></div>
     </section>
-    <section id="web" class="rcard">
+    <div class="sechead"><span>Recent activity</span></div>
+    <div class="list"><ul id="log"></ul></div>
+  </div>
+
+  <div id="web" role="tabpanel" aria-labelledby="tabWeb">
+    <section class="rcard">
       <div class="rhead">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent)"><path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/><path d="M9 12h.01M13 12h.01M17 12h.01"/></svg>
         <div class="t"><b>Web chats</b><span id="wsub">Off</span></div>
-        <button class="s-switch" id="wswitch" role="switch" title="Web chats on or off"></button>
+        <button class="s-switch" id="wswitch" role="switch" aria-label="Web chats" title="Web chats on or off"></button>
       </div>
-      <div class="rbody" id="wbody"></div>
-      <form class="linkrow" id="wfolder" hidden>
-        <input id="wpath" placeholder="Share a folder: /home/you/project" aria-label="Folder to share" spellcheck="false">
-        <button class="btn">Add</button>
-      </form>
+      <div class="rbody" id="wconns"></div>
     </section>
-    <div class="sechead"><span>Recent activity</span></div>
-    <div class="list"><ul id="log"></ul></div>
+    <div id="woff" class="wintro">
+      <b>Use this Chrome from Claude, ChatGPT or Gemini</b>
+      Switch it on above and follow the four steps that appear. Nothing can connect until you allow it here.
+    </div>
+    <div id="won" hidden>
+      <div class="rcard" id="wreqcard" hidden><div class="rbody" id="wreqs"></div></div>
+      <ol class="rcard steps">
+        <li id="step1"><b>Get the address</b>
+          <div class="linkrow"><code id="waddr">…</code><button class="btn" data-copy="waddr">Copy</button></div>
+          <div class="note" id="wready"></div>
+          <details><summary>Use my own address</summary>
+            <div class="note">The free address can change, and then the connector must be added again. Your own tunnel to <code id="wport"></code> keeps it fixed.</div>
+            <form class="linkrow" id="wown"><input id="wownurl" placeholder="https://bridge.example.com" aria-label="Your own address" spellcheck="false"><button class="btn">Save</button></form>
+            <button class="btn quiet" id="wfree" hidden>Go back to the free address</button>
+          </details>
+        </li>
+        <li id="step2"><b>Add it to your chat app</b>
+          <div class="s-seg" id="wapps" role="group" aria-label="Chat app"><button data-app="claude">Claude</button><button data-app="chatgpt">ChatGPT</button><button data-app="gemini">Gemini</button></div>
+          <div class="note" id="whow"></div>
+          <div id="wfields"></div>
+          <button class="btn go wide" id="wopen"></button>
+        </li>
+        <li id="step3"><b>Allow it here</b>
+          <div class="note">The app opens a page with a 4-digit code. Open this popup again: the request shows at the top. Press <b>Allow</b> only if the code is the same.</div>
+        </li>
+        <li id="step4"><b>Try it</b>
+          <div class="note">In a new chat, with the connector switched on, send:</div>
+          <div class="linkrow"><code id="wtry">Use Chrome Bridge to open wikipedia.org and tell me the headline article.</code><button class="btn" data-copy="wtry">Copy</button></div>
+        </li>
+      </ol>
+      <section class="rcard">
+        <div class="rhead"><div class="t"><b>What web chats may do</b><span>Applies to every app you allow</span></div></div>
+        <div class="rbody">
+          <div class="dev"><span class="wrap">Full control<small>JavaScript, downloads and uploads too, like Claude Code</small></span><button class="s-switch" id="wfull" role="switch" aria-label="Full control"></button></div>
+          <div class="dev"><span class="wrap">Folders they can read<small>Read only. Hidden and key files are refused</small></span></div>
+          <div id="wfolders"></div>
+          <form class="linkrow" id="wfolder"><input id="wpath" placeholder="/home/you/project" aria-label="Folder to share" spellcheck="false"><button class="btn">Add</button></form>
+          <div class="note">What they see in their tabs and these folders goes to the chat's company. After a change here, refresh the connector in the chat app. <a href="https://github.com/shayan2772/chrome-bridge/blob/main/docs/WEB.md" target="_blank">Full guide</a></div>
+        </div>
+      </section>
+    </div>
   </div>
 
   <section id="settings">

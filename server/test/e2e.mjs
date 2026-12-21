@@ -678,27 +678,45 @@ await check('popup: the Remote switch starts remote access with no command, and 
   }
 });
 
-await check('popup: the Web chats switch starts the connector, and a web chat allowed there drives this Chrome', async () => {
+await check('popup: the Connect web tab sets the connector up, and a web chat allowed there drives this Chrome', async () => {
   const id = new URL(sw.url()).host;
   const pg = await ctx.newPage();
   const errors = [];
   pg.on('pageerror', (e) => errors.push(e.message));
   await pg.setViewportSize({ width: 360, height: 600 });
   await pg.goto(`chrome-extension://${id}/popup.html`);
-  await pg.locator('#wsub', { hasText: 'Off' }).waitFor({ timeout: 15000 });
   try {
+    await pg.click('#tabWeb');
+    await pg.locator('#wsub', { hasText: 'Off' }).waitFor({ timeout: 15000 });
+    await pg.screenshot({ path: path.join(OUT, 'popup-web-off.png'), fullPage: true });
     await pg.click('#wswitch');
-    await pg.locator('#wsub', { hasText: 'Tunnel is turned off' }).waitFor({ timeout: 15000 });
+    await pg.locator('#wready', { hasText: 'Tunnel is turned off' }).waitFor({ timeout: 15000 });
     assert((await pg.locator('#rsub').textContent()).startsWith('Off'), 'it turned the phone side on too');
     const base = `http://127.0.0.1:${PORT + 1}`;
-    await fetch(`http://127.0.0.1:${PORT + 2}/web/url`, { method: 'POST', headers: { 'x-bridge-token': TOKEN }, body: JSON.stringify({ url: base }) });
+    assert(await pg.locator('#wopen').isDisabled(), 'it can be used before the address is ready');
+    await pg.click('#step1 summary');
+    await pg.fill('#wownurl', 'http://example.com');
+    await pg.click('#wown button');
+    assert(await soon(async () => (await pg.locator('#wownurl').evaluate((x) => x.validationMessage)).includes('https'), 3000), 'a wrong address got no message');
+    await pg.fill('#wownurl', base);
+    await pg.click('#wown button');
+    await pg.locator('#step1.done').waitFor({ timeout: 10000 });
+    for (const [app, rows] of [['gemini', 1], ['claude', 1], ['chatgpt', 3]]) {
+      await pg.click(`#wapps [data-app=${app}]`);
+      assert(await pg.locator('#wfields .linkrow').count() === rows && (await pg.locator('#wfields').textContent()).includes(`${base}/mcp`), `fields for ${app}`);
+    }
+    assert(await pg.locator('#wopen').isEnabled(), 'the open button stayed off');
     const chat = await connect(base, new Provider('https://chatgpt.com/connector_platform_oauth_redirect'), async (code) => {
-      await pg.locator('#wbody .req', { hasText: code }).waitFor({ timeout: 6000 });
-      assert((await pg.locator('#wbody .req .who').textContent()).includes('ChatGPT (chatgpt.com)'), 'the popup does not say who');
+      await pg.locator('#wreqs .req', { hasText: code }).waitFor({ timeout: 6000 });
+      assert((await pg.locator('#wreqs .req .who').textContent()).includes('ChatGPT (chatgpt.com)'), 'the popup does not say who');
+      const again = await ctx.newPage(); // the popup, opened again on Home while the request waits
+      await again.goto(`chrome-extension://${id}/popup.html`);
+      await again.locator('#wreqs .req', { hasText: code }).waitFor({ timeout: 6000 });
+      await again.close();
       await pg.screenshot({ path: path.join(OUT, 'popup-web.png'), fullPage: true });
-      await pg.click('#wbody .req .btn.go');
+      await pg.click('#wreqs .req .btn.go');
     });
-    await pg.locator('#wbody .dev', { hasText: 'ChatGPT' }).waitFor({ timeout: 4000 });
+    await pg.locator('#wconns .dev', { hasText: 'ChatGPT' }).waitFor({ timeout: 4000 });
     const made = JSON.parse(text(await chat.callTool({ name: 'tabs_context', arguments: { createIfEmpty: true, name: 'Web test' } })));
     const webTab = made.tabs[0].tabId;
     const nav = await chat.callTool({ name: 'navigate', arguments: { tabId: webTab, url: SITE } });
@@ -711,11 +729,11 @@ await check('popup: the Web chats switch starts the connector, and a web chat al
     assert(foreign.isError, "it read another session's tab");
     assert((await groupTitles()).some((x) => x.includes('ChatGPT') && x.includes('Web test')), JSON.stringify(await groupTitles()));
     await chat.callTool({ name: 'tabs_close', arguments: { tabId: webTab } });
-    await pg.click('#wbody [aria-label="Full control"]');
-    await pg.locator('#wbody [aria-label="Full control"].on').waitFor({ timeout: 4000 });
+    await pg.click('#wfull');
+    await pg.locator('#wfull.on').waitFor({ timeout: 4000 });
     await pg.fill('#wpath', OUT);
     await pg.click('#wfolder button');
-    await pg.locator('#wbody .dev', { hasText: '📁' }).waitFor({ timeout: 4000 });
+    await pg.locator('#wfolders .dev', { hasText: '📁' }).waitFor({ timeout: 4000 });
     assert((await chat.listTools()).tools.length === 28, 'the popup switches did not reach the web chat');
     fs.writeFileSync(path.join(OUT, 'shared.txt'), 'shared file text');
     const read = () => chat.callTool({ name: 'read_file', arguments: { path: path.join(OUT, 'shared.txt') } });
@@ -1000,7 +1018,7 @@ await check('hub hand-over: session B keeps working after session A exits', asyn
 let C = null;
 await check('a newer server takes the hub over from an older one, and both keep working', async () => {
   const hubBanner = async () => { try { return await (await fetch(`http://127.0.0.1:${PORT}/`)).text(); } catch { return ''; } };
-  assert((await hubBanner()).includes('v5'), `hub before: ${await hubBanner()}`);
+  assert((await hubBanner()).includes('v6'), `hub before: ${await hubBanner()}`);
   C = await mcp('session-C', `test-session-C-${process.pid}`, { BRIDGE_HUB_VERSION: '99' });
   assert(await soon(async () => (await hubBanner()).includes('v99'), 15000), `hub never handed over: ${await hubBanner()}`);
   let okB = false, okC = false;

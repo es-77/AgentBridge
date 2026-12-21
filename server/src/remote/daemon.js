@@ -769,7 +769,7 @@ async function status() {
     pending: [...pending.values()].map(({ id, name, code, at }) => ({ id, name, code, at })),
     devices: state.devices.map(({ id, name, approvedAt, lastSeen, push }) => ({ id, name, approvedAt, lastSeen, notifications: !!push, online: online(id) })),
     app: REMOTE_APP_URL,
-    web: { enabled: state.web.enabled, address: state.web.url, full: state.web.full, folders: state.web.folders, url: state.web.enabled && webBase() ? `${webBase()}/mcp` : '', ...webChat.oauth.list() },
+    web: { enabled: state.web.enabled, address: state.web.url, full: state.web.full, folders: state.web.folders, url: state.web.enabled && webBase() ? `${webBase()}/mcp` : '', ready: webChat.ready(), ...webChat.oauth.list() },
   };
 }
 

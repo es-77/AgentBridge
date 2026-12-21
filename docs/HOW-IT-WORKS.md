@@ -49,7 +49,7 @@ request on its own) behind a small OAuth server whose approval step is the popup
 | `extension/manifest.json` | MV3 manifest: debugger, tabs, tabGroups, scripting, storage, notifications, downloads |
 | `extension/background.js` | Service worker: hub connection, tab groups and their status, notifications, CDP input, screenshots, page-settle wait, tools |
 | `extension/content.js` | Injected into each frame: accessibility tree and refs (incl. shadow DOM), find, form_input, page text, extract, files, frame positions, overlay, the Done banner |
-| `extension/popup.*` | Status, session list, pause switch, Remote access and Web chats cards, activity log, and every setting behind the gear |
+| `extension/popup.*` | Status, session list, pause switch, Remote access card, activity log, the Connect web tab, and every setting behind the gear |
 | `extension/settings.js` | Every setting with its default and limits |
 | `extension/offscreen.*`, `extension/sounds/` | A hidden page that plays the "needs you" chime (MV3 can't play audio from the service worker) |
 | `extension/settings-ui.js`, `autosave.js` | Draw the settings controls and the auto-save status, for both the popup and the full page |

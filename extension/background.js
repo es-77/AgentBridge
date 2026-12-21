@@ -159,10 +159,10 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (m?.type === 'show-session' && ownPage) { showSession(m.sessionId).then(reply, (e) => reply({ error: e.message })); return true; }
   if (m?.type === 'stop-session' && ownPage) { stopSession(m.sessionId, m.stop !== false).then(() => reply(true)); return true; }
   if (m?.type === 'reconnect') { try { ws?.close(); } catch {} ws = null; connect().then(() => reply(true)); return true; }
-  // The popup's Remote access or Web chats switch while the remote service isn't running: the hub starts it (no command needed).
+  // The popup's Remote access or Connect web switch while the remote service isn't running: the hub starts it (no command needed).
   if (m?.type === 'remote-start' && ownPage) {
     const ok = ws?.readyState === WebSocket.OPEN;
-    if (ok) ws.send(JSON.stringify({ type: 'remote-start', what: m.what === 'web' ? 'web' : 'remote' }));
+    if (ok) ws.send(JSON.stringify({ type: m.what === 'web' ? 'web-start' : 'remote-start' }));
     reply({ ok, error: ok ? '' : 'Chrome Bridge is not connected to an agent session yet.' });
   }
 });

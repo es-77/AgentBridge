@@ -8,8 +8,10 @@ you approve on this computer. It is **off until you switch it on**, and separate
 
 ## Connect
 
-1. In the Chrome Bridge popup switch on **Web chats** (or run `bridge web on`) and copy the address. It ends in
-   `/mcp`. A new address can take a minute or two before it can be reached.
+The popup's **Connect web** tab walks you through this, with the fields for each app and a button that opens it.
+
+1. In that tab switch on **Web chats** (or run `bridge web on`) and copy the address. It ends in `/mcp`. Wait until it
+   says **Ready to use**: a new address can take a minute or two before it can be reached.
 2. In the chat app, add it as a custom MCP connector, with OAuth as the sign-in and no client ID or secret:
    - **Claude.ai:** in the connector settings, add a custom connector.
    - **ChatGPT:** turn on Developer mode, then add a custom MCP server. OpenAI documents actions such as clicking
@@ -27,7 +29,8 @@ itself is tested with the official MCP client, through a real tunnel, not yet in
 ## An address that stays
 
 The free address can change, and then the connector has to be added again. For one that stays, run a tunnel of your
-own (a Cloudflare named tunnel with your domain, Tailscale Funnel, an ngrok domain) to `http://127.0.0.1:8766`, then:
+own (a Cloudflare named tunnel with your domain, Tailscale Funnel, an ngrok domain) to `http://127.0.0.1:8766`, then
+save its address in the tab under **Use my own address**, or:
 
 ```bash
 bridge web url https://bridge.example.com     # bridge web url auto goes back to the free address
