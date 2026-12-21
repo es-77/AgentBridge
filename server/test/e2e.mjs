@@ -747,6 +747,18 @@ await check('popup: the Connect web tab sets the connector up, and a web chat al
     await pg.click('#wfolder button');
     await pg.locator('#wfolders .dev', { hasText: '📁' }).waitFor({ timeout: 4000 });
     assert((await chat.listTools()).tools.length === 28, 'the popup switches did not reach the web chat');
+    // Not shared yet: the popup asks, and Allow lets the waiting call go on.
+    const askDir = fs.mkdtempSync(path.join(OUT, 'ask-'));
+    fs.writeFileSync(path.join(askDir, 'README.md'), 'asked and allowed');
+    await pg.click('#wfolders .btn'); // OUT itself is no longer shared
+    const asked = chat.callTool({ name: 'read_file', arguments: { path: path.join(askDir, 'README.md') } });
+    await pg.locator('#wreqs .req', { hasText: 'ChatGPT wants to read this folder' }).waitFor({ timeout: 6000 });
+    assert(await soon(async () => sw.evaluate(async () => Object.keys(await chrome.notifications.getAll()).some((k) => k.startsWith('cb-web-'))), 3000), 'no notification');
+    await pg.screenshot({ path: path.join(OUT, 'popup-web-ask.png') });
+    await pg.click('#wreqs .btn.go');
+    assert(text(await asked).includes('asked and allowed'), text(await asked));
+    fs.rmSync(askDir, { recursive: true, force: true });
+    await fetch(`http://127.0.0.1:${PORT + 2}/web/folders`, { method: 'POST', headers: { 'x-bridge-token': TOKEN }, body: JSON.stringify({ add: OUT }) });
     fs.writeFileSync(path.join(OUT, 'shared.txt'), 'shared file text');
     const read = () => chat.callTool({ name: 'read_file', arguments: { path: path.join(OUT, 'shared.txt') } });
     assert(text(await read()).includes('shared file text'), text(await read()));

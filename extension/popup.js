@@ -291,9 +291,11 @@ function renderWeb() {
   $('won').hidden = !on;
   $('woff').hidden = on;
   const pending = on ? w.pending : [];
-  $('wbadge').hidden = !pending.length;
-  $('wbadge').textContent = pending.length || '';
-  $('wreqcard').hidden = !pending.length;
+  const asks = on ? w.asks || [] : [];
+  const waiting = pending.length + asks.length;
+  $('wbadge').hidden = !waiting;
+  $('wbadge').textContent = waiting || '';
+  $('wreqcard').hidden = !waiting;
   if (!on) {
     $('wsub').textContent = webBusy || 'Off · no web chat can connect';
     return redraw('wconns', [], () => []);
@@ -303,10 +305,13 @@ function renderWeb() {
   const ready = w.ready ?? !!w.url; // a service from before v0.16 does not say
   $('wsub').textContent = n ? `On · ${n} app${n === 1 ? '' : 's'} connected` : 'On · no app connected yet';
 
-  redraw('wreqs', pending, () => pending.map((p) => el('div', { className: 'req', title: 'Allow only if you started this and the sign-in page shows the same code' },
+  redraw('wreqs', [pending, asks], () => [...asks.map((a) => el('div', { className: 'req' },
+    el('span', { className: 'who', title: a.folder }, `${a.name} wants to read this folder: `, el('b', { textContent: a.folder }), ' It stays shared with your web chats, read only, until you remove it.'),
+    el('button', { className: 'btn go', textContent: 'Allow', onclick: () => remoteAct('/web/share', { id: a.id, allow: true }) }),
+    el('button', { className: 'btn quiet', textContent: 'Deny', onclick: () => remoteAct('/web/share', { id: a.id, allow: false }) }))), ...pending.map((p) => el('div', { className: 'req', title: 'Allow only if you started this and the sign-in page shows the same code' },
     el('span', { className: 'code', textContent: p.code }), el('span', { className: 'who', textContent: `${p.name === p.host ? p.host : `${p.name} (${p.host})`} wants to use this Chrome. Same code on its page?` }),
     el('button', { className: 'btn go', textContent: 'Allow', onclick: () => remoteAct('/web/approve', { id: p.id }) }),
-    el('button', { className: 'btn quiet', textContent: 'Deny', onclick: () => remoteAct('/web/deny', { id: p.id }) }))));
+    el('button', { className: 'btn quiet', textContent: 'Deny', onclick: () => remoteAct('/web/deny', { id: p.id }) })))]);
   redraw('wconns', w.connections.map((c) => [c.id, ago(c.lastSeen)]), () => w.connections.map((c) => el('div', { className: 'dev' },
     el('span', { textContent: c.name, title: c.host }), el('small', { textContent: `used ${ago(c.lastSeen)} ago` }),
     el('button', { className: 'btn quiet', textContent: 'Remove', title: 'It will have to be allowed again', onclick: () => remoteAct('/web/remove', { id: c.id }) }))));
@@ -469,4 +474,4 @@ $('rswitch').onclick = async () => {
 let pollTimer = 0;
 async function poll() { clearTimeout(pollTimer); await refreshRemote(); pollTimer = setTimeout(poll, remote ? 2000 : 6000); }
 // Opened while a chat app waits for its code: go straight to it.
-poll().then(() => { if (remote?.web?.pending?.length) showView('web', false); });
+poll().then(() => { if (remote?.web?.pending?.length || remote?.web?.asks?.length) showView('web', false); });
