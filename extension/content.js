@@ -1,8 +1,8 @@
-// Chrome Bridge page helper. Injected on demand into each frame (isolated world) by background.js.
+// AgentBridge page helper. Injected on demand into each frame (isolated world) by background.js.
 // Holds the ref_N handles for the current document; they are lost when the page navigates. background.js adds a
 // frame suffix (ref_N_f12) to refs from child frames, so this file only ever sees plain ref_N.
 (() => {
-  if (window.__chromeBridge) return;
+  if (window.__agentBridge) return;
 
   const refs = new Map(); // "ref_N" -> { w: WeakRef(element), role, name }
   const elRef = new WeakMap(); // element -> "ref_N"
@@ -388,7 +388,7 @@
   let idleTimer = null;
   function overlayRoot() {
     if (ov && ov.host.isConnected) return ov;
-    const host = document.createElement('chrome-bridge-overlay');
+    const host = document.createElement('agent-bridge-overlay');
     host.style.cssText = 'all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647;';
     const root = host.attachShadow({ mode: 'closed' });
     root.innerHTML = `<style>
@@ -504,7 +504,7 @@
       // The worker answers whether Claude was still waiting; if not, say so rather than pretend it was heard.
       chrome.runtime.sendMessage({ type: 'user-done' }).then((r) => {
         if (!r?.ok) notice(`${who} had already stopped waiting here, so it did not get this. Tell it in chat that you are done.`);
-      }, () => notice(`Chrome Bridge was restarted, so ${who} did not get this. Tell it in chat that you are done.`));
+      }, () => notice(`AgentBridge was restarted, so ${who} did not get this. Tell it in chat that you are done.`));
     });
     o.root.appendChild(ask);
     realTitle = document.title;
@@ -662,7 +662,7 @@
 
   const fns = { readPage, find, formInput, pageText, refPoint, scrollToRef, setFiles, dropFiles, overlay, attention, attentionRect, askTexts, extract, ping, frameOwners, inputSince };
 
-  window.__chromeBridge = {
+  window.__agentBridge = {
     async call(fn, args) {
       try {
         if (!fns[fn]) throw new Error('Unknown page function ' + fn);

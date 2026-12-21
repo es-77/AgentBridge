@@ -1,4 +1,4 @@
-// Live smoke test against YOUR Chrome (extension loaded, no other chrome-bridge hub needed).
+// Live smoke test against YOUR Chrome (extension loaded, no other agentbridge hub needed).
 // Starts the MCP server the same way Claude Code does, waits for the extension, then drives a public page.
 // Run: npm run smoke   (from server/). Screenshots go to ../screenshots/.
 import path from 'node:path';

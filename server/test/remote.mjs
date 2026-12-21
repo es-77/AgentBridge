@@ -14,7 +14,7 @@ const OUT = path.join(DIR, 'test', 'out');
 fs.mkdirSync(OUT, { recursive: true });
 const STATE = path.join(OUT, 'remote-state.json');
 fs.rmSync(STATE, { force: true });
-const PHONE = 18766, ADMIN = 18767, APP = 18770;
+const PHONE = 18786, ADMIN = 18787, APP = 18770;
 const PUSH_LOG = path.join(OUT, 'remote-push.log');
 const TOKEN = 'remote-test-token-0123456789abcdef';
 // A stand-in for ~/.claude: one session's transcript, as Claude Code writes it.

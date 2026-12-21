@@ -4,7 +4,7 @@
 
 Follow your Claude Code sessions from any phone browser and send them messages. These are the sessions you
 already have open, in VS Code or a terminal; you don't start new ones. No Claude or other account is needed on
-the phone, and there's no command to run: switch it on in the Chrome Bridge popup. It works in the phone's
+the phone, and there's no command to run: switch it on in the AgentBridge popup. It works in the phone's
 browser; add it to the Home Screen and it becomes an app that sends you notifications. Your computer can run
 macOS, Windows or Linux.
 
@@ -26,13 +26,13 @@ macOS, Windows or Linux.
 2. **Optional, [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)**
    (`brew install cloudflared` on a Mac, `winget install --id Cloudflare.cloudflared` on Windows, Cloudflare's
    package for your distribution on Linux). It makes the free `https://….trycloudflare.com` address the phone
-   talks to. No Cloudflare account is needed. Without cloudflared, Chrome Bridge falls back to
+   talks to. No Cloudflare account is needed. Without cloudflared, AgentBridge falls back to
    [localhost.run](https://localhost.run) over `ssh`, which macOS, Windows 10/11 and most Linux systems already
    have (also free, no account).
 
 ## Use it
 
-1. Open the Chrome Bridge popup and switch on **Remote access**. Any open agent session's Chrome Bridge server
+1. Open the AgentBridge popup and switch on **Remote access**. Any open agent session's AgentBridge server
    starts the remote service; nothing to run by hand.
 2. Press **QR** or **Copy link** and open the link on your phone. It opens the phone app at
    `shayan2772.github.io/chrome-bridge/app/`, and the link tells it where your computer is. (The site's root is the
@@ -78,7 +78,7 @@ While remote access is on:
 - **A session that is idle** is woken right away. This includes one that finished a moment ago, one that
   finished before remote access was on, and one that has been idle for hours. This covers a session that finished before remote access
   was on, one where Esc or *Hand back* ended the wait, and one that waited 4 hours.
-  - Chrome Bridge runs `claude -p --resume <its session id>` in the session's folder. That is the same
+  - AgentBridge runs `claude -p --resume <its session id>` in the session's folder. That is the same
     conversation, with the same id and full context, continued in the background, and Claude's reply shows on
     the phone.
   - It runs in the same permission mode as the session on the computer: a session in auto mode stays in auto mode,
@@ -167,9 +167,9 @@ Anyone holding an approved phone can instruct your agents, so remove phones you 
 
 ## Other limits
 
-- **Getting an address can take a minute.** Cloudflare's free service is sometimes slow; Chrome Bridge waits up to
+- **Getting an address can take a minute.** Cloudflare's free service is sometimes slow; AgentBridge waits up to
   90 s, retries, and after two failures switches to localhost.run. The popup says what it is doing.
-- **The address can change.** Chrome Bridge reuses its Cloudflare address after a restart while Cloudflare still
+- **The address can change.** AgentBridge reuses its Cloudflare address after a restart while Cloudflare still
   accepts it; otherwise you get a new one, and localhost.run's free addresses change now and then. With
   notifications on, the app gets the new address by itself. Otherwise take the new link from the popup; the
   phone stays paired.
@@ -192,5 +192,5 @@ Anyone holding an approved phone can instruct your agents, so remove phones you 
 | The phone app the link opens | `https://shayan2772.github.io/chrome-bridge/app/` | `BRIDGE_REMOTE_APP=<your Pages address>`, or `off` to serve the page from the tunnel only (no notifications on iPhone, a new link per address) |
 
 **Your own copy of the app (forks):** in your fork, Settings → Pages → Source: **GitHub Actions**, push to `main`,
-and set `BRIDGE_REMOTE_APP` to `https://<you>.github.io/chrome-bridge/app/`. `cd server && npm run build-app` builds
+and set `BRIDGE_REMOTE_APP` to `https://<you>.github.io/agentbridge/app/`. `cd server && npm run build-app` builds
 the same site locally into `app-dist/` (landing page at the root, the phone app in `app/`).

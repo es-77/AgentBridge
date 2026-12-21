@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Chrome Bridge remote access: lets a phone (any browser, no Claude login) follow and drive your agent sessions.
+// AgentBridge remote access: lets a phone (any browser, no Claude login) follow and drive your agent sessions.
 // Two kinds of session:
-// - live sessions: any Claude Code session with the Chrome Bridge hooks, started the usual way (VS Code, terminal).
+// - live sessions: any Claude Code session with the AgentBridge hooks, started the usual way (VS Code, terminal).
 //   The phone reads its transcript. A phone message reaches it through its hooks (hook.js): the Stop hook waits for
 //   the phone when the session finishes a turn while remote access is on, and the PostToolUse hook hands messages
 //   over mid-task. A session that is idle with no hook waiting is woken here instead: `claude -p --resume <id>` in
@@ -182,6 +182,13 @@ function pushChat(s) {
 // conversation (same id, same transcript, full context) continues in the background, its reply shows on the phone,
 // and its permission prompts come to the phone (remote_permission, an MCP tool that only such a run has). The open
 // VS Code panel or terminal shows these turns after /resume.
+// Claude Code names a server's tools after its entry. Entries made before the project became AgentBridge say chrome-bridge.
+function mcpName() {
+  try {
+    const { mcpServers = {} } = JSON.parse(fs.readFileSync(path.join(process.env.CLAUDE_CONFIG_DIR || os.homedir(), '.claude.json'), 'utf8'));
+    return !mcpServers.agentbridge && mcpServers['chrome-bridge'] ? 'chrome-bridge' : 'agentbridge';
+  } catch { return 'agentbridge'; }
+}
 function claudeBin() {
   if (process.env.BRIDGE_CLAUDE) return fs.existsSync(process.env.BRIDGE_CLAUDE) ? process.env.BRIDGE_CLAUDE : '';
   return findBin('claude', [path.join(os.homedir(), '.local', 'bin'), path.join(os.homedir(), '.claude', 'local')]);
@@ -220,11 +227,11 @@ function wake(s) {
   s.queue = [];
   s.phoneTurn = true;
   // A clean environment: none of the Claude Code session this service was started from (it would refuse to run
-  // "inside" it), and BRIDGE_REMOTE_RUN, which gives this run's Chrome Bridge server the remote_permission tool and
+  // "inside" it), and BRIDGE_REMOTE_RUN, which gives this run's AgentBridge server the remote_permission tool and
   // lets its PostToolUse hook take phone messages mid-task.
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDECODE|CLAUDE_CODE_|BRIDGE_PTY|BRIDGE_REMOTE_RUN)/.test(k)));
   env.BRIDGE_REMOTE_RUN = s.sid;
-  const args = ['-p', '--resume', s.sid, '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', 'mcp__chrome-bridge__remote_permission'];
+  const args = ['-p', '--resume', s.sid, '--output-format', 'stream-json', '--verbose', '--permission-prompt-tool', `mcp__${mcpName()}__remote_permission`];
   // The same permission mode as the session on the computer (auto mode stays auto), so a task from the phone isn't
   // asked about at every step. Whatever that mode would still ask about comes to the phone.
   const mode = runMode(s);
@@ -494,7 +501,7 @@ function tunnelUp(gen, url) {
     const had = state.lastHost;
     state.lastHost = host;
     save();
-    if (had) notify({ kind: 'address', host, title: 'Chrome Bridge reconnected', body: 'Your computer has a new address. The app has switched to it.', tag: 'address' });
+    if (had) notify({ kind: 'address', host, title: 'AgentBridge reconnected', body: 'Your computer has a new address. The app has switched to it.', tag: 'address' });
   }
 }
 // Run a tunnel program; lines go to onLine; when it ends, the attempt has failed (a stop bumps the generation first).
@@ -526,7 +533,7 @@ async function startCloudflare(gen) {
     let res;
     try {
       res = await fetch('https://api.trycloudflare.com/tunnel', {
-        method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'cloudflared/chrome-bridge' }, signal: AbortSignal.timeout(90000),
+        method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'cloudflared/agentbridge' }, signal: AbortSignal.timeout(90000),
       });
     } catch (e) { throw new Error(/abort|timeout/i.test(e.name + e.message) ? 'Cloudflare did not answer in 90 s' : `Cloudflare: ${e.message}`); }
     if (!res.ok) throw new Error(`Cloudflare answered ${res.status}`);
@@ -539,7 +546,7 @@ async function startCloudflare(gen) {
     save();
   }
   tunnel.error = 'Connecting to Cloudflare';
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-bridge-cf-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentbridge-cf-'));
   const cred = path.join(home, 'tunnel.json');
   fs.writeFileSync(cred, JSON.stringify({ AccountTag: q.account, TunnelSecret: q.secret, TunnelID: q.id }), { mode: 0o600 });
   let registered = false;
@@ -557,7 +564,7 @@ function startLocalhostRun(gen) {
   const ssh = findBin('ssh');
   if (!ssh) throw new Error('ssh is not installed');
   tunnel.error = 'Connecting to localhost.run';
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-bridge-lhr-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentbridge-lhr-'));
   runTunnel(gen, ssh, [
     '-F', os.devNull, '-T', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=30',
     '-o', 'ServerAliveCountMax=3', '-o', 'StrictHostKeyChecking=accept-new', '-o', `UserKnownHostsFile=${path.join(home, 'known_hosts')}`,

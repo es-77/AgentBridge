@@ -3,7 +3,7 @@
 [← Back to the README](../README.md)
 
 Use your own Chrome from a chat in the browser. Those chats run in their company's cloud, so they can't start a
-program on your computer; they connect to an MCP address instead. Chrome Bridge opens one, behind a sign-in that
+program on your computer; they connect to an MCP address instead. AgentBridge opens one, behind a sign-in that
 you approve on this computer. It is **off until you switch it on**, and separate from the phone's Remote access.
 
 ## Connect
@@ -17,7 +17,7 @@ The popup's **Connect web** tab walks you through this, with the fields for each
    - **ChatGPT:** turn on Developer mode, then add a custom MCP server. OpenAI documents actions such as clicking
      for Business, Enterprise and Edu; on other plans it may only be allowed to read.
    - **Gemini:** custom MCP apps in the web app's settings, where your account has them.
-3. A page opens with a 4-digit code. Open the Chrome Bridge popup, check that it shows **the same code**, and press
+3. A page opens with a 4-digit code. Open the AgentBridge popup, check that it shows **the same code**, and press
    **Allow**. If you didn't start a sign-in, press **Deny**.
 
 Your computer and Chrome must be on. After a computer restart, the connector comes back when the first coding agent

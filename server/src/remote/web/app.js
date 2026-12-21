@@ -1,4 +1,4 @@
-// Chrome Bridge Remote: the phone side. Talks to the remote service on the computer over one WebSocket.
+// AgentBridge Remote: the phone side. Talks to the remote service on the computer over one WebSocket.
 // Two ways it is served, same files:
 // - by the computer's tunnel itself: the link is https://<tunnel>/#k=<secret>;
 // - as the installable phone app on a fixed address (GitHub Pages): the link is <app>/#h=<tunnel host>&k=<secret>.
@@ -99,7 +99,7 @@
     who.replaceChildren();
     if (!s) {
       const m = document.createElement('span'); m.className = 'mark';
-      const b = document.createElement('b'); b.textContent = 'Chrome Bridge';
+      const b = document.createElement('b'); b.textContent = 'AgentBridge';
       return who.append(m, b);
     }
     const b = document.createElement('b'); b.textContent = s.title;
@@ -348,8 +348,8 @@
 
   // ------------------------------------------------------------ connection
   const CLOSED = {
-    4401: ['This link no longer works', 'Get the current link from the Chrome Bridge popup on your computer (Copy link or QR).'],
-    4403: ['Remote access is off', 'Switch on Remote access in the Chrome Bridge popup on your computer.'],
+    4401: ['This link no longer works', 'Get the current link from the AgentBridge popup on your computer (Copy link or QR).'],
+    4403: ['Remote access is off', 'Switch on Remote access in the AgentBridge popup on your computer.'],
     4408: ['Not approved in time', 'Reload this page to try again.'],
     4429: ['Too many attempts', 'Wait a few minutes, then reload.'],
   };
@@ -382,7 +382,7 @@
     ws.onmessage = (e) => {
       let m;
       try { m = JSON.parse(e.data); } catch { return; }
-      if (m.type === 'pairing') message('Approve this phone', `On your computer, open the Chrome Bridge popup. If it shows the same code, press Allow.`, m.code);
+      if (m.type === 'pairing') message('Approve this phone', `On your computer, open the AgentBridge popup. If it shows the same code, press Allow.`, m.code);
       else if (m.type === 'paired') { dev.token = m.token; saveDev(); }
       else if (m.type === 'ready') {
         if (keepLink()) history.replaceState(null, '', location.pathname + location.search + linkHash());
@@ -470,6 +470,6 @@
   $('notif-all-box').onchange = (e) => send({ type: 'push', allTurns: e.target.checked });
   document.addEventListener('visibilitychange', () => send({ type: 'visible', on: document.visibilityState === 'visible' }));
 
-  if (!k) message('Open the full link', 'Scan the QR in the Chrome Bridge popup on your computer, or open the link it copies (it ends with #h=…&k=…).');
+  if (!k) message('Open the full link', 'Scan the QR in the AgentBridge popup on your computer, or open the link it copies (it ends with #h=…&k=…).');
   else { message('Connecting…', ''); pushedAddress().then(connect); }
 })();

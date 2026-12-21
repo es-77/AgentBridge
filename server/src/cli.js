@@ -5,7 +5,7 @@
 //   bridge run <agent> [args...]     start an agent you can also drive from your phone (bridge run claude)
 //   bridge remote on | off           turn remote access on (starts the tunnel, prints the link + QR) or off
 //   bridge remote status | link      what is running; the link and QR again
-//   bridge remote approve [code]     approve a phone waiting to pair (or use the Chrome Bridge popup)
+//   bridge remote approve [code]     approve a phone waiting to pair (or use the AgentBridge popup)
 //   bridge remote deny [code]
 //   bridge remote devices            approved phones;  bridge remote revoke <name or id>
 //   bridge remote new-link           a new secret: the old link stops working
@@ -34,7 +34,7 @@ async function showLink(st) {
   }
   console.log(`\nRemote link (keep it private):\n${st.link}\n`);
   console.log(await QRCode.toString(st.link, { type: 'terminal', small: true }));
-  console.log('Open it on your phone. The first time, approve the phone here (bridge remote approve) or in the Chrome Bridge popup.');
+  console.log('Open it on your phone. The first time, approve the phone here (bridge remote approve) or in the AgentBridge popup.');
 }
 
 async function remote(sub, arg) {

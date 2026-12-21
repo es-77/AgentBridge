@@ -199,10 +199,10 @@ await shoot('setup-steps.webp', `
     <div class="st"><div class="cap"><i>2</i>Load the extension</div>
       <div class="ext"><div class="eh"><span>Extensions</span><span class="dev">Developer mode <em></em></span></div>
         <div class="eb"><span class="lu">Load unpacked</span><span class="arrow">→</span><span class="mono folder">extension/</span></div>
-        <div class="card">${icon(30)}<div><b>Chrome Bridge</b><span>Pin the orange icon</span></div></div></div>
+        <div class="card">${icon(30)}<div><b>AgentBridge</b><span>Pin the orange icon</span></div></div></div>
     </div>
     <div class="st"><div class="cap"><i>3</i>Ask in plain words</div>
-      <div class="chat"><div class="me">use chrome-bridge to open wikipedia.org and search for Lahore</div>
+      <div class="chat"><div class="me">use agentbridge to open wikipedia.org and search for Lahore</div>
         <div class="ai">${logo('claude', 15)}<span>Opened it in a new tab group. Lahore is the capital of Punjab…</span></div></div>
     </div>
   </div>`, `

@@ -1,8 +1,8 @@
 ---
-description: Do a task in your real Chrome through your own Chrome Bridge extension
+description: Do a task in your real Chrome through your own AgentBridge extension
 argument-hint: <what to do in the browser>
 ---
-Do this task in the user's real Chrome using **only the chrome-bridge tools** (`mcp__chrome-bridge__*`).
+Do this task in the user's real Chrome using **only the agentbridge tools** (`mcp__agentbridge__*`).
 Do not use claude-in-chrome, Playwright, chrome-devtools or any other browser tools for it.
 
 0. If more than one Chrome is connected, ask the user which one to use (by name) and call `select_browser` with it.

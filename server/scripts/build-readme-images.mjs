@@ -69,7 +69,7 @@ await shoot('banner.png', `<html><head><style>
   .ask b { display: flex; align-items: center; gap: 6px; color: #fbbf24; font-size: 14px; margin-bottom: 2px; }
   .ask .d { background: linear-gradient(135deg, #fbbf24, #f97316); color: #1c0a00; font-weight: 800; padding: 9px 14px; border-radius: 11px; }
 </style></head><body><div class="poster"><div class="noise"></div><div class="ring"></div>
-  <div class="wm"><div class="row"><div class="ic">${icon(56)}</div><h1>Chrome Bridge</h1></div>
+  <div class="wm"><div class="row"><div class="ic">${icon(56)}</div><h1>AgentBridge</h1></div>
     <p>Your coding agent drives your real Chrome, in the background, and taps you when it needs a hand.</p>
     <div class="works">${AGENTS.map(([k, n]) => `<span>${logo(k, 20, k === 'cursor' || k === 'codex' ? '#18181b' : null)}${n}</span>`).join('')}</div></div>
   <div class="f chip">${logo('claude', 17)}Claude · Coffee order</div>
@@ -101,7 +101,7 @@ await shoot('architecture.png', `<html><head><style>${BASE_CSS}
   .chrome .body { padding: 14px 16px 16px; font-size: 13px; color: #a1a1aa; }
   .chrome .body b { color: #f4f4f5; font-weight: 600; }
 </style></head><body><div class="wrap">
-  <h1>${icon(34)} How Chrome Bridge is wired</h1>
+  <h1>${icon(34)} How AgentBridge is wired</h1>
   <div class="sub">Everything runs on your own machine. No cloud relay, no login, any MCP coding agent.</div>
   <div class="row">
     <div class="col">
@@ -109,7 +109,7 @@ await shoot('architecture.png', `<html><head><style>${BASE_CSS}
       <div class="card"><h3 style="display:flex;gap:8px;align-items:center">${['gemini', 'qoder'].map((k) => logo(k, 18)).join('')}<span style="margin-left:2px">Gemini CLI, Qoder, …</span></h3><p>Another agent, project or window. Gets its <b style="color:#f4f4f5">own</b> tabs; it can't touch the others'.</p></div>
     </div>
     ${ARROW('stdio MCP')}
-    <div class="col"><div class="card hot"><h3>chrome-bridge server <span class="tag">Node</span></h3>
+    <div class="col"><div class="card hot"><h3>agentbridge server <span class="tag">Node</span></h3>
       <ul><li>The first session's server becomes the <b style="color:#f4f4f5">hub</b>; the others relay through it</li><li>Attaches a screenshot after every action</li><li>Uploads, GIF recording, batching</li></ul></div></div>
     ${ARROW('ws://127.0.0.1:8765<br>local only')}
     <div class="col"><div class="card hot"><h3>${icon(20)} Chrome extension <span class="tag">MV3</span></h3>
@@ -222,7 +222,7 @@ await sw.evaluate(async ({ site, x, y }) => {
   const tab = (await chrome.tabs.query({})).find((t) => (t.url || '').startsWith(site));
   await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
   await chrome.scripting.executeScript({
-    target: { tabId: tab.id }, func: (a) => window.__chromeBridge.call('overlay', a), args: [{ x, y, click: true, agent: 'Codex', label: 'Clicks "Search flights"' }],
+    target: { tabId: tab.id }, func: (a) => window.__agentBridge.call('overlay', a), args: [{ x, y, click: true, agent: 'Codex', label: 'Clicks "Search flights"' }],
   });
 }, { site: SITE, x, y });
 await demo.waitForTimeout(140); // mid-ripple
@@ -249,7 +249,7 @@ const frame = (img, { chip, chipColor = '#f97316', tabTitle, caption }) => `<htm
     <div class="bar"><div class="dots"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
       <span class="tab">Inbox (3)</span><span class="tab">Q4 plan – Docs</span><span class="chip">${chip}</span><span class="tab on">${tabTitle}</span></div>
     <div class="url">${icon(18)}<div>skyway.example/flights</div></div>
-    <div class="info">"Chrome Bridge" started debugging this browser</div>
+    <div class="info">"AgentBridge" started debugging this browser</div>
     <img src="data:image/png;base64,${img}">
   </div>
   <div class="cap">${caption.map((c, i) => `<span><b>${i + 1}</b> ${c}</span>`).join('')}</div>
@@ -266,7 +266,7 @@ await sw.evaluate(async ({ site }) => {
   const tab = (await chrome.tabs.query({})).find((t) => (t.url || '').startsWith(site));
   await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
   await chrome.scripting.executeScript({
-    target: { tabId: tab.id }, func: (a) => window.__chromeBridge.call('attention', a),
+    target: { tabId: tab.id }, func: (a) => window.__agentBridge.call('attention', a),
     args: [{ on: true, agent: 'Claude', message: 'Log in to Skyway so I can see your saved trips, then press Done.' }],
   });
 }, { site: SITE });

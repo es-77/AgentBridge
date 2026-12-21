@@ -21,7 +21,7 @@ export const FIELDS = [
   { key: 'paused', section: 'general', type: 'bool', default: false, label: 'Pause every action',
     help: 'While on, every agent call fails until you turn it off. Same as the switch in the popup.' },
   { key: 'port', section: 'general', type: 'number', default: 8765, min: 1024, max: 65535, label: 'Port',
-    help: 'Local port of the chrome-bridge hub. Change it only if you also set BRIDGE_PORT for the server.' },
+    help: 'Local port of the agentbridge hub. Change it only if you also set BRIDGE_PORT for the server.' },
 
   // Uploads
   { key: 'uploadMaxMB', section: 'uploads', basic: true, type: 'number', default: 10, min: 1, max: 200, unit: 'MB', label: 'Largest upload',

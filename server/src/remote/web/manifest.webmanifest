@@ -1,6 +1,6 @@
 {
-  "name": "Chrome Bridge",
-  "short_name": "Chrome Bridge",
+  "name": "AgentBridge",
+  "short_name": "AgentBridge",
   "description": "Chat with your Claude Code sessions from your phone.",
   "scope": "./",
   "display": "standalone",

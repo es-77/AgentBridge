@@ -42,7 +42,7 @@ Claude Code ──MCP (claude-in-chrome)──▶ native messaging host / bridge
 Our clone (decided here, detailed in `../README.md`):
 
 ```
-Claude Code ──stdio MCP──▶ chrome-bridge server (Node) ──ws://127.0.0.1:8765 + token──▶ extension (MV3)
+Claude Code ──stdio MCP──▶ agentbridge server (Node) ──ws://127.0.0.1:8765 + token──▶ extension (MV3)
             (2nd session) ─▶ server in client mode ───────┘ first server process is the hub
 ```
 

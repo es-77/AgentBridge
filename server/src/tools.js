@@ -63,7 +63,7 @@ export const TOOL_DEFS = [
         region: { type: 'array', items: { type: 'number' }, minItems: 4, maxItems: 4, description: '[x0, y0, x1, y1] viewport region for zoom.' },
         duration: { type: 'number', minimum: 0, maximum: 10, description: 'Seconds for wait.' },
         scale: { type: 'number', minimum: 0.1, maximum: 1, description: 'Screenshot size factor (0.5 = half width and height, about a quarter of the tokens).' },
-        save_to_disk: { type: 'boolean', description: 'Also save the screenshot/zoom image under projects/chrome-bridge/screenshots/ and return the path.' },
+        save_to_disk: { type: 'boolean', description: 'Also save the screenshot/zoom image under the AgentBridge folder, in screenshots/ and return the path.' },
         action_summary: SUMMARY,
       },
       required: ['action', 'tabId'],
@@ -161,7 +161,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'file_upload',
-    description: 'Attach local files to a file input (by ref from read_page/find). Never click the file input itself (that opens a native picker). The user sets the size limit and which files are refused in the Chrome Bridge settings (by default: 10 MB per call; hidden paths such as .env and .ssh, key/certificate files, ~/Library and hard-linked files are refused). If a file is refused, tell the user and let them decide; never copy it somewhere else to get around a rule.',
+    description: 'Attach local files to a file input (by ref from read_page/find). Never click the file input itself (that opens a native picker). The user sets the size limit and which files are refused in the AgentBridge settings (by default: 10 MB per call; hidden paths such as .env and .ssh, key/certificate files, ~/Library and hard-linked files are refused). If a file is refused, tell the user and let them decide; never copy it somewhere else to get around a rule.',
     inputSchema: {
       type: 'object',
       properties: { tabId: TAB, ref: { type: 'string' }, paths: { type: 'array', items: { type: 'string' }, description: 'Absolute file paths.' } },
@@ -182,7 +182,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'gif_creator',
-    description: 'Record the session\'s browser actions as a GIF. start_recording (then take a screenshot), act, stop_recording, export (saved under projects/chrome-bridge/recordings/, path returned), clear. Frames are captured after every action while recording. The GIF shows everything visible, including logged-in data.',
+    description: 'Record the session\'s browser actions as a GIF. start_recording (then take a screenshot), act, stop_recording, export (saved under the AgentBridge folder, in recordings/, path returned), clear. Frames are captured after every action while recording. The GIF shows everything visible, including logged-in data.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -245,7 +245,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'save_pdf',
-    description: 'Save the page as a PDF under projects/chrome-bridge/pdfs/ and return its path. For receipts, reports and archiving.',
+    description: 'Save the page as a PDF under the AgentBridge folder, in pdfs/ and return its path. For receipts, reports and archiving.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -292,7 +292,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'list_connected_browsers',
-    description: 'List the Chrome browsers connected to the bridge by name (each Chrome shows its name in the Chrome Bridge popup) and which one this session uses.',
+    description: 'List the Chrome browsers connected to the bridge by name (each Chrome shows its name in the AgentBridge popup) and which one this session uses.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -324,7 +324,7 @@ const MIME = {
   '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.mp4': 'video/mp4', '.mov': 'video/quicktime',
 };
 const CREDENTIAL_EXT = /\.(pem|key|p12|pfx|keystore|jks|kdbx|ovpn|ppk)$/i;
-const SETTINGS_HINT = 'The user can change this in the Chrome Bridge settings (Uploads).';
+const SETTINGS_HINT = 'The user can change this in the AgentBridge settings (Uploads).';
 
 function checkUploadPath(p, cfg) {
   if (!path.isAbsolute(p)) throw new Error(`Use an absolute path: ${p}`);

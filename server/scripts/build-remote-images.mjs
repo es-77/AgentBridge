@@ -171,7 +171,7 @@ try {
     <h1>Your open Claude Code sessions, <b>on your phone</b><span class="new">NEW</span></h1>
     <div class="sub">The sessions already running in VS Code or a terminal. No Claude login on the phone, and a notification when Claude replies or needs your OK.</div>
     <div class="row">
-      <div class="step"><div class="cap"><span class="n">1</span><span>Switch on, scan the QR<small>in the Chrome Bridge popup</small></span></div>
+      <div class="step"><div class="cap"><span class="n">1</span><span>Switch on, scan the QR<small>in the AgentBridge popup</small></span></div>
         <div class="card"><img src="${img(shots.popup)}"></div></div>
       <div class="step"><div class="cap"><span class="n">2</span><span>See every session<small>waiting, working or idle</small></span></div>
         <div class="phone"><img src="${img(shots.list)}"></div></div>

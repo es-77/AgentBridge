@@ -1,4 +1,4 @@
-// Chrome Bridge phone app: service worker. It shows the notifications your computer sends (Web Push, encrypted for
+// AgentBridge phone app: service worker. It shows the notifications your computer sends (Web Push, encrypted for
 // this phone only), keeps the computer's newest address when it changes, and opens the right session on a tap.
 // No caching of the app itself: it always loads fresh.
 self.addEventListener('install', () => self.skipWaiting());
@@ -15,7 +15,7 @@ self.addEventListener('push', (e) => {
       for (const c of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) c.postMessage({ type: 'address', host: d.host });
     }
     // Every push shows a notification (iOS requires it).
-    await self.registration.showNotification(d.title || 'Chrome Bridge', {
+    await self.registration.showNotification(d.title || 'AgentBridge', {
       body: d.body || '', tag: d.tag || undefined, renotify: !!d.tag, icon: 'icon-192.png', badge: 'icon-192.png',
       data: { url: d.url || './' },
     });

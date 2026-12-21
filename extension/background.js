@@ -1,5 +1,5 @@
-// Chrome Bridge service worker.
-// Connects to the local chrome-bridge MCP hub over ws://127.0.0.1:<port> as soon as Chrome starts (no login:
+// AgentBridge service worker.
+// Connects to the local agentbridge MCP hub over ws://127.0.0.1:<port> as soon as Chrome starts (no login:
 // the hub trusts this extension by its fixed ID), runs the tool calls it receives in tabs inside each Claude
 // session's own tab group, and sends the results back.
 
@@ -74,7 +74,7 @@ async function connect() {
   const up = await fetch(`http://127.0.0.1:${s.port}/`, { cache: 'no-store' }).then(() => true, () => false);
   probing = false;
   if (!up) {
-    setStatus('disconnected', 'waiting for a coding agent (no chrome-bridge server running)');
+    setStatus('disconnected', 'waiting for a coding agent (no agentbridge server running)');
     clearTimeout(retryTimer);
     retryTimer = setTimeout(connect, 3000);
     return;
@@ -97,7 +97,7 @@ async function connect() {
   sock.onmessage = (ev) => onHubMessage(sock, ev.data);
   sock.onclose = (ev) => {
     if (ws === sock) ws = null;
-    setStatus('disconnected', ev.reason || 'waiting for a coding agent (no chrome-bridge server running)');
+    setStatus('disconnected', ev.reason || 'waiting for a coding agent (no agentbridge server running)');
     setTimeout(connect, 3000);
   };
   sock.onerror = () => {};
@@ -163,7 +163,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (m?.type === 'remote-start' && ownPage) {
     const ok = ws?.readyState === WebSocket.OPEN;
     if (ok) ws.send(JSON.stringify({ type: m.what === 'web' ? 'web-start' : 'remote-start' }));
-    reply({ ok, error: ok ? '' : 'Chrome Bridge is not connected to an agent session yet.' });
+    reply({ ok, error: ok ? '' : 'AgentBridge is not connected to an agent session yet.' });
   }
 });
 ensureName().then(connect);
@@ -474,7 +474,7 @@ async function sessionAlert(sessionId, prev, state, message) {
     type: 'basic', iconUrl: 'icons/icon-128.png',
     title: ask ? `${agentOf(sessionId)} is asking for permission` : `${agentOf(sessionId)} finished: your turn`,
     message: message || (ask ? 'Allow or deny it where you run it.' : 'Reply where you run it.'),
-    contextMessage: `Chrome Bridge · ${sessionName(sessionId)}`,
+    contextMessage: `AgentBridge · ${sessionName(sessionId)}`,
     requireInteraction: ask, priority: ask ? 2 : 1,
   });
   playChime();
@@ -518,7 +518,7 @@ async function waitForUser(sessionId, tabId, message, seconds) {
   // instead of vanishing for good if the user missed the first banner (macOS auto-hides Banners after seconds).
   const postNote = () => chrome.notifications?.create(`cb-wait-${tabId}`, {
     type: 'basic', iconUrl: 'icons/icon-128.png', title: `${agentOf(sessionId)} needs you`, message: message || 'Please take over in this tab.',
-    contextMessage: `Chrome Bridge · ${sessionName(sessionId)}`, buttons: [{ title: `Done, hand back to ${agentOf(sessionId)}` }, { title: 'Show the tab' }],
+    contextMessage: `AgentBridge · ${sessionName(sessionId)}`, buttons: [{ title: `Done, hand back to ${agentOf(sessionId)}` }, { title: 'Show the tab' }],
     requireInteraction: true, priority: 2,
   }).catch(() => {});
   if (s.notifyDesktop && chrome.notifications) postNote();
@@ -574,10 +574,10 @@ async function ownTab(sessionId, tabId) {
 function hostOf(url) { try { return new URL(url).hostname; } catch { return ''; } }
 
 function checkUrl(url, s) {
-  if (BLOCKED_SCHEMES.test(url)) throw new Error(`Chrome Bridge does not open ${url.split(':')[0]}: URLs.`);
+  if (BLOCKED_SCHEMES.test(url)) throw new Error(`AgentBridge does not open ${url.split(':')[0]}: URLs.`);
   const host = hostOf(url).toLowerCase();
   const hit = (s.blockedSites || []).find((d) => d && (host === d || host.endsWith('.' + d)));
-  if (hit) throw new Error(`${host} is on the blocked-sites list in Chrome Bridge. The user has to remove it in the extension popup.`);
+  if (hit) throw new Error(`${host} is on the blocked-sites list in AgentBridge. The user has to remove it in the extension popup.`);
 }
 
 function normalizeUrl(url) {
@@ -749,7 +749,7 @@ chrome.debugger.onEvent.addListener((src, method, p) => {
       // A JS dialog blocks every CDP command on the page. Close it at once: OK an alert, cancel confirm/prompt.
       const accept = p.type === 'alert' || p.type === 'beforeunload';
       cdp(tabId, 'Page.handleJavaScriptDialog', { accept }).catch(() => {});
-      pushCapped(b.console, { level: 'warning', text: `[${p.type} dialog ${accept ? 'accepted' : 'dismissed'} by Chrome Bridge] ${p.message}`, url: p.url, ts: now });
+      pushCapped(b.console, { level: 'warning', text: `[${p.type} dialog ${accept ? 'accepted' : 'dismissed'} by AgentBridge] ${p.message}`, url: p.url, ts: now });
       break;
     }
   }
@@ -762,9 +762,9 @@ async function page(tabId, fn, args, frameId = 0) {
   const run = () => chrome.scripting.executeScript({
     target,
     func: (f, a, fid) => {
-      if (!window.__chromeBridge) return { missing: true };
-      window.__chromeBridge.call('ping', { frameId: fid }); // each frame learns its id, for the parent's probe
-      return window.__chromeBridge.call(f, a);
+      if (!window.__agentBridge) return { missing: true };
+      window.__agentBridge.call('ping', { frameId: fid }); // each frame learns its id, for the parent's probe
+      return window.__agentBridge.call(f, a);
     },
     args: [fn, args || {}, frameId],
   });
@@ -877,7 +877,7 @@ const show = (tabId, args) => {
 
 // Hide the overlay for a screenshot with one CDP call; the host element is reachable from the page world.
 const overlayVisible = (tabId, on) => cdp(tabId, 'Runtime.evaluate', {
-  expression: `(() => { const h = document.querySelector('chrome-bridge-overlay'); if (h) h.style.visibility = '${on ? 'visible' : 'hidden'}'; })()`,
+  expression: `(() => { const h = document.querySelector('agent-bridge-overlay'); if (h) h.style.visibility = '${on ? 'visible' : 'hidden'}'; })()`,
 }).catch(() => {});
 
 function withTimeout(promise, ms, label) {
@@ -991,7 +991,7 @@ const mouse = (tabId, type, x, y, o = {}) => cdp(tabId, 'Input.dispatchMouseEven
 // content.js (which notes each input it receives); afterwards we ask whether any frame got it.
 async function armInput(tabId) {
   try {
-    const res = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => !!window.__chromeBridge });
+    const res = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => !!window.__agentBridge });
     const missing = res.filter((r) => !r.result).map((r) => r.frameId);
     if (missing.length) await chrome.scripting.executeScript({ target: { tabId, frameIds: missing }, files: ['content.js'] }).catch(() => {});
   } catch {}
@@ -1004,7 +1004,7 @@ async function inputVerdict(tabId, tIn) {
   try {
     const res = await chrome.scripting.executeScript({
       target: { tabId, allFrames: true },
-      func: (t) => window.__chromeBridge ? window.__chromeBridge.call('inputSince', { t }) : null,
+      func: (t) => window.__agentBridge ? window.__agentBridge.call('inputSince', { t }) : null,
       args: [since],
     });
     const vals = res.map((r) => r.result?.value ?? null);
@@ -1290,7 +1290,7 @@ const TOOLS = {
       closed: 'The user closed the tab. Stop and ask them in chat how to continue.',
       replaced: 'A newer wait_for_user call replaced this one.',
       ended: 'This session ended while waiting.',
-      stopped: 'The user stopped this session from the Chrome Bridge popup. Stop using the browser and ask them in chat.',
+      stopped: 'The user stopped this session from the AgentBridge popup. Stop using the browser and ask them in chat.',
       timeout: `No answer after ${secs} s. The user may be away; ask them in chat, or call wait_for_user again.`,
     }[how];
     return { text, tabId: how === 'closed' ? undefined : tabId };
@@ -1370,7 +1370,7 @@ const TOOLS = {
     if (pattern) { const re = new RegExp(pattern, 'i'); list = list.filter((m) => re.test(m.text) || re.test(m.level)); }
     list = list.slice(-limit);
     if (clear) b.console = [];
-    const note = fresh ? 'Chrome Bridge just attached to this tab, so earlier messages were not captured. Reload the page to capture load-time messages.\n' : '';
+    const note = fresh ? 'AgentBridge just attached to this tab, so earlier messages were not captured. Reload the page to capture load-time messages.\n' : '';
     if (!list.length) return { text: note + 'No matching console messages.' };
     return { text: note + list.map((m) => `[${m.level}] ${m.text}${m.url ? `  (${m.url})` : ''}`).join('\n') };
   },
@@ -1384,7 +1384,7 @@ const TOOLS = {
     if (urlPattern) list = list.filter((r) => r.url.includes(urlPattern));
     list = list.slice(-limit);
     if (clear) b.network.clear();
-    const note = fresh ? 'Chrome Bridge just attached to this tab, so earlier requests were not captured. Reload the page to capture them.\n' : '';
+    const note = fresh ? 'AgentBridge just attached to this tab, so earlier requests were not captured. Reload the page to capture them.\n' : '';
     if (!list.length) return { text: note + 'No matching network requests.' };
     return { text: note + list.map((r) => `${r.method} ${r.failed ? 'FAILED(' + r.failed + ')' : r.status ?? 'pending'} ${r.type} ${r.url}`).join('\n') };
   },
@@ -1603,9 +1603,9 @@ async function handleCall({ sessionId, label, agent, tool, args = {} }) {
   // Servers before v0.10 send no agent at all; only Claude Code ran those.
   const who = agent === undefined ? 'Claude' : String(agent || '').slice(0, 16);
   if (label || who) await noteSession(sessionId, { label, agent: who });
-  if (s.paused) throw new Error('Chrome Bridge is paused by the user (extension popup). Ask the user to resume it.');
+  if (s.paused) throw new Error('AgentBridge is paused by the user (extension popup). Ask the user to resume it.');
   if (tool !== 'end_session' && (await loadStopped())[sessionId]) {
-    throw new Error('The user stopped this session from the Chrome Bridge popup. Stop using the browser and ask the user in chat before doing anything else.');
+    throw new Error('The user stopped this session from the AgentBridge popup. Stop using the browser and ask the user in chat before doing anything else.');
   }
   if (tool !== 'end_session') {
     await loadGroups();

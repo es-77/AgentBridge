@@ -48,7 +48,7 @@ class WebTools extends Tools {
 
   // Every call passes here, the ones inside browser_batch too.
   async call(name, args = {}) {
-    if (!webTools(this.web).some((t) => t.name === name)) throw new Error(`${name} is not available from a web chat. The user can change that in the Chrome Bridge popup (Connect web).`);
+    if (!webTools(this.web).some((t) => t.name === name)) throw new Error(`${name} is not available from a web chat. The user can change that in the AgentBridge popup (Connect web).`);
     if (FILES[name]) {
       // Through the extension first: Pause and Stop count here too, and the popup's activity log shows what was read.
       const what = { list_files: 'Lists files', read_file: 'Reads file', search_files: 'Searches files' }[name];
@@ -182,7 +182,7 @@ export class WebChat {
     let msg;
     try { msg = JSON.parse(await body(1024 * 1024)); } catch { return refuse(400, 'Not JSON, or too large.'); }
 
-    const server = new Server({ name: 'chrome-bridge', version: '0.1.0' }, { capabilities: { tools: {} }, instructions: WEB_INSTRUCTIONS });
+    const server = new Server({ name: 'agentbridge', version: '0.1.0' }, { capabilities: { tools: {} }, instructions: WEB_INSTRUCTIONS });
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: webTools(this.web) }));
     server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
       const chat = params._meta?.['openai/session'];

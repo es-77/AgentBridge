@@ -1,11 +1,11 @@
-// One-step setup: puts everything in place for Chrome Bridge on this computer, so nothing has to be edited by hand.
+// One-step setup: puts everything in place for AgentBridge on this computer, so nothing has to be edited by hand.
 //   ./setup.sh               (macOS, Linux: from the repo root; installs the server's packages first)
 //   setup.cmd                (Windows: the same)
 //   npm run setup            (from server/, after npm install; any system)
 // Flags: --yes  also set up every other agent found (Cursor, Codex, Gemini CLI, Qoder) and install cloudflared
 //               without asking · --no-others  only Claude Code · --no-open  don't open chrome://extensions
 // Safe to run again: whatever is already right is left alone. Each config file it changes gets a backup next to it
-// (<file>.bak-chrome-bridge), and only Chrome Bridge's own entries are added or updated.
+// (<file>.bak-agentbridge), and only AgentBridge's own entries are added or updated.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -40,18 +40,21 @@ async function ask(q, dflt = false) {
   const a = (await rl.question(`  ? ${q} ${dflt ? '[Y/n]' : '[y/N]'} `)).trim().toLowerCase();
   return a ? a.startsWith('y') : dflt;
 }
+// The project's name before it became AgentBridge: setup replaces entries under it, so no agent gets the tools twice.
+const OLD = 'chrome-bridge';
 function backup(file) {
-  if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.bak-chrome-bridge`);
+  if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.bak-agentbridge`);
 }
-// Adds or updates mcpServers["chrome-bridge"] in a JSON config, keeping everything else.
+// Adds or updates mcpServers["agentbridge"] in a JSON config, keeping everything else.
 function jsonServer(file, entry) {
   let cfg = {};
   if (fs.existsSync(file)) {
     try { cfg = JSON.parse(fs.readFileSync(file, 'utf8') || '{}'); } catch { return `can't read ${file} (not plain JSON), so it was left alone. Add the entry from docs/SETUP.md by hand`; }
   }
-  if (JSON.stringify(cfg.mcpServers?.['chrome-bridge']) === JSON.stringify(entry)) return 'same';
+  if (!cfg.mcpServers?.[OLD] && JSON.stringify(cfg.mcpServers?.agentbridge) === JSON.stringify(entry)) return 'same';
   backup(file);
-  cfg.mcpServers = { ...(cfg.mcpServers || {}), 'chrome-bridge': entry };
+  cfg.mcpServers = { ...(cfg.mcpServers || {}), agentbridge: entry };
+  delete cfg.mcpServers[OLD];
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(cfg, null, 2) + '\n');
   return 'written';
@@ -62,12 +65,12 @@ const hooks = (agent) => {
     : warn(`hooks for ${agent} failed: ${(r.stderr || r.stdout).trim()}`);
 };
 
-console.log(`\x1b[1mChrome Bridge setup\x1b[0m  ${ROOT}`);
+console.log(`\x1b[1mAgentBridge setup\x1b[0m  ${ROOT}`);
 
 // ------------------------------------------------------------------ 1. the server
 title('1. Server');
 const [major] = process.versions.node.split('.').map(Number);
-if (major < 18) { warn(`Node ${process.versions.node} is too old: Chrome Bridge needs Node 18 or newer`); process.exit(1); }
+if (major < 18) { warn(`Node ${process.versions.node} is too old: AgentBridge needs Node 18 or newer`); process.exit(1); }
 if (!fs.existsSync(path.join(SERVER, 'node_modules', '@modelcontextprotocol'))) {
   console.log('  installing packages…');
   const r = run('npm', ['install', '--no-fund', '--no-audit'], { cwd: SERVER, stdio: 'inherit' });
@@ -78,17 +81,23 @@ ok(`packages installed (Node ${process.versions.node})`);
 // ------------------------------------------------------------------ 2. Claude Code
 title('2. Claude Code');
 if (has('claude')) {
-  const got = run('claude', ['mcp', 'get', 'chrome-bridge']);
+  const old = run('claude', ['mcp', 'get', OLD]).status === 0;
+  const got = run('claude', ['mcp', 'get', 'agentbridge']);
   const registered = got.status === 0;
   if (registered && got.stdout.includes(INDEX)) ok('MCP server registered (all your projects)');
   else {
-    if (registered) run('claude', ['mcp', 'remove', 'chrome-bridge', '-s', 'user']); // an older copy, somewhere else
-    const add = run('claude', ['mcp', 'add', 'chrome-bridge', '-s', 'user', '--', 'node', WIN ? quote(INDEX) : INDEX]);
+    if (registered) run('claude', ['mcp', 'remove', 'agentbridge', '-s', 'user']); // an older copy, somewhere else
+    const add = run('claude', ['mcp', 'add', 'agentbridge', '-s', 'user', '--', 'node', WIN ? quote(INDEX) : INDEX]);
+    // Only once the new one is in place.
     if (add.status === 0) ok(`MCP server ${registered ? 're-pointed to this folder' : 'registered'} (all your projects)`);
-    else warn(`couldn't register the MCP server: ${(add.stderr || add.stdout).trim()}\n    Run: claude mcp add chrome-bridge -s user -- node "${INDEX}"`);
+    else warn(`couldn't register the MCP server: ${(add.stderr || add.stdout).trim()}\n    Run: claude mcp add agentbridge -s user -- node "${INDEX}"`);
+  }
+  if (old && run('claude', ['mcp', 'get', 'agentbridge']).status === 0) {
+    if (run('claude', ['mcp', 'remove', OLD, '-s', 'user']).status === 0) ok('removed the entry under the old name, chrome-bridge');
+    else warn('the old entry chrome-bridge is still there. Run: claude mcp remove chrome-bridge');
   }
 } else if (fs.existsSync(path.join(home, '.claude'))) {
-  warn(`the claude command isn't on PATH. Register the server with:\n    claude mcp add chrome-bridge -s user -- node "${INDEX}"`);
+  warn(`the claude command isn't on PATH. Register the server with:\n    claude mcp add agentbridge -s user -- node "${INDEX}"`);
 } else skip('Claude Code not found');
 if (fs.existsSync(path.join(home, '.claude'))) {
   hooks('claude');
@@ -96,7 +105,7 @@ if (fs.existsSync(path.join(home, '.claude'))) {
   const ours = fs.readFileSync(path.join(ROOT, 'commands', 'bridge.md'), 'utf8');
   const theirs = fs.existsSync(cmdFile) ? fs.readFileSync(cmdFile, 'utf8') : null;
   if (theirs === ours) ok('/bridge command');
-  else if (theirs && !theirs.includes('chrome-bridge')) skip(`/bridge command: ${cmdFile} is someone else's command, left alone`);
+  else if (theirs && !/agentbridge|chrome-bridge/.test(theirs)) skip(`/bridge command: ${cmdFile} is someone else's command, left alone`);
   else { fs.mkdirSync(path.dirname(cmdFile), { recursive: true }); fs.writeFileSync(cmdFile, ours); ok('/bridge command (e.g. /bridge open wikipedia.org and search for Lahore)'); }
 }
 
@@ -115,11 +124,11 @@ const OTHERS = [
 function codexServer() {
   const file = path.join(home, '.codex', 'config.toml');
   let toml = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-  const block = `[mcp_servers.chrome-bridge]\ncommand = "node"\nargs = [${JSON.stringify(INDEX)}]\nenv = { BRIDGE_AGENT = "codex" }\n`
+  const block = `[mcp_servers.agentbridge]\ncommand = "node"\nargs = [${JSON.stringify(INDEX)}]\nenv = { BRIDGE_AGENT = "codex" }\n`
     + 'tool_timeout_sec = 1900   # wait_for_user can wait for you for up to 30 minutes\n';
-  const table = /^\[mcp_servers\.(?:chrome-bridge|"chrome-bridge")\][^\n]*\n(?:(?!\[)[^\n]*\n?)*/m;
+  const table = /^\[mcp_servers\.(?:agentbridge|"agentbridge"|chrome-bridge|"chrome-bridge")\][^\n]*\n(?:(?!\[)[^\n]*\n?)*/m;
   const m = toml.match(table);
-  if (m && m[0].includes(JSON.stringify(INDEX))) return 'same';
+  if (m && m[0].includes('agentbridge]') && m[0].includes(JSON.stringify(INDEX))) return 'same';
   backup(file);
   toml = m ? toml.replace(table, `${block}\n`) : `${toml}${toml && !toml.endsWith('\n') ? '\n' : ''}\n${block}`;
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -129,7 +138,7 @@ function codexServer() {
 const found = OTHERS.filter((o) => fs.existsSync(path.join(home, o.dir)));
 if (args.has('--no-others') || !found.length) skip(found.length ? 'skipped (--no-others)' : 'none found');
 for (const o of args.has('--no-others') ? [] : found) {
-  if (!(await ask(`Set up Chrome Bridge for ${o.name} too?`, false))) { skip(`${o.name}: skipped`); continue; }
+  if (!(await ask(`Set up AgentBridge for ${o.name} too?`, false))) { skip(`${o.name}: skipped`); continue; }
   const r = o.apply();
   if (r === 'same') ok(`${o.name}: MCP server already set`);
   else if (r === 'written') ok(`${o.name}: MCP server added`);
@@ -179,6 +188,6 @@ if (!args.has('--no-open')) {
 }
 
 title('Done');
-console.log(`  Start a new Claude Code session and ask: "use chrome-bridge to open wikipedia.org and search for Lahore".
+console.log(`  Start a new Claude Code session and ask: "use agentbridge to open wikipedia.org and search for Lahore".
   The popup turns green and shows Connected. For your phone, switch on Remote access in the popup.`);
 rl?.close();
