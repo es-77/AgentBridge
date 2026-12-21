@@ -23,8 +23,9 @@ const MAX_PENDING = 5;
 const HOSTS = [
   [/^(claude\.ai|claude\.com)$/, 'Claude.ai'],
   [/^(chatgpt\.com|chat\.openai\.com)$/, 'ChatGPT'],
-  [/(^|\.)google\.com$/, 'Gemini'],
+  [/(^|\.)google\.com$|^oauth-redirect\.googleusercontent\.com$/, 'Gemini'],
 ];
+const nameOf = (hostname, host = hostname) => HOSTS.find(([re]) => re.test(hostname))?.[1] || host;
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
 function redirectOk(uri) {
   try {
@@ -36,7 +37,7 @@ function redirectOk(uri) {
 // What the popup and the tab group call it. An unknown site goes by its address.
 function whoIs(redirectUri) {
   const { hostname, host } = new URL(redirectUri);
-  return { name: HOSTS.find(([re]) => re.test(hostname))?.[1] || host, host };
+  return { name: nameOf(hostname, host), host };
 }
 
 const PAGE_JS = `const m = document.querySelector('main'); const say = (t) => { document.getElementById('st').textContent = t; };
@@ -58,6 +59,8 @@ export class OAuth {
   // address; onRemoved(id) tells the connector to drop a connection's open work.
   constructor({ web, save, base, onRemoved = () => {} }) {
     Object.assign(this, { web, save, base, onRemoved });
+    // Connections from before a site was known by name.
+    for (const c of web.connections) if (c.name === c.host) c.name = nameOf(c.host);
     this.pending = new Map(); // id (known only to the sign-in page) -> request
     this.codes = new Map(); // hash of the code -> what it was given for
     this.registrations = new Map(); // ip -> { n, since }

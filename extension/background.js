@@ -451,6 +451,11 @@ chrome.notifications?.onButtonClicked.addListener(onNotifButton);
 chrome.notifications?.onClicked.addListener(async (id) => {
   const m = /^cb-wait-(\d+)$/.exec(id);
   if (m) { showTab(Number(m[1])); return; }           // CAPTCHA/login: go to the tab that needs you
+  if (id.startsWith('cb-web-')) {
+    await chrome.storage.local.set({ popupView: 'web' });
+    chrome.notifications.clear(id);
+    return chrome.action.openPopup?.().catch(() => {}); // newer Chromes only; else the user opens it
+  }
   if (id.startsWith('cb-sess-')) {                     // permission/turn-end: go to that session's tab, then clear
     await showSessionTab(id.slice('cb-sess-'.length));
     chrome.notifications.clear(id);
@@ -1578,6 +1583,17 @@ const TOOLS = {
     return { image: await capture(tabId, { scale, format }) };
   },
 
+  // A web chat is waiting for an answer in the popup (reading a folder). An empty message takes the notification away.
+  async notice({ sessionId, message }) {
+    const id = `cb-web-${sessionId}`;
+    await chrome.notifications?.clear(id);
+    if (message && chrome.notifications && (await getSettings()).notifyPermission) {
+      await chrome.notifications.create(id, { type: 'basic', iconUrl: 'icons/icon-128.png', title: `${agentOf(sessionId)} asks to read a folder`, message: String(message).slice(0, 300), requireInteraction: true, priority: 2 });
+      playChime();
+    }
+    return { text: 'ok' };
+  },
+
   // Session ended: close the blank tabs Claude opened; keep pages the user may still be reading.
   async end_session({ sessionId }) {
     for (const [tabId, w] of [...waits]) if (w.sessionId === sessionId) finishWait(tabId, 'ended');
@@ -1596,7 +1612,7 @@ const TOOLS = {
   },
 };
 
-const QUIET = new Set(['capture', 'end_session', 'wait_for_user', 'wait_for', 'downloads']); // wait_for_user logs itself when it starts
+const QUIET = new Set(['notice', 'capture', 'end_session', 'wait_for_user', 'wait_for', 'downloads']); // wait_for_user logs itself when it starts
 
 async function handleCall({ sessionId, label, agent, tool, args = {} }) {
   const s = await getSettings();

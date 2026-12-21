@@ -143,6 +143,7 @@
   .rcard .req { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px; background: #fbbf2414; border: 1px solid #fbbf2440; }
   .rcard .req .code { font: 700 20px/1 ui-monospace, Menlo, monospace; letter-spacing: 3px; color: var(--accent2); }
   .rcard .req .who { flex: 1; min-width: 0; font-size: 11.5px; color: var(--muted); }
+  .rcard .req .who b { color: var(--text); overflow-wrap: anywhere; }
   .rcard .btn { border: 1px solid var(--line); background: var(--card2); color: var(--text); font: inherit; font-size: 11.5px; font-weight: 600; padding: 5px 9px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
   .rcard .btn:hover { border-color: #ffffff30; }
   .rcard .btn.go { color: #1c0a00; border: 0; background: linear-gradient(135deg, var(--accent2), var(--accent)); }
@@ -311,7 +312,7 @@
         <div class="rhead"><div class="t"><b>What web chats may do</b><span>Applies to every app you allow</span></div></div>
         <div class="rbody">
           <div class="dev"><span class="wrap">Full control<small>JavaScript, downloads and uploads too, like Claude Code</small></span><button class="s-switch" id="wfull" role="switch" aria-label="Full control"></button></div>
-          <div class="dev"><span class="wrap">Folders they can read<small>Read only. Hidden and key files are refused</small></span></div>
+          <div class="dev"><span class="wrap">Folders they can read<small>Read only. A chat can also ask, and you allow it here</small></span></div>
           <div id="wfolders"></div>
           <form class="linkrow" id="wfolder"><input id="wpath" placeholder="/home/you/project" aria-label="Folder to share" spellcheck="false"><button class="btn">Add</button></form>
           <div class="note">What they see in their tabs and these folders goes to the chat's company. After a change here, refresh the connector in the chat app. <a href="https://github.com/es-77/AgentBridge/blob/HEAD/docs/WEB.md" target="_blank">Full guide</a></div>

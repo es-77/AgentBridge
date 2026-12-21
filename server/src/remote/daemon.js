@@ -811,7 +811,7 @@ async function status() {
     pending: [...pending.values()].map(({ id, name, code, at }) => ({ id, name, code, at })),
     devices: state.devices.map(({ id, name, approvedAt, lastSeen, push }) => ({ id, name, approvedAt, lastSeen, notifications: !!push, online: online(id) })),
     app: REMOTE_APP_URL,
-    web: { enabled: state.web.enabled, address: state.web.url, full: state.web.full, folders: state.web.folders, url: state.web.enabled && webBase() ? `${webBase()}/mcp` : '', ready: webChat.ready(), moved: !state.web.url && state.web.connections.length > 0 && !state.web.connections.some((c) => c.approvedAt > (state.web.movedAt || 0)), ...webChat.oauth.list() },
+    web: { enabled: state.web.enabled, address: state.web.url, full: state.web.full, folders: state.web.folders, asks: webChat.folderAsks(), url: state.web.enabled && webBase() ? `${webBase()}/mcp` : '', ready: webChat.ready(), moved: !state.web.url && state.web.connections.length > 0 && !state.web.connections.some((c) => c.approvedAt > (state.web.movedAt || 0)), ...webChat.oauth.list() },
   };
 }
 
@@ -866,6 +866,9 @@ const adminHttp = http.createServer(async (req, res) => {
       state.web.folders = folders; save();
       return json(res, 200, await status(), req);
     }
+    case 'POST /web/share': // the answer to a web chat's request to read a folder
+      if (!webChat.answerFolder(body.id, body.allow === true, (f) => { state.web.folders = [...new Set([...state.web.folders, f])]; save(); })) return json(res, 404, { error: 'no such request' }, req);
+      return json(res, 200, await status(), req);
     case 'POST /web/approve': case 'POST /web/deny':
       if (!webChat.oauth.answer(body.id, url.pathname === '/web/approve')) return json(res, 404, { error: 'no such request' }, req);
       return json(res, 200, await status(), req);

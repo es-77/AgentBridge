@@ -50,6 +50,8 @@ Port 8766 also serves the phone page, which stays closed while Remote access is 
   refused too. This also holds inside `browser_batch`.
 - **Full control** (popup, or `bridge web full on`) gives web chats all 25 tools, as Claude Code has. Uploads still
   come only from shared folders.
+- **Reading your files.** Give the chat a path, e.g. "read ~/projects/shop/README.md". The first time, the popup asks
+  whether it may read that project's folder; press **Allow** and the chat goes on.
 - **Shared folders** (popup, or `bridge web folder add /path/to/project`) let web chats list, read and search the files
   there, read only. Hidden files (`.env`, `.git`), key files and names such as `credentials.json` and `wp-config.php`
   are refused, but a password written inside ordinary code is not noticed. Each read shows in the popup's activity log.

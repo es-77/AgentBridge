@@ -10,27 +10,29 @@ const refused = (name) => name.startsWith('.') || SECRET.test(name);
 const MAX_FILE = 2 * 1024 * 1024;
 const MAX_CHARS = 60000;
 
+const home = (p) => String(p || '').trim().replace(/^~(?=$|[\\/])/, os.homedir());
+
 export const FILE_TOOLS = [
   {
     name: 'list_files',
-    description: 'List files in the folders on the user\'s computer that they shared with you. Without a path: the shared folders. Hidden and secret files are left out.',
-    inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'Absolute path of a folder.' }, depth: { type: 'number', minimum: 1, maximum: 4, description: 'How many levels down (default 1).' } } },
+    description: 'List files in a folder on the user\'s computer, e.g. ~/projects/shop. Without a path: the folders already shared with you. For a folder that is not shared yet, the user is asked to allow it. Hidden and secret files are left out.',
+    inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'Full path of a folder; ~ is the user\'s home folder.' }, depth: { type: 'number', minimum: 1, maximum: 4, description: 'How many levels down (default 1).' } } },
   },
   {
     name: 'read_file',
-    description: 'Read a text file inside a shared folder, with line numbers. Long files come in parts: pass offset to go on.',
-    inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'Absolute path.' }, offset: { type: 'number', description: 'First line, from 1.' }, limit: { type: 'number', description: 'Lines to read (default 1000).' } }, required: ['path'] },
+    description: 'Read a text file on the user\'s computer, e.g. ~/projects/shop/README.md, with line numbers. Use this, never a file:// page. If its folder is not shared yet, the user is asked to allow it. Long files come in parts: pass offset to go on.',
+    inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'Full path; ~ is the user\'s home folder.' }, offset: { type: 'number', description: 'First line, from 1.' }, limit: { type: 'number', description: 'Lines to read (default 1000).' } }, required: ['path'] },
   },
   {
     name: 'search_files',
     description: 'Find lines containing a text (case ignored, not a regex) in the files of a shared folder. node_modules and vendor are skipped.',
-    inputSchema: { type: 'object', properties: { query: { type: 'string' }, path: { type: 'string', description: 'Absolute path of a folder.' } }, required: ['query', 'path'] },
+    inputSchema: { type: 'object', properties: { query: { type: 'string' }, path: { type: 'string', description: 'Full path of a folder; ~ is the user\'s home folder.' } }, required: ['query', 'path'] },
   },
 ].map((t) => ({ ...t, annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } }));
 
 // A folder to share: a real one, and never the whole disk, the home folder (or anything above it), or a hidden one.
 export function sharedFolder(p) {
-  const s = String(p || '').trim().replace(/^~(?=$|[\\/])/, os.homedir());
+  const s = home(p);
   if (!path.isAbsolute(s)) throw new Error('give the full path of a folder');
   let real;
   try { real = fs.realpathSync(s); } catch { throw new Error(`no such folder: ${s}`); }
@@ -40,6 +42,21 @@ export function sharedFolder(p) {
   return real;
 }
 
+// The folder to offer the user when a web chat asks for something that isn't shared: the project (the nearest folder with
+// .git) or else the folder itself. '' when there is nothing that may be shared.
+export function folderToOffer(p) {
+  try {
+    let dir = fs.realpathSync(home(p));
+    if (!fs.statSync(dir).isDirectory()) dir = path.dirname(dir);
+    const start = sharedFolder(dir);
+    if (!inside(fs.realpathSync(os.homedir()), start)) return ''; // system folders: only the user can add those
+    for (let d = start; ; d = path.dirname(d)) {
+      try { sharedFolder(d); } catch { return start; } // reached the home folder
+      if (fs.existsSync(path.join(d, '.git'))) return d;
+    }
+  } catch { return ''; }
+}
+
 // Is p the folder itself or below it?
 function inside(folder, p) {
   const rel = path.relative(folder, p);
@@ -47,9 +64,10 @@ function inside(folder, p) {
 }
 
 // The real path (links followed) of something the web chat may read; throws otherwise.
-export function allowedPath(folders, p) {
-  const no = () => new Error(`Not shared: ${p}. ${folders.length ? `Shared folders: ${folders.join(', ')}.` : 'The user has shared no folders.'} They can add one in the AgentBridge popup (Connect web).`);
-  if (!path.isAbsolute(String(p || ''))) throw new Error('Use an absolute path.');
+export function allowedPath(folders, asked) {
+  const p = home(asked);
+  const no = () => Object.assign(new Error(`Not shared: ${p}. ${folders.length ? `Shared folders: ${folders.join(', ')}.` : 'The user has shared no folders.'} They can add one in the AgentBridge popup (Connect web).`), { notShared: true });
+  if (!path.isAbsolute(p)) throw new Error('Use an absolute path.');
   // Asked for outside: the same answer whether it exists or not.
   let real;
   try { real = fs.realpathSync(String(p)); } catch { throw folders.some((f) => inside(f, path.resolve(String(p)))) ? new Error(`No such file: ${p}`) : no(); }
@@ -80,7 +98,7 @@ async function readText(real) {
 }
 
 export async function listFiles(folders, { path: p, depth }) {
-  if (!p) return folders.length ? `Shared folders:\n${folders.join('\n')}` : 'The user has shared no folders.';
+  if (!p) return folders.length ? `Shared folders:\n${folders.join('\n')}` : 'No folder is shared yet. Call this with the path of the folder the user means (~ is their home folder); they are then asked to allow it.';
   const real = allowedPath(folders, p);
   if (!fs.statSync(real).isDirectory()) throw new Error('Not a folder. Use read_file.');
   const out = [];

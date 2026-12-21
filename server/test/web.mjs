@@ -113,6 +113,12 @@ try {
     assert(!saved.includes(provider.saved.tokens.access_token) && !saved.includes(provider.saved.tokens.refresh_token), 'a token is stored in the clear');
   });
 
+  await check('Gemini is known by the address it really uses', async () => {
+    let seen;
+    await connect(BASE, new Provider('https://oauth-redirect.googleusercontent.com/r/gemini'), async (code) => { seen = await answer('deny')(code); }).catch(() => {});
+    assert(seen.name === 'Gemini', JSON.stringify(seen));
+  });
+
   await check('an unknown site is shown by its address', async () => {
     const p = new Provider('https://claude.ai.evil.example/cb');
     let seen;
@@ -120,10 +126,10 @@ try {
     assert(seen.name === 'claude.ai.evil.example', JSON.stringify(seen));
   });
 
-  await check('20 tools: none that run code or touch files, with read-only ones marked', async () => {
+  await check('20 browser tools and 3 for reading files: none that run code or touch files, with read-only ones marked', async () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name);
-    assert(tools.length === 20, `${tools.length}: ${names}`);
+    assert(tools.length === 23, `${tools.length}: ${names}`);
     for (const n of ['javascript_tool', 'file_upload', 'gif_creator', 'save_pdf', 'downloads']) assert(!names.includes(n), n);
     assert(tools.find((t) => t.name === 'read_page').annotations.readOnlyHint === true && tools.find((t) => t.name === 'computer').annotations.readOnlyHint === false, 'annotations');
     assert(!JSON.stringify(tools).includes('"save_to_disk"'), 'save_to_disk is offered');
@@ -178,6 +184,38 @@ try {
     assert((await tool('browser_batch', { actions: [{ name: 'read_file', input: { path: out[0] } }] })).bad, 'read .env in a batch');
   });
 
+  await check('asking for a folder: the user allows it in the popup, and the waiting call goes on', async () => {
+    const repo = path.join(OUT, 'web-ask', 'shop');
+    fs.rmSync(path.dirname(repo), { recursive: true, force: true });
+    fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+    fs.mkdirSync(path.join(repo, 'docs'));
+    fs.writeFileSync(path.join(repo, 'docs', 'README.md'), 'hello from the readme');
+    const real = fs.realpathSync(repo);
+    const read = (p) => client.callTool({ name: 'read_file', arguments: { path: p } });
+    const f = path.join(repo, 'docs', 'README.md');
+    for (const a of (await web()).asks) { assert(!a.folder.startsWith('/etc'), 'a system folder was offered'); await admin('/web/share', { id: a.id, allow: false }); } // left by the checks above
+    const nav = text(await client.callTool({ name: 'navigate', arguments: { tabId: 1, url: `file://${f}` } }));
+    assert(nav.includes('read_file'), nav);
+    assert(text(await read(f)).includes('press Allow') && (await web()).asks.length === 1, 'the user was not asked');
+    const waiting = read(f); // asks again while the first request is still open: no second one
+    await sleep(150);
+    const [ask, ...more] = (await web()).asks;
+    assert(!more.length && ask.folder === real && ask.name === 'Claude.ai', JSON.stringify([ask, more]));
+    assert(calls.some((c) => c.tool === 'notice' && c.args.message.includes(real)), 'no notification');
+    await admin('/web/share', { id: ask.id, allow: true });
+    assert(text(await waiting).includes('hello from the readme'), text(await waiting));
+    // Nothing to offer: missing, home, hidden, a system file's folder is offered but Deny holds.
+    for (const p of ['~', '~/nope-xyz/README.md', path.join(repo, '..', '.hidden', 'x')]) { const r = await read(p); assert(r.isError && !(await web()).asks.length, `${p}: ${text(r)}`); }
+    fs.mkdirSync(path.join(OUT, 'web-ask', 'other'));
+    const other = path.join(OUT, 'web-ask', 'other');
+    await admin('/web/folders', { remove: real });
+    const p2 = client.callTool({ name: 'list_files', arguments: { path: repo } });
+    await sleep(150);
+    await admin('/web/share', { id: (await web()).asks[0].id, allow: false });
+    assert(text(await p2).includes('did not allow') && text(await read(f)).includes('did not allow') && !(await web()).asks.length, 'Deny did not hold');
+    assert(!(await web()).folders.includes(real) && other, 'shared after Deny');
+  });
+
   await check('Full control: all 25 tools, uploads only from shared folders; switching it off takes them back', async () => {
     await admin('/web/full', { on: true });
     assert((await client.listTools()).tools.length === 28, 'not all tools');
@@ -190,7 +228,7 @@ try {
     assert((await client.callTool({ name: 'navigate', arguments: { tabId: 1, url: 'file:///etc/hostname' } })).isError, 'file:// opened');
     await admin('/web/full', { on: false });
     await admin('/web/folders', { remove: P });
-    assert((await client.listTools()).tools.length === 20, 'still offered');
+    assert((await client.listTools()).tools.length === 23, 'still offered');
     assert((await client.callTool({ name: 'javascript_tool', arguments: { tabId: 1, text: '1' } })).isError && (await client.callTool({ name: 'read_file', arguments: { path: path.join(P, 'src', 'app.php') } })).isError, 'still works');
   });
 
