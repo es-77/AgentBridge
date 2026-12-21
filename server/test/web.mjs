@@ -279,6 +279,35 @@ try {
     assert(!(await web()).autoEdit.length, 'still on after Remove');
   });
 
+  await check('several changes: accept all, also two edits of one file; reject all; undo all', async () => {
+    const dir = path.join(OUT, 'web-many');
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir);
+    const P = fs.realpathSync(dir);
+    const at = (x) => path.join(P, x);
+    fs.writeFileSync(at('a.txt'), 'one\ntwo\nthree\n');
+    fs.writeFileSync(at('b.txt'), 'bee\n');
+    await admin('/web/folders', { add: P });
+    const edit = (f, o, n) => client.callTool({ name: 'edit_file', arguments: { path: at(f), old_text: o, new_text: n } });
+    const waiting = async (n) => { for (let i = 0; i < 40; i++) { const { changes } = await web(); if (changes.length === n) return changes.map((c) => c.id); await sleep(15); } throw new Error(`never ${n} waiting`); };
+    const ask = () => [edit('a.txt', 'one', '1'), edit('a.txt', 'three', '3'), edit('b.txt', 'bee', 'B'), client.callTool({ name: 'write_file', arguments: { path: at('c.txt'), content: 'new' } })];
+    let all = ask();
+    await admin('/web/change', { ids: await waiting(4), accept: false });
+    assert((await Promise.all(all)).every((r) => text(r).includes('rejected')) && fs.readFileSync(at('a.txt'), 'utf8') === 'one\ntwo\nthree\n' && !fs.existsSync(at('c.txt')), 'reject all');
+    all = [edit('a.txt', 'one\n', '1\n'), edit('a.txt', 'three\n', '3\n'), edit('b.txt', 'bee\n', 'B\n'), client.callTool({ name: 'write_file', arguments: { path: at('c.txt'), content: 'new!' } })];
+    const r = await admin('/web/change', { ids: await waiting(4), accept: true });
+    const said = (await Promise.all(all)).map(text);
+    assert(r.code === 200 && fs.readFileSync(at('a.txt'), 'utf8') === '1\ntwo\n3\n' && fs.readFileSync(at('b.txt'), 'utf8') === 'B\n' && fs.readFileSync(at('c.txt'), 'utf8') === 'new!', JSON.stringify([r.body.error, said]));
+    const done = (await web()).done.slice(0, 4);
+    assert(done.every((d) => d.rows.length), 'no diff kept for the list');
+    const u = await admin('/web/undo', { ids: done.map((d) => d.id) });
+    assert(u.code === 200 && fs.readFileSync(at('a.txt'), 'utf8') === 'one\ntwo\nthree\n' && fs.readFileSync(at('b.txt'), 'utf8') === 'bee\n' && !fs.existsSync(at('c.txt')), `undo all: ${u.body.error}`);
+    await admin('/web/folders', { remove: P });
+    const { SERVICE } = await import('../../extension/settings.js');
+    const { SERVICE_VERSION } = await import('../src/config.js');
+    assert(SERVICE === SERVICE_VERSION, 'the extension and the server disagree on the version');
+  });
+
   await check('the diff: far-apart changes, long files, line ends', async () => {
     const { diffRows } = await import('../src/remote/review.js');
     const lines = Array.from({ length: 60 }, (_, i) => `l${i + 1}`);

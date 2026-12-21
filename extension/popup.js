@@ -1,4 +1,4 @@
-import { DEFAULTS as SETTINGS } from './settings.js';
+import { DEFAULTS as SETTINGS, SERVICE } from './settings.js';
 import { createSettingsUI } from './settings-ui.js';
 import { autosaveStatus } from './autosave.js';
 
@@ -373,12 +373,14 @@ function commands() {
   const q = (p) => (p.startsWith('$HOME') ? `"$HOME${p.slice(5).replace(/["$`\\]/g, (c) => (win ? (c === '\\' ? c : `\`${c}`) : `\\${c}`))}"`
     : `'${p.replace(/'/g, win ? "''" : "'\\''")}'`);
   const cli = `node ${q(win ? `${dir}\\server\\src\\cli.js` : `${dir}/server/src/cli.js`)}`;
-  const setup = win ? `cd ${q(dir)}\n.\\setup.cmd` : `cd ${q(dir)} && ./setup.sh`;
   const known = !!remote?.dir;
+  const old = known && (remote.version || 1) < SERVICE;
+  const pull = old ? (win ? 'git pull\n' : 'git pull && ') : '';
+  const setup = win ? `cd ${q(dir)}\n${pull}.\\setup.cmd` : `cd ${q(dir)} && ${pull}./setup.sh`;
   return [
     { t: 'Install what it needs', run: OSES[webOs].needs, why: 'Git downloads AgentBridge, Node.js runs it, and cloudflared gives your computer its https address. Skip this step if you have them.', done: known && remote.tunnel?.provider === 'cloudflare' && remote.tunnel.status === 'on' },
-    { t: known ? 'Set up AgentBridge' : 'Download and set up AgentBridge', run: known ? setup : `git clone ${REPO} ${q(dir)}${win ? '' : ' &&'}\n${setup}`, why: 'Installs the server and connects it to the coding agents you have. Safe to run again after an update.', done: known },
-    { t: 'Start the server', run: `${cli} web on`, why: 'Runs in the background and prints your address: https://…/mcp. You can close the terminal afterwards.', done: !!remote?.web?.enabled && known },
+    { t: known ? 'Set up AgentBridge' : 'Download and set up AgentBridge', run: known ? setup : `git clone ${REPO} ${q(dir)}${win ? '' : ' &&'}\n${setup}`, why: 'Installs the server and connects it to the coding agents you have. Safe to run again after an update.', done: known && !old },
+    { t: 'Start the server', run: `${cli} web on`, why: 'Runs in the background and prints your address: https://…/mcp. You can close the terminal afterwards.', done: !!remote?.web?.enabled && known && !old },
     { t: 'Start it with the computer', run: `${cli} autostart on`, why: 'Without this you start it again after every restart. To undo it, use off instead of on.', done: !!remote?.autostart },
   ];
 }
@@ -387,9 +389,9 @@ function renderServer() {
   if (!webOs) return;
   if (remote?.dir && remote.dir !== webDir) { webDir = remote.dir; chrome.storage.local.set({ webDir }); }
   const sub = $('srvsub');
-  const old = remote && !remote.dir;
+  const old = remote && (remote.version || 1) < SERVICE;
   sub.className = remote && !old ? 'ok' : 'wait';
-  sub.textContent = !remote ? 'Not running · open for the commands' : old ? 'Running an older version · run step 3 to update it' : remote.autostart ? 'Running · starts with the computer' : 'Running · does not start by itself after a restart';
+  sub.textContent = !remote ? 'Not running · open for the commands' : old ? 'Running an older version · run steps 2 and 3 to update it' : remote.autostart ? 'Running · starts with the computer' : 'Running · does not start by itself after a restart';
   if (!srvOpened) { srvOpened = true; $('wserver').open = !remote || !!old; }
   for (const b of $('wos').children) { b.classList.toggle('on', b.dataset.os === webOs); b.setAttribute('aria-pressed', String(b.dataset.os === webOs)); }
   $('wterm').textContent = OSES[webOs].term;

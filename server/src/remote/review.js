@@ -72,7 +72,7 @@ export class Review {
     let c = this.items.get(key);
     if (!c) {
       const plan = await planChange(this.web.folders, tool, args); // throws when it can't be done, or isn't shared
-      c = { id: crypto.randomBytes(9).toString('base64url'), key, who, plan, at: Date.now(), state: 'waiting', ...diffRows(plan.before, plan.after) };
+      c = { id: crypto.randomBytes(9).toString('base64url'), key, who, tool, args, plan, at: Date.now(), state: 'waiting', ...diffRows(plan.before, plan.after) };
       c.answered = new Promise((r) => { c.answer = r; });
       if (this.web.autoEdit.includes(plan.root)) this.settle(c, true);
       else if ([...this.items.values()].filter((x) => x.state === 'waiting').length >= 10) throw new Error('Ten changes already wait for the user. Ask them to answer those first.');
@@ -94,14 +94,41 @@ export class Review {
     if (accept) {
       try {
         c.result = applyChange(this.web.folders, c.plan);
-        this.done.unshift({ id: c.id, who: c.who, at: Date.now(), plan: c.plan, added: c.added, removed: c.removed, undone: false });
-        this.done.length = Math.min(this.done.length, 20);
+        this.done.unshift({ id: c.id, who: c.who, at: Date.now(), plan: c.plan, added: c.added, removed: c.removed, rows: c.rows, hidden: c.hidden, undone: false });
+        this.done.length = Math.min(this.done.length, 50);
+        this.refresh(c.plan.real);
       } catch (e) { c.error = `The change was accepted but could not be made: ${e.message}`; }
     }
     c.state = accept ? 'yes' : 'no';
     c.at = Date.now();
     c.answer();
     return c.error || '';
+  }
+
+  // Another accepted change (or an undo) altered this file: work out the waiting edits again, so several edits of one file
+  // can all be accepted and each diff shows the file as it is now. Not write_file: that would drop the other change.
+  refresh(real) {
+    for (const c of this.items.values()) {
+      if (c.state !== 'waiting' || c.plan.real !== real || c.tool !== 'edit_file') continue;
+      // On an error the old plan stays, and accepting it says why it can't be made.
+      planChange(this.web.folders, c.tool, c.args).then((plan) => { if (c.state === 'waiting') Object.assign(c, { plan }, diffRows(plan.before, plan.after)); }, () => {});
+    }
+  }
+
+  // Several at once, in the order they were asked. Only the ids the user saw, never one that came in just now.
+  async decideAll(ids, accept) {
+    const bad = [];
+    for (const id of ids) {
+      const c = [...this.items.values()].find((x) => x.id === id);
+      const e = this.decide(id, accept, false);
+      if (e) bad.push(`${c ? c.plan.real : 'A change'}: ${e}`);
+      if (accept) await new Promise((r) => setTimeout(r, 20)); // let refresh() finish for the same file
+    }
+    return bad.join('\n');
+  }
+  // Newest first, so several changes of one file come off in the right order.
+  undoAll(ids) {
+    return this.done.filter((d) => ids.includes(d.id) && !d.undone).map((d) => [d, this.undo(d.id)]).filter(([, e]) => e).map(([d, e]) => `${d.plan.real}: ${e}`).join('\n');
   }
 
   // The user's answer. always: also accept everything else in this folder from now on. '' when all went well.
@@ -118,6 +145,7 @@ export class Review {
     if (!d) return 'no such change';
     try { undoChange(this.web.folders, d.plan); } catch (e) { return e.message; }
     d.undone = true;
+    this.refresh(d.plan.real);
     return '';
   }
 
@@ -125,7 +153,7 @@ export class Review {
     this.clean();
     return {
       changes: [...this.items.values()].filter((c) => c.state === 'waiting').map((c) => ({ id: c.id, name: c.who, path: c.plan.real, folder: c.plan.root, isNew: c.plan.before === null, rows: c.rows, added: c.added, removed: c.removed, hidden: c.hidden })),
-      done: this.done.map((d) => ({ id: d.id, name: d.who, path: d.plan.real, folder: d.plan.root, isNew: d.plan.before === null, at: d.at, added: d.added, removed: d.removed, undone: d.undone })),
+      done: this.done.map((d) => ({ id: d.id, name: d.who, path: d.plan.real, folder: d.plan.root, isNew: d.plan.before === null, at: d.at, added: d.added, removed: d.removed, undone: d.undone, rows: d.rows.slice(0, 120), hidden: d.hidden + d.rows.slice(120).filter((r) => r[0] === '+' || r[0] === '-').length })),
     };
   }
 }

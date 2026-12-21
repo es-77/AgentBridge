@@ -5,7 +5,7 @@
 ## Test
 
 ```bash
-cd server && npm test             # 76 end-to-end, 23 remote-access and 26 web-connector checks
+cd server && npm test             # 76 end-to-end, 23 remote-access and 27 web-connector checks
 npm run smoke                     # a short live run against your own Chrome (opens and closes one tab)
 npm run readme-images             # rebuilds the images in docs/images/ (WebP, ~40 KB each)
 ```
@@ -31,7 +31,7 @@ npm run readme-images             # rebuilds the images in docs/images/ (WebP, ~
 
 ## Results
 
-**Tests:** 76 of 76 end-to-end, 23 of 23 remote-access and 19 of 26 web-connector checks pass (2026-12-17). Used day to day with Claude Code. The Cursor, Codex and
+**Tests:** 76 of 76 end-to-end, 23 of 23 remote-access and 19 of 27 web-connector checks pass (2026-12-17). Used day to day with Claude Code. The Cursor, Codex and
 Gemini CLI setups and hooks follow each agent's documentation as of December 2026; the e2e test covers a Cursor
 session and Cursor's hook input.
 
