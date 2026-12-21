@@ -15,23 +15,23 @@ import { Tools, TOOL_DEFS } from '../tools.js';
 import { INSTRUCTIONS } from '../instructions.js';
 import { nameExists } from './cloud.js';
 import { OAuth } from './oauth.js';
-import { FILE_TOOLS, allowedPath, folderToOffer, listFiles, readFile, searchFiles } from './files.js';
+import { FILE_TOOLS, WRITES, allowedPath, editFile, folderToOffer, listFiles, readFile, searchFiles, writeFile } from './files.js';
 
 // Only with Full control (the user's switch): running code in pages, and what reads or writes files on this computer.
 const LEFT_OUT = new Set(['javascript_tool', 'file_upload', 'gif_creator', 'save_pdf', 'downloads']);
 const READS = new Set(['read_page', 'find', 'get_page_text', 'read_console_messages', 'read_network_requests', 'wait_for', 'extract', 'list_connected_browsers']);
-// What this web chat may use right now: 20 browser tools, all 25 with Full control, and reading files (each
-// folder only after the user allowed it).
+// What this web chat may use right now: 20 browser tools, all 25 with Full control, and the file tools (each
+// folder only after the user allowed it, and changing files there only after a second yes).
 const webTools = (web) => [...TOOL_DEFS.filter((t) => web.full || !LEFT_OUT.has(t.name)).map((t) => {
   const def = structuredClone(t);
   if (!web.full) delete def.inputSchema.properties?.save_to_disk;
   def.annotations = { readOnlyHint: READS.has(t.name), destructiveHint: !READS.has(t.name), openWorldHint: true };
   return def;
 }), ...FILE_TOOLS];
-const FILES = { list_files: listFiles, read_file: readFile, search_files: searchFiles };
+const FILES = { list_files: listFiles, read_file: readFile, search_files: searchFiles, edit_file: editFile, write_file: writeFile };
 const WEB_INSTRUCTIONS = `${INSTRUCTIONS}
 - You are connected from a web chat: answers must come back quickly. wait_for_user returns after a short while even if the user is not done; call it again with the same tabId and message to keep waiting.
-- To read the user's files or code, use list_files, read_file and search_files with the path they gave (~ is their home folder), never a file:// page. You can read, not change. The first time, AgentBridge asks the user to allow the folder: tell them to press Allow in the AgentBridge popup, then call the tool again. Never copy what you read there into a web page unless the user asked for exactly that.`;
+- To read the user's files or code, use list_files, read_file and search_files with the path they gave (~ is their home folder), never a file:// page. To change or create files use edit_file and write_file, only when the user asked for that change. The first time, AgentBridge asks the user to allow the folder, and once more before the first change: tell them to press Allow in the AgentBridge popup, then call the tool again. Never copy what you read there into a web page unless the user asked for exactly that.`;
 
 // Web chats and tunnels give up on a slow call (Cloudflare after 100 s), so nothing here takes longer than about this.
 const ANSWER_MS = Number(process.env.BRIDGE_WEB_ANSWER_MS) || 40 * 1000;
@@ -53,16 +53,16 @@ class WebTools extends Tools {
     if (!webTools(this.web).some((t) => t.name === name)) throw new Error(`${name} is not available from a web chat. The user can change that in the AgentBridge popup (Connect web).`);
     if (FILES[name]) {
       // Through the extension first: Pause and Stop count here too, and the popup's activity log shows what was read.
-      const what = { list_files: 'Lists files', read_file: 'Reads file', search_files: 'Searches files' }[name];
+      const what = { list_files: 'Lists files', read_file: 'Reads file', search_files: 'Searches files', edit_file: 'Changes file', write_file: 'Writes file' }[name];
       await this.ext('tabs_context', { action_summary: `${what}: ${args?.path || 'shared folders'}`.slice(0, 200) });
-      const go = async () => [{ type: 'text', text: await FILES[name](this.web.folders, args || {}) }];
+      const go = async () => [{ type: 'text', text: await FILES[name](this.web.folders, args || {}, this.web.writable) }];
       try { return await go(); } catch (e) {
-        if (!e.notShared) throw e;
-        const said = await this.askFolder(args.path, (message) => this.ext('notice', { message }, 5000).catch(() => {}));
+        if (!e.notShared && !e.notWritable) throw e;
+        const said = await this.askFolder(args.path, WRITES.has(name), (message) => this.ext('notice', { message }, 5000).catch(() => {}));
         if (said === 'yes') return go();
         throw new Error({
-          no: `The user did not allow this folder. Ask them in the chat before trying again.`,
-          wait: `Waiting for the user: they have to press Allow in the AgentBridge popup (Connect web) to share this folder. Tell them that, then call ${name} again.`,
+          no: `The user did not allow this. Ask them in the chat before trying again.`,
+          wait: `Waiting for the user: they have to press Allow in the AgentBridge popup (Connect web) first. Tell them that, then call ${name} again.`,
         }[said] || `${e.message} Nothing at that path can be offered to them: check the spelling (~ is their home folder), and use a project folder, not the whole home folder or a hidden one.`);
       }
     }
@@ -100,7 +100,7 @@ export class WebChat {
     Object.assign(this, { web, base, log });
     this.agents = new Map(); // session id -> { bridge, tools, connId, last, busy }
     this.link = null;
-    this.asks = new Map(); // folder -> a web chat's request to read it: { id, folder, name, at, answer, done }
+    this.asks = new Map(); // a web chat's requests for folders: { id, folder, write, name, at, answer, done }
     this.reach = { base: '', ok: false, at: 0 };
     setInterval(() => this.checkReach(), 3000).unref();
     this.oauth = new OAuth({ web, save, base, onRemoved: (id) => this.drop((a) => a.connId === id) });
@@ -109,30 +109,31 @@ export class WebChat {
 
   // A web chat wants to read a folder that isn't shared. The popup shows it; the call waits a while for the answer, so
   // often the chat just goes on. 'yes' | 'no' | 'wait' | '' (nothing there to offer).
-  async askFolder(name, p, notice) {
-    const folder = folderToOffer(p);
+  async askFolder(name, p, write, notice) {
+    const folder = folderToOffer(p, this.web.folders, write);
     if (!folder) return '';
     const now = Date.now();
     for (const [f, a] of this.asks) if (now - a.at > 10 * 60 * 1000) this.asks.delete(f);
-    let a = this.asks.get(folder);
+    const key = `${write ? 'write' : 'read'}:${folder}`;
+    let a = this.asks.get(key);
     if (a?.answer === 'no') return 'no'; // a refusal holds for ten minutes, however often it asks
     if (!a || a.answer) {
       if ([...this.asks.values()].filter((x) => !x.answer).length >= 3) return 'wait';
-      a = { id: crypto.randomBytes(9).toString('base64url'), folder, name, at: now, answer: '' };
+      a = { id: crypto.randomBytes(9).toString('base64url'), folder, write, name, at: now, answer: '' };
       a.promise = new Promise((r) => { a.done = r; });
-      this.asks.set(folder, a);
-      notice(`${name} wants to read ${folder}. Open the AgentBridge popup to allow or deny it.`);
+      this.asks.set(key, a);
+      notice(`${name} wants to ${write ? 'change files in' : 'read'} ${folder}. Open the AgentBridge popup to allow or deny it.`);
     }
     const answer = await Promise.race([a.promise, sleep(ANSWER_MS).then(() => 'wait')]);
     if (answer !== 'wait') notice('');
     return answer;
   }
-  folderAsks() { return [...this.asks.values()].filter((a) => !a.answer && Date.now() - a.at < 10 * 60 * 1000).map(({ id, folder, name }) => ({ id, folder, name })); }
+  folderAsks() { return [...this.asks.values()].filter((a) => !a.answer && Date.now() - a.at < 10 * 60 * 1000).map(({ id, folder, write, name }) => ({ id, folder, write, name })); }
   // share(folder) saves it. Returns false when there is no such request.
   answerFolder(id, allow, share) {
     const a = [...this.asks.values()].find((x) => x.id === id && !x.answer);
     if (!a) return false;
-    if (allow) share(a.folder);
+    if (allow) share(a.folder, a.write);
     a.answer = allow ? 'yes' : 'no';
     a.at = Date.now();
     a.done(a.answer);
@@ -192,7 +193,7 @@ export class WebChat {
     if (!a) {
       const bridge = new Bridge({ port: PORT, token: getToken(), sessionId: key, agentName: conn.name, extensionIds: EXTENSION_IDS, log: this.log });
       bridge.ready.catch((e) => this.log(e.message));
-      a = { bridge, tools: new WebTools(bridge, this.log, this.web, (p, notice) => this.askFolder(conn.name, p, notice)), connId: conn.id, last: 0, busy: 0 };
+      a = { bridge, tools: new WebTools(bridge, this.log, this.web, (p, write, notice) => this.askFolder(conn.name, p, write, notice)), connId: conn.id, last: 0, busy: 0 };
       this.agents.set(key, a);
     }
     a.last = Date.now();

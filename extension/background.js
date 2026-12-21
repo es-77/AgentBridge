@@ -1588,7 +1588,7 @@ const TOOLS = {
     const id = `cb-web-${sessionId}`;
     await chrome.notifications?.clear(id);
     if (message && chrome.notifications && (await getSettings()).notifyPermission) {
-      await chrome.notifications.create(id, { type: 'basic', iconUrl: 'icons/icon-128.png', title: `${agentOf(sessionId)} asks to read a folder`, message: String(message).slice(0, 300), requireInteraction: true, priority: 2 });
+      await chrome.notifications.create(id, { type: 'basic', iconUrl: 'icons/icon-128.png', title: `${agentOf(sessionId)} asks for a folder`, message: String(message).slice(0, 300), requireInteraction: true, priority: 2 });
       playChime();
     }
     return { text: 'ok' };

@@ -1,5 +1,5 @@
-// Reading this computer's files from a web chat: read only, and only inside folders the user added in the popup or with
-// `bridge web folder add`. Hidden files (.env, .git, .ssh) and files that usually hold passwords or keys are refused.
+// This computer's files for a web chat: reading inside folders the user shared, and changing them only in folders where
+// the user allowed that too (each change keeps a backup; nothing can be deleted). Hidden files (.env, .git, .ssh) and files that usually hold passwords or keys are refused.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,6 +12,7 @@ const MAX_CHARS = 60000;
 
 const home = (p) => String(p || '').trim().replace(/^~(?=$|[\\/])/, os.homedir());
 
+export const WRITES = new Set(['edit_file', 'write_file']);
 export const FILE_TOOLS = [
   {
     name: 'list_files',
@@ -28,7 +29,17 @@ export const FILE_TOOLS = [
     description: 'Find lines containing a text (case ignored, not a regex) in the files of a shared folder. node_modules and vendor are skipped.',
     inputSchema: { type: 'object', properties: { query: { type: 'string' }, path: { type: 'string', description: 'Full path of a folder; ~ is the user\'s home folder.' } }, required: ['query', 'path'] },
   },
-].map((t) => ({ ...t, annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } }));
+  {
+    name: 'edit_file',
+    description: 'Change part of a text file on the user\'s computer: replaces old_text with new_text. Read the file first; old_text must match it exactly (without the line numbers) and occur once, unless replace_all is true. To add a line, replace a neighbouring line with itself plus the new one. The user is asked to allow changes the first time.',
+    inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'Full path; ~ is the user\'s home folder.' }, old_text: { type: 'string' }, new_text: { type: 'string', description: 'Empty to remove old_text.' }, replace_all: { type: 'boolean' } }, required: ['path', 'old_text', 'new_text'] },
+  },
+  {
+    name: 'write_file',
+    description: 'Create a text file on the user\'s computer (missing folders are made). For a file that exists use edit_file; overwrite: true replaces all of its content. The user is asked to allow changes the first time.',
+    inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'Full path; ~ is the user\'s home folder.' }, content: { type: 'string' }, overwrite: { type: 'boolean' } }, required: ['path', 'content'] },
+  },
+].map((t) => { const w = WRITES.has(t.name); return { ...t, annotations: { readOnlyHint: !w, destructiveHint: w, openWorldHint: false } }; });
 
 // A folder to share: a real one, and never the whole disk, the home folder (or anything above it), or a hidden one.
 export function sharedFolder(p) {
@@ -44,9 +55,13 @@ export function sharedFolder(p) {
 
 // The folder to offer the user when a web chat asks for something that isn't shared: the project (the nearest folder with
 // .git) or else the folder itself. '' when there is nothing that may be shared.
-export function folderToOffer(p) {
+export function folderToOffer(p, folders = [], write = false) {
   try {
-    let dir = fs.realpathSync(home(p));
+    let at = path.resolve(home(p));
+    while (write && !fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at); // a file still to be made
+    let dir = fs.realpathSync(at);
+    const shared = folders.find((f) => inside(f, dir));
+    if (shared) return shared; // never more than what is shared already
     if (!fs.statSync(dir).isDirectory()) dir = path.dirname(dir);
     const start = sharedFolder(dir);
     if (!inside(fs.realpathSync(os.homedir()), start)) return ''; // system folders: only the user can add those
@@ -75,6 +90,80 @@ export function allowedPath(folders, asked) {
   if (!root) throw no();
   if (path.relative(root, real).split(path.sep).some((x) => x && refused(x))) throw new Error(`Refused: ${p} is hidden or usually holds passwords or keys. Web chats never get those.`);
   return real;
+}
+
+// The real path of a file the web chat may change or make; throws otherwise (notWritable: the user can still allow it).
+function writablePath(folders, writable, asked) {
+  const p = path.resolve(home(asked));
+  if (!path.isAbsolute(home(asked))) throw new Error('Use an absolute path.');
+  const no = () => Object.assign(new Error(`Changes are not allowed there: ${asked}.`), { notWritable: true });
+  let at = p;
+  const missing = [];
+  while (!fs.existsSync(at)) {
+    // A link to nowhere: writing would follow it to a place that was never checked.
+    if (fs.lstatSync(at, { throwIfNoEntry: false })) throw new Error(`Refused: ${asked} is a broken link.`);
+    if (path.dirname(at) === at) throw no();
+    missing.unshift(path.basename(at));
+    at = path.dirname(at);
+  }
+  let real;
+  try { real = allowedPath(folders, at); } catch (e) { throw e.notShared ? no() : e; }
+  if (missing.some(refused)) throw new Error(`Refused: ${asked} is hidden or usually holds passwords or keys. Web chats never get those.`);
+  if (!writable.some((f) => inside(f, real))) throw no();
+  if (missing.length && !fs.statSync(real).isDirectory()) throw new Error(`Not a folder: ${real}`);
+  if (!missing.length) {
+    const st = fs.statSync(real);
+    if (!st.isFile()) throw new Error('That is a folder, not a file.');
+    if (st.nlink > 1) throw new Error('Refused: this file is shared with other places on the disk (hard links).');
+  }
+  return path.join(real, ...missing);
+}
+
+// The file as it was, kept for 30 days under ~/.agentbridge/backups/<time>/<its path>.
+function keepBackup(real) {
+  const root = path.join(process.env.AGENTBRIDGE_DATA || path.join(os.homedir(), '.agentbridge'), 'backups');
+  const file = path.join(root, new Date().toISOString().replace(/[:.]/g, '-'), real.replace(/^([A-Za-z]):/, '$1'));
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  fs.copyFileSync(real, file);
+  for (const d of fs.readdirSync(root)) {
+    const t = Date.parse(d.replace(/^(\d{4}-\d\d-\d\dT\d\d)-(\d\d)-(\d\d)-(\d+Z)$/, '$1:$2:$3.$4'));
+    if (Date.now() - t > 30 * 24 * 3600 * 1000) fs.rmSync(path.join(root, d), { recursive: true, force: true });
+  }
+  return file;
+}
+
+export async function editFile(folders, { path: p, old_text: from, new_text: to, replace_all: all }, writable = []) {
+  const real = writablePath(folders, writable, p);
+  if (!fs.existsSync(real)) throw new Error(`No such file: ${p}. Use write_file to create it.`);
+  const text = await readText(real);
+  if (!Buffer.from(text).equals(fs.readFileSync(real))) throw new Error('Not a UTF-8 text file, so it was left alone.');
+  if (typeof from !== 'string' || !from || typeof to !== 'string') throw new Error('old_text and new_text are required.');
+  const nl = (s) => (text.includes('\r\n') ? s.replace(/\r?\n/g, '\r\n') : s); // keep the file's own line ends
+  const parts = text.split(nl(from));
+  const n = parts.length - 1;
+  if (!n) throw new Error('old_text is not in the file. Read it again and copy the text exactly, without line numbers.');
+  if (n > 1 && !all) throw new Error(`old_text occurs ${n} times. Give more of the text around it, or replace_all: true.`);
+  const next = parts.join(nl(to));
+  if (next === text) throw new Error('old_text and new_text are the same; nothing to change.');
+  const kept = keepBackup(real);
+  await fs.promises.writeFile(real, next);
+  const line = parts[0].split('\n').length;
+  const now = next.split(/\r?\n/).slice(Math.max(0, line - 3), line + to.split('\n').length + 2).map((l, i) => `${Math.max(1, line - 2) + i}\t${l.slice(0, 300)}`).slice(0, 40).join('\n');
+  return `Changed ${real} (${n} place${n === 1 ? '' : 's'}). It now reads:\n${now}\nThe version before is kept in ${kept}`;
+}
+
+export async function writeFile(folders, { path: p, content, overwrite }, writable = []) {
+  const real = writablePath(folders, writable, p);
+  if (typeof content !== 'string') throw new Error('content is required.');
+  if (Buffer.byteLength(content) > MAX_FILE) throw new Error('Too big (2 MB at most).');
+  let kept = '';
+  if (fs.existsSync(real)) {
+    if (!overwrite) throw new Error('This file exists. Use edit_file to change part of it, or overwrite: true to replace everything in it.');
+    kept = keepBackup(real);
+  }
+  fs.mkdirSync(path.dirname(real), { recursive: true });
+  await fs.promises.writeFile(real, content, { flag: kept ? 'w' : 'wx' });
+  return kept ? `Replaced ${real}. The version before is kept in ${kept}` : `Created ${real}`;
 }
 
 async function* walk(dir, depth) {

@@ -221,7 +221,7 @@ export class OAuth {
     const id = rnd();
     this.pending.set(id, { key: rnd(9), name, host, code, ip, clientId: client.id, redirectUri, challenge, state: q.get('state') || '', at: Date.now(), to: '' });
     return this.page(res, 200, `Connect ${name} to your Chrome?`,
-      `<p>It will be able to see and use websites in the Chrome on your computer, with your logins.${this.web.full ? ' <b>Full control is on:</b> it can also run code in pages.' : ''}${this.web.folders.length ? ` It can read the ${this.web.folders.length} folder${this.web.folders.length === 1 ? '' : 's'} you shared.` : ''}</p><div class="code">${code}</div><p>On that computer, open the <b>AgentBridge</b> popup and press <b>Allow</b> next to this same code.</p><p>Returns to <b>${esc(host)}</b></p><p id="st">Waiting for you…</p>`, id);
+      `<p>It will be able to see and use websites in the Chrome on your computer, with your logins.${this.web.full ? ' <b>Full control is on:</b> it can also run code in pages.' : ''}${this.web.folders.length ? ` It can read the ${this.web.folders.length} folder${this.web.folders.length === 1 ? '' : 's'} you shared${this.web.writable.length ? `, and change files in ${this.web.writable.length}` : ''}.` : ''}</p><div class="code">${code}</div><p>On that computer, open the <b>AgentBridge</b> popup and press <b>Allow</b> next to this same code.</p><p>Returns to <b>${esc(host)}</b></p><p id="st">Waiting for you…</p>`, id);
   }
 
   token(req, b, json, err) {
