@@ -778,11 +778,23 @@ await check('popup: the Connect web tab sets the connector up, and a web chat al
     side.on('pageerror', (e) => errors.push(e.message));
     await side.setViewportSize({ width: 380, height: 700 });
     await side.goto(`chrome-extension://${id}/panel.html`);
-    await side.locator('.row', { hasText: 'README.md' }).waitFor({ timeout: 4000 });
+    await side.locator('#done .card', { hasText: 'README.md' }).waitFor({ timeout: 4000 });
     await side.screenshot({ path: path.join(OUT, 'panel-done.png') });
-    await side.locator('.row button').first().click();
-    await side.locator('.row.undone').waitFor({ timeout: 4000 });
+    await side.locator('#done .card button').first().click();
+    await side.locator('.undone').waitFor({ timeout: 4000 });
     assert(fs.readFileSync(path.join(askDir, 'README.md'), 'utf8') === 'asked and allowed', 'Undo');
+    // Two files at once, with the sidebar open: Accept all, then Undo all.
+    const both = ['one.txt', 'two.txt'].map((f) => chat.callTool({ name: 'write_file', arguments: { path: path.join(askDir, f), content: `hello ${f}\n` } }));
+    await side.locator('.bulk', { hasText: '2 changes in 2 files' }).waitFor({ timeout: 6000 });
+    await side.locator('.bulk .yes:enabled').waitFor({ timeout: 3000 });
+    await side.screenshot({ path: path.join(OUT, 'panel-many.png') });
+    await side.click('.bulk .yes');
+    assert((await Promise.all(both)).every((r) => text(r).includes('Created')) && fs.existsSync(path.join(askDir, 'two.txt')), 'Accept all');
+    await side.locator('#done button', { hasText: 'Undo all 2' }).click();
+    assert(await soon(async () => !fs.existsSync(path.join(askDir, 'one.txt')) && !fs.existsSync(path.join(askDir, 'two.txt')), 3000), 'Undo all');
+    // A server from before an update: the panel says so instead of "Nothing needs you".
+    await side.route('**/status', async (route) => { const x = await route.fetch(); await route.fulfill({ response: x, json: { ...(await x.json()), version: 4 } }); });
+    await side.locator('.card.wait', { hasText: 'older than this extension' }).waitFor({ timeout: 4000 });
     await side.close();
     await pg.locator('#wfolders .btn', { hasText: 'Asks first' }).waitFor({ timeout: 4000 });
     fs.rmSync(askDir, { recursive: true, force: true });

@@ -87,6 +87,10 @@ export const FIELDS = [
     help: 'One domain per line. Subdomains are blocked too. chrome://, extension and javascript: URLs are always refused.' },
 ];
 
+// The server version this extension needs (server/src/config.js SERVICE_VERSION). An older one still runs after an update
+// until it is started again; the popup and the panel then say so.
+export const SERVICE = 6;
+
 export const DEFAULTS = Object.fromEntries(FIELDS.map((f) => [f.key, f.default]));
 
 // Keep a stored value inside its field's limits.

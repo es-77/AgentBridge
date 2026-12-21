@@ -1,7 +1,7 @@
 // The approval panel: what a web chat is waiting for, with Accept and Reject, and the latest changes with Undo.
 // It is Chrome's sidebar when the user keeps it open, and otherwise a small window that opens by itself (background.js).
 // Always the extension's own page, never drawn into a site: a page, or the agent clicking in one, can't press Accept.
-import { DEFAULTS } from './settings.js';
+import { DEFAULTS, SERVICE } from './settings.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -10,6 +10,7 @@ const ARM_MS = 700; // a request that just appeared can't be answered by a click
 const seen = new Map(); // request id -> when it first showed
 let last = '';
 let acted = false;
+let old = ''; // the folder of a server that is older than this extension
 let timer = 0;
 
 async function call(route, body = {}) {
@@ -54,6 +55,20 @@ function draw(w) {
   document.title = items.length ? `(${items.length}) AgentBridge` : 'AgentBridge';
   if (AUTO && !items.length && acted) return setTimeout(() => close(), 900); // answered: get out of the way
   const cards = [];
+  if (w && old) {
+    const cmd = `cd "${old}" && git pull && node server/src/cli.js web on`;
+    const copy = el('button', { className: 'small', textContent: 'Copy the command' });
+    copy.onclick = async () => { await navigator.clipboard.writeText(cmd); copy.textContent = 'Copied'; };
+    cards.push(el('div', { className: 'card wait' }, el('p', {}, el('b', { textContent: 'The server is older than this extension.' }), ' Until you update it, file changes may be made without asking you here. Run this in a terminal:'), el('div', { className: 'diff cmd', textContent: cmd }), el('div', { className: 'acts' }, copy)));
+  }
+  const many = w?.changes || [];
+  if (many.length > 1) {
+    const ids = many.map((c) => c.id);
+    const newest = ids.reduce((a, b) => (seen.get(b) > seen.get(a) ? b : a));
+    const files = new Set(many.map((c) => c.path)).size;
+    cards.push(el('div', { className: 'card wait bulk' }, el('p', {}, el('b', { textContent: `${many.length} changes in ${files} file${files === 1 ? '' : 's'} ` }), stat({ added: many.reduce((n, c) => n + c.added, 0), removed: many.reduce((n, c) => n + c.removed, 0) })),
+      el('div', { className: 'acts' }, button('Accept all', 'yes', newest, '/web/change', { ids, accept: true }), button('Reject all', 'no', newest, '/web/change', { ids, accept: false }))));
+  }
   for (const p of w?.pending || []) {
     cards.push(el('div', { className: 'card wait' }, el('p', {}, el('b', { textContent: `${p.name === p.host ? p.host : `${p.name} (${p.host})`}` }), ' wants to use this Chrome. Allow it only if you started this and its page shows the same code:'),
       el('div', { className: 'code', textContent: p.code }),
@@ -70,18 +85,24 @@ function draw(w) {
       el('div', { className: 'acts' }, button('Accept', 'yes', c.id, '/web/change', { id: c.id, accept: true }), button('Reject', 'no', c.id, '/web/change', { id: c.id, accept: false }),
         button('Accept, and stop asking for this folder', 'more', c.id, '/web/change', { id: c.id, accept: true, always: true }))));
   }
-  if (!items.length) cards.push(el('div', { className: 'empty' }, el('b', { textContent: w ? 'Nothing needs you' : 'The AgentBridge server is not running' }), w ? 'When a web chat asks for permission or changes a file, it shows here.' : 'Open the AgentBridge popup, Connect web, for the commands.'));
+  if (!items.length && !old) cards.push(el('div', { className: 'empty' }, el('b', { textContent: w ? 'Nothing needs you' : 'The AgentBridge server is not running' }), w ? 'When a web chat asks for permission or changes a file, it shows here.' : 'Open the AgentBridge popup, Connect web, for the commands.'));
   $('waiting').replaceChildren(...cards);
   const done = w?.done || [];
-  $('done').replaceChildren(...(done.length ? [el('h2', { textContent: 'Latest changes' })] : []), ...done.map((d) => el('div', { className: `card row${d.undone ? ' undone' : ''}`, style: 'display:flex' }, short(d.path, d.folder), stat(d),
-    d.undone ? el('small', { textContent: 'undone' }) : button(d.isNew ? 'Undo (delete)' : 'Undo', 'small', '', '/web/undo', { id: d.id }))));
+  const can = done.filter((d) => !d.undone).map((d) => d.id);
+  const open = new Set([...document.querySelectorAll('#done details[open]')].map((x) => x.dataset.id)); // stay open on a redraw
+  $('done').replaceChildren(...(done.length ? [el('div', { className: 'row' }, el('h2', { textContent: 'Latest changes' }), ...(can.length > 1 ? [button(`Undo all ${can.length}`, 'small', '', '/web/undo', { ids: can })] : []))] : []), ...done.map((d) => {
+    const more = el('details', { open: open.has(d.id) }, el('summary', { textContent: 'Show the change' }), diff(d));
+    more.dataset.id = d.id;
+    return el('div', { className: `card${d.undone ? ' undone' : ''}` }, el('div', { className: 'row' }, short(d.path, d.folder), stat(d),
+      d.undone ? el('small', { textContent: 'undone' }) : button(d.isNew ? 'Undo (delete)' : 'Undo', 'small', '', '/web/undo', { id: d.id })), more);
+  }));
 }
 
 async function poll() {
   clearTimeout(timer);
   let w = null;
-  try { w = (await call('/status')).web; } catch {}
-  const key = JSON.stringify([!!w, w?.pending, w?.asks, w?.changes, w?.done]);
+  try { const s = await call('/status'); w = s.web; old = (s.version || 1) < SERVICE ? s.dir || '<AgentBridge folder>' : ''; } catch {}
+  const key = JSON.stringify([!!w, old, w?.pending, w?.asks, w?.changes, w?.done]);
   if (key !== last) { last = key; draw(w); } // only when something changed, so scrolling and a press are never lost
   timer = setTimeout(poll, 1000);
 }

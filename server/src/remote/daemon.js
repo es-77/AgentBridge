@@ -875,7 +875,9 @@ const adminHttp = http.createServer(async (req, res) => {
       return json(res, 200, await status(), req);
     }
     case 'POST /web/change': case 'POST /web/undo': {
-      const bad = url.pathname === '/web/undo' ? webChat.review.undo(body.id) : webChat.review.decide(body.id, body.accept === true, body.always === true);
+      const ids = Array.isArray(body.ids) ? body.ids.map(String).slice(0, 100) : null;
+      const undo = url.pathname === '/web/undo';
+      const bad = ids ? (undo ? webChat.review.undoAll(ids) : await webChat.review.decideAll(ids, body.accept === true)) : undo ? webChat.review.undo(body.id) : webChat.review.decide(body.id, body.accept === true, body.always === true);
       return bad ? json(res, 409, { error: bad }, req) : json(res, 200, await status(), req);
     }
     case 'POST /web/share': // the answer to a web chat's request to read a folder

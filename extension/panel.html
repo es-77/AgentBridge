@@ -39,7 +39,13 @@
   button.small { padding: 4px 9px; font-size: 11.5px; }
   .row { display: flex; align-items: center; gap: 8px; }
   .row .path { flex: 1; min-width: 0; font-weight: 500; }
-  .row.undone .path { text-decoration: line-through; opacity: .55; }
+  .row h2 { flex: 1; }
+  .undone .path { text-decoration: line-through; opacity: .55; }
+  .bulk { position: sticky; top: 50px; z-index: 1; box-shadow: 0 6px 18px #000a; }
+  .cmd { padding: 8px; overflow-wrap: anywhere; }
+  #err { white-space: pre-wrap; }
+  summary { cursor: pointer; font-size: 11.5px; color: var(--muted); }
+  details[open] summary { margin-bottom: 7px; }
   .empty { text-align: center; color: var(--muted); padding: 34px 16px; }
   .empty b { display: block; color: var(--text); margin-bottom: 3px; }
   .err { color: #fca5a5; }
