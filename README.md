@@ -71,7 +71,7 @@ No coding agent needed in the chat: the web apps connect to your Chrome as a cus
 | | Default | You can switch on |
 |---|---|---|
 | Browser tools | 20: open pages, read, click, type, screenshots | **Full control:** all 25, with JavaScript, uploads and downloads |
-| Files on your computer | None | **Shared folders:** reading, and editing if you allow it; never hidden or key files |
+| Files on your computer | None | **Shared folders:** reading, and changes you accept one by one; never hidden or key files |
 
 What a web chat sees goes to that chat's company. Your computer and Chrome must be on, and which plans allow custom
 connectors is up to each app. [Full guide →](docs/WEB.md)

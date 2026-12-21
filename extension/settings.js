@@ -58,6 +58,8 @@ export const FIELDS = [
     help: 'Off by default: this fires after every reply, not only when it needs you. Only for sessions that used this Chrome; needs the hooks.' },
   { key: 'notifyPermission', section: 'attention', type: 'bool', default: true, label: 'Notify when The agent asks for permission',
     help: 'When the agent is waiting for you to allow a tool. Needs the hooks too.' },
+  { key: 'panelAuto', section: 'attention', type: 'bool', default: true, label: 'Open the approval panel by itself',
+    help: 'When a web chat asks for permission or wants to change a file. Not needed while you keep the sidebar open.' },
   { key: 'waitDefaultMin', section: 'attention', basic: true, type: 'number', default: 10, min: 1, max: 240, unit: 'min', label: 'Wait for me up to',
     help: 'If you don\'t press Done in time, The agent asks you in chat instead.' },
   { key: 'waitMaxMin', section: 'attention', type: 'number', default: 30, min: 1, max: 240, unit: 'min', label: 'Longest wait the agent may ask for' },

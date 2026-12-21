@@ -178,6 +178,7 @@
   #web > .rcard:first-child, #wreqcard[hidden] + .rcard { margin-top: 0; }
   #wreqcard { margin: 0 12px; }
   #wreqs { display: grid; gap: 8px; }
+  .wideb { width: 100%; margin-top: 10px; }
   .wintro { margin: 0 12px; padding: 28px 22px 16px; text-align: center; color: var(--muted); }
   .wintro b { display: block; color: var(--text); margin-bottom: 4px; }
   .steps { list-style: none; counter-reset: s; }
@@ -271,6 +272,7 @@
         <button class="s-switch" id="wswitch" role="switch" aria-label="Web chats" title="Web chats on or off"></button>
       </div>
       <div class="rbody" id="wconns"></div>
+      <button class="btn wideb" id="wside" title="Keep it open next to your chat: permissions and file changes show there">Open the approval sidebar</button>
     </section>
     <details class="rcard srv" id="wserver">
       <summary><b>This computer as the server</b><span id="srvsub">Checking…</span></summary>
@@ -316,7 +318,7 @@
         <div class="rhead"><div class="t"><b>What web chats may do</b><span>Applies to every app you allow</span></div></div>
         <div class="rbody">
           <div class="dev"><span class="wrap">Full control<small>JavaScript, downloads and uploads too, like Claude Code</small></span><button class="s-switch" id="wfull" role="switch" aria-label="Full control"></button></div>
-          <div class="dev"><span class="wrap">Folders on this computer<small>Read only, until you allow changes. A chat can also ask</small></span></div>
+          <div class="dev"><span class="wrap">Folders on this computer<small>Chats can read these. Each change to a file is shown to you first</small></span></div>
           <div id="wfolders"></div>
           <form class="linkrow" id="wfolder"><input id="wpath" placeholder="/home/you/project" aria-label="Folder to share" spellcheck="false"><button class="btn">Add</button></form>
           <div class="note">What they see in their tabs and these folders goes to the chat's company. After a change here, refresh the connector in the chat app. <a href="https://github.com/es-77/AgentBridge/blob/HEAD/docs/WEB.md" target="_blank">Full guide</a></div>

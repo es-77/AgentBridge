@@ -292,7 +292,8 @@ function renderWeb() {
   $('woff').hidden = on;
   const pending = on ? w.pending : [];
   const asks = on ? w.asks || [] : [];
-  const waiting = pending.length + asks.length;
+  const changes = on ? w.changes || [] : [];
+  const waiting = pending.length + asks.length + changes.length;
   $('wbadge').hidden = !waiting;
   $('wbadge').textContent = waiting || '';
   $('wreqcard').hidden = !waiting;
@@ -305,9 +306,9 @@ function renderWeb() {
   const ready = w.ready ?? !!w.url; // a service from before v0.16 does not say
   $('wsub').textContent = n ? `On · ${n} app${n === 1 ? '' : 's'} connected` : 'On · no app connected yet';
 
-  redraw('wreqs', [pending, asks], () => [...asks.map((a) => el('div', { className: 'req ask' },
-    el('span', { className: 'who', title: a.folder }, `${a.name} wants to ${a.write ? 'change files in' : 'read'} this folder: `, el('b', { textContent: a.folder }), a.write ? ' Your web chats can then edit and create files there until you stop it.' : ' It stays shared with your web chats, read only, until you remove it.'),
-    el('button', { className: 'btn go', textContent: a.write ? 'Allow changes' : 'Allow', onclick: () => remoteAct('/web/share', { id: a.id, allow: true }) }),
+  redraw('wreqs', [pending, asks, changes.map((c) => c.id)], () => [...(changes.length ? [el('div', { className: 'req' }, el('span', { className: 'who' }, el('b', { textContent: `${changes.length} file change${changes.length === 1 ? '' : 's'}` }), ' waiting for you'), el('button', { className: 'btn go', textContent: 'Review', onclick: openSidebar }))] : []), ...asks.map((a) => el('div', { className: 'req ask' },
+    el('span', { className: 'who', title: a.folder }, `${a.name} wants to read this folder: `, el('b', { textContent: a.folder }), ' Your web chats can read it until you remove it; each change to a file is shown to you first.'),
+    el('button', { className: 'btn go', textContent: 'Allow', onclick: () => remoteAct('/web/share', { id: a.id, allow: true }) }),
     el('button', { className: 'btn quiet', textContent: 'Deny', onclick: () => remoteAct('/web/share', { id: a.id, allow: false }) }))), ...pending.map((p) => el('div', { className: 'req', title: 'Allow only if you started this and the sign-in page shows the same code' },
     el('span', { className: 'code', textContent: p.code }), el('span', { className: 'who', textContent: `${p.name === p.host ? p.host : `${p.name} (${p.host})`} wants to use this Chrome. Same code on its page?` }),
     el('button', { className: 'btn go', textContent: 'Allow', onclick: () => remoteAct('/web/approve', { id: p.id }) }),
@@ -344,8 +345,8 @@ function renderWeb() {
   // what they may do
   $('wfull').classList.toggle('on', w.full);
   $('wfull').setAttribute('aria-checked', String(w.full));
-  redraw('wfolders', [w.folders, w.writable], () => w.folders.map((f) => el('div', { className: 'dev' }, el('span', { textContent: `📁 ${f}`, title: f }),
-    ...(w.writable ? [el('button', { className: `btn${w.writable.includes(f) ? '' : ' quiet'}`, textContent: w.writable.includes(f) ? '✎ Can edit' : 'Read only', title: w.writable.includes(f) ? 'Web chats can change files here. Click for read only' : 'Click to let web chats change files here', onclick: () => remoteAct('/web/folders', { write: { folder: f, on: !w.writable.includes(f) } }) })] : []),
+  redraw('wfolders', [w.folders, w.autoEdit], () => w.folders.map((f) => el('div', { className: 'dev' }, el('span', { textContent: `📁 ${f}`, title: f }),
+...(w.autoEdit ? [el('button', { className: `btn${w.autoEdit.includes(f) ? '' : ' quiet'}`, textContent: w.autoEdit.includes(f) ? 'Edits freely' : 'Asks first', title: w.autoEdit.includes(f) ? 'Changes here are made without asking. Click to be asked for each one' : 'Each change is shown to you first. Click to accept all changes in this folder', onclick: () => remoteAct('/web/folders', { auto: { folder: f, on: !w.autoEdit.includes(f) } }) })] : []),
     el('button', { className: 'btn quiet', textContent: 'Remove', title: 'Stop sharing this folder', onclick: () => remoteAct('/web/folders', { remove: f }) }))));
 }
 
@@ -415,6 +416,12 @@ Promise.all([chrome.storage.local.get({ webOs: '', webDir: '' }), chrome.runtime
   if (polled) renderServer();
 });
 
+// Chrome opens its sidebar only from a click like this one.
+let winId = null;
+chrome.windows.getLastFocused({ windowTypes: ['normal'] }).then((x) => { winId = x.id; }, () => {});
+function openSidebar() { chrome.sidePanel?.open({ windowId: winId }).then(() => window.close(), () => {}); }
+$('wside').onclick = openSidebar;
+
 $('wapps').onclick = (e) => {
   if (!e.target.dataset.app) return;
   webApp = e.target.dataset.app;
@@ -475,4 +482,4 @@ $('rswitch').onclick = async () => {
 let pollTimer = 0;
 async function poll() { clearTimeout(pollTimer); await refreshRemote(); pollTimer = setTimeout(poll, remote ? 2000 : 6000); }
 // Opened while a chat app waits for its code: go straight to it.
-poll().then(() => { if (remote?.web?.pending?.length || remote?.web?.asks?.length) showView('web', false); });
+poll().then(() => { if (remote?.web?.pending?.length || remote?.web?.asks?.length || remote?.web?.changes?.length) showView('web', false); });
