@@ -295,6 +295,22 @@ try {
     } finally { d.kill(); cloud.close(); }
   });
 
+  await check('two copies: one shared token, and a clear message when an older copy with its own is running', async () => {
+    const home = path.join(OUT, 'token-home');
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.mkdirSync(home, { recursive: true });
+    const e = { ...env, HOME: home, USERPROFILE: home };
+    delete e.BRIDGE_TOKEN;
+    const token = () => execFileSync(process.execPath, [path.join(DIR, 'src/token.js')], { env: e, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const t = token();
+    const f = path.join(home, '.agentbridge', 'token');
+    assert(t.length > 20 && t === token() && fs.readFileSync(f, 'utf8').trim() === t, 'the token is not shared');
+    if (process.platform !== 'win32') assert((fs.statSync(f).mode & 0o777) === 0o600, 'others can read the token');
+    let said = '';
+    try { execFileSync(process.execPath, [path.join(DIR, 'src/cli.js'), 'web', 'status'], { env: { ...env, BRIDGE_TOKEN: 'another-copys-token' }, encoding: 'utf8', stdio: 'pipe' }); } catch (x) { said = x.stderr; }
+    assert(said.includes('another copy of AgentBridge is already running') && said.includes('remote stop'), said);
+  });
+
   await check('starting with the computer: the right file for each system, and it really starts the server', async () => {
     const { autostartFile } = await import('../src/remote/autostart.js');
     const mac = autostartFile('darwin', '/opt/node', '/Users/a & b/daemon.js', '/Users/a', {});

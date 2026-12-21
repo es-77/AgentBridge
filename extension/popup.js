@@ -349,7 +349,7 @@ const CF = 'https://github.com/cloudflare/cloudflared/releases/latest/download/c
 // Joined with &&, so it is one command: sudo's password question would swallow lines pasted after it.
 const OSES = {
   ubuntu: { term: 'Open Terminal with Ctrl+Alt+T. sudo asks for your computer password; it stays hidden while you type.',
-    needs: `sudo apt update && sudo apt install -y git curl &&\ncurl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - &&\nsudo apt install -y nodejs &&\ncurl -fsSL -o /tmp/cloudflared.deb "${CF}$(dpkg --print-architecture).deb" &&\nsudo dpkg -i /tmp/cloudflared.deb` },
+    needs: `sudo apt update && sudo apt install -y git curl &&\n{ { command -v npm && node -v | grep -E 'v(1[89]|[2-9][0-9])'; } || { curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt install -y nodejs; }; } &&\n{ command -v cloudflared || { curl -fsSL -o /tmp/cloudflared.deb "${CF}$(dpkg --print-architecture).deb" && sudo dpkg -i /tmp/cloudflared.deb; }; }` },
   linux: { term: 'Install git and Node.js 18 or newer with your own package manager (dnf, pacman, zypper…), then run this for the tunnel.',
     needs: `sudo curl -fsSL -o /usr/local/bin/cloudflared "${CF}$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')" &&\nsudo chmod +x /usr/local/bin/cloudflared` },
   mac: { term: 'Open Terminal: press Cmd+Space and type Terminal. The first command needs Homebrew (brew.sh).', needs: 'brew install git node cloudflared' },
@@ -369,7 +369,7 @@ function commands() {
   const setup = win ? `cd ${q(dir)}\n.\\setup.cmd` : `cd ${q(dir)} && ./setup.sh`;
   const known = !!remote?.dir;
   return [
-    { t: 'Install what it needs', run: OSES[webOs].needs, why: 'Git downloads AgentBridge, Node.js runs it, and cloudflared gives your computer its https address. Skip this if you have them.', done: known && remote.tunnel?.provider === 'cloudflare' && remote.tunnel.status === 'on' },
+    { t: 'Install what it needs', run: OSES[webOs].needs, why: 'Git downloads AgentBridge, Node.js runs it, and cloudflared gives your computer its https address. Skip this step if you have them.', done: known && remote.tunnel?.provider === 'cloudflare' && remote.tunnel.status === 'on' },
     { t: known ? 'Set up AgentBridge' : 'Download and set up AgentBridge', run: known ? setup : `git clone ${REPO} ${q(dir)}${win ? '' : ' &&'}\n${setup}`, why: 'Installs the server and connects it to the coding agents you have. Safe to run again after an update.', done: known },
     { t: 'Start the server', run: `${cli} web on`, why: 'Runs in the background and prints your address: https://…/mcp. You can close the terminal afterwards.', done: !!remote?.web?.enabled && known },
     { t: 'Start it with the computer', run: `${cli} autostart on`, why: 'Without this you start it again after every restart. To undo it, use off instead of on.', done: !!remote?.autostart },
