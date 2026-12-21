@@ -511,7 +511,7 @@ $('wpick').onclick = async () => { // the service opens the system's picker and 
   const r = await fetch(`http://127.0.0.1:${port + 2}/web/folders/pick`, { method: 'POST' }).catch(() => null);
   const j = await r?.json().catch(() => null);
   $('wpick').disabled = false;
-  $('wpath').setCustomValidity(r?.ok ? '' : j?.error || 'Could not open the folder picker');
+  $('wpath').setCustomValidity(r?.ok ? '' : r?.status === 404 ? 'The server on this computer is an older version. Update it with steps 2 and 3 above, or type the path here.' : j?.error || 'Could not open the folder picker');
   if (!r?.ok) return $('wpath').reportValidity();
   await refreshRemote();
 };
