@@ -48,7 +48,7 @@ class WebTools extends Tools {
 
   // Every call passes here, the ones inside browser_batch too.
   async call(name, args = {}) {
-    if (!webTools(this.web).some((t) => t.name === name)) throw new Error(`${name} is not available from a web chat. The user can change that in the Chrome Bridge popup (Web chats).`);
+    if (!webTools(this.web).some((t) => t.name === name)) throw new Error(`${name} is not available from a web chat. The user can change that in the Chrome Bridge popup (Connect web).`);
     if (FILES[name]) {
       // Through the extension first: Pause and Stop count here too, and the popup's activity log shows what was read.
       const what = { list_files: 'Lists files', read_file: 'Reads file', search_files: 'Searches files' }[name];
@@ -89,8 +89,37 @@ export class WebChat {
     Object.assign(this, { web, base, log });
     this.agents = new Map(); // session id -> { bridge, tools, connId, last, busy }
     this.link = null;
+    this.reach = { base: '', ok: false, at: 0 };
+    setInterval(() => this.checkReach(), 3000).unref();
     this.oauth = new OAuth({ web, save, base, onRemoved: (id) => this.drop((a) => a.connId === id) });
     setInterval(() => this.drop((a) => !a.busy && Date.now() - a.last > IDLE_MS), 60 * 1000).unref();
+  }
+
+  // Can the public address be reached yet? A new one takes a minute or two, and signing in before that just fails.
+  ready() { return !!this.web.enabled && !!this.base() && this.reach.base === this.base() && this.reach.ok; }
+
+  async checkReach() {
+    const base = this.base();
+    if (!this.web.enabled || !base || this.checking) return;
+    if (this.reach.base === base && this.reach.ok && Date.now() - this.reach.at < 60 * 1000) return;
+    this.checking = true;
+    let ok = false;
+    try {
+      // Ask Cloudflare whether the new name exists before this computer looks it up: a "no such name" answer would be
+      // remembered here for minutes, and the sign-in page would then fail to open.
+      const host = new URL(base).hostname;
+      let exists = true;
+      if (host.endsWith('.trycloudflare.com') && this.reach.base !== base) {
+        const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${host}&type=A`, { headers: { accept: 'application/dns-json' }, signal: AbortSignal.timeout(5000) }).then((x) => x.json()).catch(() => null);
+        if (r) exists = !!r.Answer?.length;
+      }
+      if (exists) {
+        const r = await fetch(`${base}/.well-known/oauth-authorization-server`, { redirect: 'error', signal: AbortSignal.timeout(8000) });
+        ok = (await r.json()).issuer === base; // this computer answered, not something else at that address
+      }
+    } catch {}
+    this.checking = false;
+    if (ok || this.reach.base === base) this.reach = { base, ok, at: Date.now() };
   }
 
   // While the connector is on, stay on the hub (or be it), so Chrome is connected before the first call comes in.

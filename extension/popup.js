@@ -142,15 +142,22 @@ $('reconnect').onclick = () => {
 // ---------------------------------------------------------------- settings, inside the popup
 const ui = createSettingsUI({ container: $('sbody'), onStatus: autosaveStatus($('autosave')) });
 
+let lastTab = 'main'; // where Back from the settings goes
 function showView(view, persist = true) {
+  if (view !== 'settings') lastTab = view;
   document.body.classList.toggle('settings', view === 'settings');
+  document.body.classList.toggle('web', view === 'web');
+  $('tabMain').setAttribute('aria-selected', String(view === 'main'));
+  $('tabWeb').setAttribute('aria-selected', String(view === 'web'));
   $('gear').classList.toggle('on', view === 'settings');
   $('gear').title = view === 'settings' ? 'Back' : 'Settings';
   if (persist) chrome.storage.local.set({ popupView: view });
 }
 
-$('gear').onclick = () => showView(document.body.classList.contains('settings') ? 'main' : 'settings');
-$('back').onclick = () => { ui.flush(); showView('main'); };
+$('gear').onclick = () => showView(document.body.classList.contains('settings') ? lastTab : 'settings');
+$('tabMain').onclick = () => showView('main');
+$('tabWeb').onclick = () => showView('web');
+$('back').onclick = () => { ui.flush(); showView(lastTab); };
 $('full').onclick = () => { ui.flush(); chrome.tabs.create({ url: chrome.runtime.getURL('options.html') }); };
 $('rename').onclick = () => { showView('settings'); $('sbody').scrollTop = 0; setTimeout(() => ui.focus('browserName'), 0); };
 addEventListener('pagehide', () => ui.flush()); // typed text still waiting is saved when the popup closes
@@ -246,73 +253,135 @@ function renderRemote() {
 }
 let starting = 0;
 
-// ---------------------------------------------------------------- web chats (Claude.ai, ChatGPT, Gemini), same service
-const WEB_GUIDE = 'https://github.com/shayan2772/chrome-bridge/blob/main/docs/WEB.md';
-let webStarting = false;
+// ---------------------------------------------------------------- Connect web (Claude, ChatGPT, Gemini), same service
+// The page is fixed markup and only its changing parts are redrawn, so typing and "Copied" survive the 2 s refresh.
+const APPS = {
+  claude: { name: 'Claude', url: 'https://claude.ai/settings/connectors', how: 'In Connectors, choose Add custom connector, paste the address and press Continue.',
+    fields: (u) => [['Server URL', u, true]] },
+  chatgpt: { name: 'ChatGPT', url: 'https://chatgpt.com/#settings/Connectors', how: 'Turn on Developer mode, add a custom MCP server and fill in these. Leave the advanced settings alone and tick "I understand".',
+    fields: (u) => [['Name', 'Chrome Bridge', true], ['Server URL', u, true], ['Authentication', 'OAuth', false]] },
+  gemini: { name: 'Gemini', url: 'https://gemini.google.com/customize/connectors', how: 'Add a custom app, paste the address and press Next. Leave the additional settings closed.',
+    fields: (u) => [['MCP Server URL', u, true]] },
+};
+let webApp = 'claude';
+let webBusy = '';
+const drawn = new Map();
+function redraw(id, key, make) { // only when something changed
+  const k = JSON.stringify(key);
+  if (drawn.get(id) === k) return;
+  drawn.set(id, k);
+  $(id).replaceChildren(...make());
+}
+async function copyText(btn, text) {
+  await navigator.clipboard.writeText(text);
+  btn.textContent = 'Copied';
+  setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+}
+for (const b of document.querySelectorAll('[data-copy]')) b.onclick = () => copyText(b, $(b.dataset.copy).textContent);
+
 function renderWeb() {
   const w = remote?.web;
   const on = !!w?.enabled;
   $('wswitch').classList.toggle('on', on);
   $('wswitch').setAttribute('aria-checked', String(on));
   $('where').textContent = on ? 'Open to the web chats you allow' : remote?.enabled ? 'Open to the phones you allow' : 'Local only · no login';
-  if (webStarting && !on) return;
-  const guide = () => el('a', { href: WEB_GUIDE, target: '_blank', textContent: 'How to connect' });
-  $('wfolder').hidden = !on;
+  $('won').hidden = !on;
+  $('woff').hidden = on;
+  const pending = on ? w.pending : [];
+  $('wbadge').hidden = !pending.length;
+  $('wbadge').textContent = pending.length || '';
+  $('wreqcard').hidden = !pending.length;
   if (!on) {
-    $('wsub').textContent = 'Off · no web chat can connect';
-    return $('wbody').replaceChildren(el('div', { className: 'note' }, 'Use this Chrome from Claude.ai, ChatGPT or Gemini. ', guide()));
+    $('wsub').textContent = webBusy || 'Off · no web chat can connect';
+    return redraw('wconns', [], () => []);
   }
   const n = w.connections.length;
-  $('wsub').textContent = w.url ? (n ? `${n} connected` : 'Ready · add the address to your chat app') : remote.tunnel.status === 'disabled' ? 'Tunnel is turned off (BRIDGE_REMOTE_TUNNEL)' : remote.tunnel.error || 'Opening the secure link…';
-  const rows = [];
-  for (const p of w.pending) {
-    rows.push(el('div', { className: 'req', title: 'Allow only if you started this and the sign-in page shows the same code' },
-      el('span', { className: 'code', textContent: p.code }), el('span', { className: 'who', textContent: `${p.name === p.host ? p.host : `${p.name} (${p.host})`} wants to use this Chrome. Same code on its page?` }),
-      el('button', { className: 'btn go', textContent: 'Allow', onclick: () => remoteAct('/web/approve', { id: p.id }) }),
-      el('button', { className: 'btn quiet', textContent: 'Deny', onclick: () => remoteAct('/web/deny', { id: p.id }) })));
-  }
-  if (w.url) {
-    const copy = el('button', { className: 'btn', textContent: 'Copy' });
-    copy.onclick = async () => { await navigator.clipboard.writeText(w.url); copy.textContent = 'Copied'; };
-    rows.push(el('div', { className: 'linkrow' }, el('code', { textContent: w.url, title: w.url }), copy));
-  }
-  for (const c of w.connections) {
-    rows.push(el('div', { className: 'dev' }, el('span', { textContent: c.name, title: c.host }), el('small', { textContent: `${ago(c.lastSeen)} ago` }),
-      el('button', { className: 'btn quiet', textContent: 'Remove', title: 'It will have to be allowed again', onclick: () => remoteAct('/web/remove', { id: c.id }) })));
-  }
-  const full = el('button', { className: `s-switch${w.full ? ' on' : ''}`, title: 'All tools a local agent has, with JavaScript, downloads and uploads from shared folders', onclick: () => remoteAct('/web/full', { on: !w.full }) });
-  full.setAttribute('role', 'switch');
-  full.setAttribute('aria-checked', String(w.full));
-  full.setAttribute('aria-label', 'Full control');
-  rows.push(el('div', { className: 'dev' }, el('span', { textContent: 'Full control, like Claude Code' }), full));
-  for (const f of w.folders) {
-    rows.push(el('div', { className: 'dev' }, el('span', { textContent: `📁 ${f}`, title: `Web chats can read ${f}` }),
-      el('button', { className: 'btn quiet', textContent: 'Remove', title: 'Stop sharing this folder', onclick: () => remoteAct('/web/folders', { remove: f }) })));
-  }
-  rows.push(el('div', { className: 'note' }, 'What it sees in its tabs and shared folders goes to that chat app. ', guide()));
-  $('wbody').replaceChildren(...rows);
+  const t = remote.tunnel;
+  const ready = w.ready ?? !!w.url; // a service from before v0.16 does not say
+  $('wsub').textContent = n ? `On · ${n} app${n === 1 ? '' : 's'} connected` : 'On · no app connected yet';
+
+  redraw('wreqs', pending, () => pending.map((p) => el('div', { className: 'req', title: 'Allow only if you started this and the sign-in page shows the same code' },
+    el('span', { className: 'code', textContent: p.code }), el('span', { className: 'who', textContent: `${p.name === p.host ? p.host : `${p.name} (${p.host})`} wants to use this Chrome. Same code on its page?` }),
+    el('button', { className: 'btn go', textContent: 'Allow', onclick: () => remoteAct('/web/approve', { id: p.id }) }),
+    el('button', { className: 'btn quiet', textContent: 'Deny', onclick: () => remoteAct('/web/deny', { id: p.id }) }))));
+  redraw('wconns', w.connections.map((c) => [c.id, ago(c.lastSeen)]), () => w.connections.map((c) => el('div', { className: 'dev' },
+    el('span', { textContent: c.name, title: c.host }), el('small', { textContent: `used ${ago(c.lastSeen)} ago` }),
+    el('button', { className: 'btn quiet', textContent: 'Remove', title: 'It will have to be allowed again', onclick: () => remoteAct('/web/remove', { id: c.id }) }))));
+
+  // 1. the address
+  $('waddr').textContent = w.url || 'Getting an address…';
+  $('waddr').title = w.url;
+  document.querySelector('[data-copy=waddr]').disabled = !w.url;
+  $('wready').className = `note ${ready ? 'ok' : 'wait'}`;
+  $('wready').textContent = ready ? 'Ready to use'
+    : w.url ? (w.address ? 'Your address does not reach this computer yet. Is your tunnel running?' : 'Not reachable yet. A new address takes a minute or two.')
+    : t.status === 'disabled' ? 'Tunnel is turned off (BRIDGE_REMOTE_TUNNEL)' : t.error || 'Opening the secure link…';
+  $('step1').classList.toggle('done', ready);
+  $('wfree').hidden = !w.address;
+
+  // 2. the chat app
+  const app = APPS[webApp];
+  for (const b of $('wapps').children) { b.classList.toggle('on', b.dataset.app === webApp); b.setAttribute('aria-pressed', String(b.dataset.app === webApp)); }
+  $('whow').textContent = app.how;
+  redraw('wfields', [webApp, w.url], () => app.fields(w.url || '…').map(([label, value, canCopy]) => {
+    const row = el('div', { className: 'linkrow' }, el('small', { textContent: label }), el('code', { textContent: value, title: value }));
+    if (canCopy) { const b = el('button', { className: 'btn', textContent: 'Copy', disabled: !w.url }); b.onclick = () => copyText(b, value); row.append(b); }
+    return row;
+  }));
+  $('wopen').textContent = ready ? `Copy address and open ${app.name}` : 'Wait until the address is ready';
+  $('wopen').disabled = !ready;
+  for (const id of ['step2', 'step3']) $(id).classList.toggle('done', w.connections.some((c) => c.name.startsWith(app.name)));
+
+  // what they may do
+  $('wfull').classList.toggle('on', w.full);
+  $('wfull').setAttribute('aria-checked', String(w.full));
+  redraw('wfolders', w.folders, () => w.folders.map((f) => el('div', { className: 'dev' }, el('span', { textContent: `📁 ${f}`, title: f }),
+    el('button', { className: 'btn quiet', textContent: 'Remove', title: 'Stop sharing this folder', onclick: () => remoteAct('/web/folders', { remove: f }) }))));
 }
-$('wfolder').onsubmit = async (e) => {
-  e.preventDefault();
-  const { port } = await chrome.storage.local.get(DEFAULTS);
-  const r = await fetch(`http://127.0.0.1:${port + 2}/web/folders`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ add: $('wpath').value }) }).catch(() => null);
-  const j = await r?.json().catch(() => null);
-  $('wpath').setCustomValidity(r?.ok ? '' : j?.error || 'Could not add it');
-  if (!r?.ok) return $('wpath').reportValidity();
-  $('wpath').value = '';
-  await refreshRemote();
-};
-$('wpath').oninput = () => $('wpath').setCustomValidity('');
-$('wswitch').onclick = async () => {
-  if (remote?.web) return remoteAct('/web/enable', { on: !remote.web.enabled });
-  // Not running yet, or from before this switch existed: the hub starts it.
-  const r = await chrome.runtime.sendMessage({ type: 'remote-start', what: 'web' });
-  if (!r?.ok) { $('wsub').textContent = r?.error || 'Could not start it'; return; }
-  webStarting = true;
-  $('wsub').textContent = 'Starting…';
-  for (let i = 0; i < 40 && !remote?.web?.enabled; i++) { await new Promise((res) => setTimeout(res, 300)); await refreshRemote(); }
-  webStarting = false;
+
+$('wapps').onclick = (e) => {
+  if (!e.target.dataset.app) return;
+  webApp = e.target.dataset.app;
+  chrome.storage.local.set({ webApp });
   renderWeb();
+};
+$('wopen').onclick = async () => {
+  await navigator.clipboard.writeText(remote.web.url);
+  chrome.tabs.create({ url: APPS[webApp].url }); // this closes the popup; it opens on this tab again
+};
+$('wfull').onclick = () => remoteAct('/web/full', { on: !remote.web.full });
+$('wfree').onclick = () => remoteAct('/web/url', { url: '' });
+// A form whose answer can be "no, because…": shown at the field.
+function webForm(form, input, route, key) {
+  $(form).onsubmit = async (e) => {
+    e.preventDefault();
+    if (!$(input).value.trim()) return;
+    const { port } = await chrome.storage.local.get(DEFAULTS);
+    const r = await fetch(`http://127.0.0.1:${port + 2}${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ [key]: $(input).value }) }).catch(() => null);
+    const j = await r?.json().catch(() => null);
+    $(input).setCustomValidity(r?.ok ? '' : j?.error || 'Could not save it');
+    if (!r?.ok) return $(input).reportValidity();
+    $(input).value = '';
+    await refreshRemote();
+  };
+  $(input).oninput = () => $(input).setCustomValidity('');
+}
+webForm('wfolder', 'wpath', '/web/folders', 'add');
+webForm('wown', 'wownurl', '/web/url', 'url');
+chrome.storage.local.get({ webApp, port: DEFAULTS.port }).then((s) => { if (APPS[s.webApp]) webApp = s.webApp; $('wport').textContent = `http://127.0.0.1:${s.port + 1}`; renderWeb(); });
+
+$('wswitch').onclick = async () => {
+  if (webBusy) return;
+  if (remote?.web) return remoteAct('/web/enable', { on: !remote.web.enabled });
+  // Not running yet, or from before this existed: the hub starts it.
+  const r = await chrome.runtime.sendMessage({ type: 'remote-start', what: 'web' });
+  if (!r?.ok) { $('wsub').textContent = 'Start a coding agent first, then switch this on'; return; }
+  webBusy = 'Starting…';
+  renderWeb();
+  for (let i = 0; i < 40 && !remote?.web?.enabled; i++) { await new Promise((res) => setTimeout(res, 300)); await refreshRemote(); }
+  webBusy = remote?.web?.enabled ? '' : 'Restart your coding agent to update it, then try again';
+  renderWeb();
+  webBusy = '';
   poll();
 };
 $('rswitch').onclick = async () => {
@@ -329,4 +398,5 @@ $('rswitch').onclick = async () => {
 // Every 2 s while it runs, so a phone asking to pair shows up quickly; every 6 s while it is not running.
 let pollTimer = 0;
 async function poll() { clearTimeout(pollTimer); await refreshRemote(); pollTimer = setTimeout(poll, remote ? 2000 : 6000); }
-poll();
+// Opened while a chat app waits for its code: go straight to it.
+poll().then(() => { if (remote?.web?.pending?.length) showView('web', false); });
