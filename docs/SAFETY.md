@@ -23,7 +23,7 @@ the same for every agent:
   - the hub listens on `127.0.0.1` only;
   - it accepts the extension only from its fixed ID (`dmehgchfmkfakmcdiadkakfifmmjojjc`, set by the `key` in
     `manifest.json`);
-  - it accepts other agent sessions, and the hooks, only with a local token file (`server/.bridge-token`,
+  - it accepts other agent sessions, and the hooks, only with a local token file (`~/.agentbridge/token`,
     created automatically and git-ignored);
   - web pages and other extensions are refused;
   - the phone ([REMOTE.md](REMOTE.md)) and web chats ([WEB.md](WEB.md)) are off until you switch them on, and each one

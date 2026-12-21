@@ -118,7 +118,7 @@ export class Bridge {
         server,
         maxPayload: 64 * 1024 * 1024,
         // Web pages always send an Origin, so they are refused. Allowed: our own extension (its fixed ID) and
-        // local Node clients (no Origin, must present the token from server/.bridge-token).
+        // local Node clients (no Origin, must present the token from ~/.agentbridge/token).
         verifyClient: ({ origin }) => !origin || this.extensionOrigins.has(origin),
       });
       wss.on('error', () => {}); // ws re-emits server errors (EADDRINUSE); handled by the reject below
