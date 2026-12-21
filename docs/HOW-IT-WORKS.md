@@ -58,7 +58,7 @@ request on its own) behind a small OAuth server whose approval step is the popup
 | `commands/bridge.md` | The `/bridge <task>` command for Claude Code |
 | `server/src/index.js` | MCP stdio entry point; works out the agent and the session id |
 | `server/src/instructions.js` | What every agent is told when it connects |
-| `server/src/remote/web-chat.js`, `oauth.js`, `files.js` | The web connector: `/mcp` with the tools a web chat may use, its sign-in, and reading shared folders |
+| `server/src/remote/web-chat.js`, `oauth.js`, `files.js`, `autostart.js` | The web connector: `/mcp` with the tools a web chat may use, its sign-in, reading shared folders, and starting at login |
 | `server/src/agent.js` | Agent names and how sessions of agents other than Claude Code are identified |
 | `server/src/bridge.js` | Hub/client election, hand-over, WebSocket routing, the hooks' endpoint |
 | `server/src/tools.js` | Tool schemas, auto screenshots, uploads, GIF recording, batching, PDFs |

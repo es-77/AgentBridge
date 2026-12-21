@@ -13,6 +13,7 @@ import { PORT, EXTENSION_IDS, getToken } from '../config.js';
 import { Bridge } from '../bridge.js';
 import { Tools, TOOL_DEFS } from '../tools.js';
 import { INSTRUCTIONS } from '../instructions.js';
+import { nameExists } from './cloud.js';
 import { OAuth } from './oauth.js';
 import { FILE_TOOLS, allowedPath, listFiles, readFile, searchFiles } from './files.js';
 
@@ -108,11 +109,8 @@ export class WebChat {
       // Ask Cloudflare whether the new name exists before this computer looks it up: a "no such name" answer would be
       // remembered here for minutes, and the sign-in page would then fail to open.
       const host = new URL(base).hostname;
-      let exists = true;
-      if (host.endsWith('.trycloudflare.com') && this.reach.base !== base) {
-        const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${host}&type=A`, { headers: { accept: 'application/dns-json' }, signal: AbortSignal.timeout(5000) }).then((x) => x.json()).catch(() => null);
-        if (r) exists = !!r.Answer?.length;
-      }
+      const fresh = host.endsWith('.trycloudflare.com') && this.reach.base !== base;
+      const exists = !fresh || (await nameExists(host)) !== false;
       if (exists) {
         const r = await fetch(`${base}/.well-known/oauth-authorization-server`, { redirect: 'error', signal: AbortSignal.timeout(8000) });
         ok = (await r.json()).issuer === base; // this computer answered, not something else at that address

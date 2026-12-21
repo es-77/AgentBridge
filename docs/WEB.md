@@ -20,15 +20,20 @@ The popup's **Connect web** tab walks you through this, with the fields for each
 3. A page opens with a 4-digit code. Open the AgentBridge popup, check that it shows **the same code**, and press
    **Allow**. If you didn't start a sign-in, press **Deny**.
 
-Your computer and Chrome must be on. After a computer restart, the connector comes back when the first coding agent
-session starts, or with `bridge web on`.
+Your computer and Chrome must be on, and the server must run here. The tab's **This computer as the server** part has the
+commands for Ubuntu, other Linux, Mac and Windows, with what each is for. `bridge autostart on` starts the server when
+you log in.
+
+**Don't paste `http://127.0.0.1:8766`** into a chat app: that address means "this computer" and only works on it. Use
+the `https://…/mcp` one.
 
 The menus and plans above come from the companies' help pages (December 2026) and change often. The connection
 itself is tested with the official MCP client, through a real tunnel, not yet inside each of the three apps.
 
 ## An address that stays
 
-The free address can change, and then the connector has to be added again. For one that stays, run a tunnel of your
+The free address can change: Cloudflare drops it now and then, often after the computer slept. AgentBridge notices and
+gets a new one within a few minutes, but the connector then has to be added again. For one that stays, run a tunnel of your
 own (a Cloudflare named tunnel with your domain, Tailscale Funnel, an ngrok domain) to `http://127.0.0.1:8766`, then
 save its address in the tab under **Use my own address**, or:
 
@@ -72,6 +77,7 @@ Port 8766 also serves the phone page, which stays closed while Remote access is 
 | Command | What it does |
 |---|---|
 | `bridge web on` / `off` / `status` | The popup's switch; `on` prints the address |
+| `bridge autostart on` / `off` | Start the server when you log in |
 | `bridge web url <address>` / `auto` | Your own address, or the free one |
 | `bridge web full on` / `off` | All 25 tools, or the safer 20 |
 | `bridge web folder add <path>` / `remove <path>` | Share a folder, read only, or stop |

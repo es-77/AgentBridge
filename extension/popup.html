@@ -183,6 +183,18 @@
   .steps li:not(:last-child)::after { content: ""; position: absolute; left: 10px; top: 25px; bottom: 4px; width: 1px; background: var(--line); }
   .steps li.done::before { content: "✓"; background: #22c55e26; color: var(--ok); }
   .steps li > b { font-weight: 650; }
+  .steps [hidden] { display: none; }
+  .srv summary { cursor: pointer; list-style: none; position: relative; padding-right: 18px; }
+  .srv summary::-webkit-details-marker { display: none; }
+  .srv summary::after { content: "›"; position: absolute; right: 2px; top: 6px; font-size: 17px; color: var(--muted); transition: transform .15s; }
+  .srv[open] summary::after { transform: rotate(90deg); }
+  .srv summary b { font-weight: 650; display: block; }
+  .srv summary span { color: var(--muted); font-size: 11px; } .srv summary span.ok { color: var(--ok); } .srv summary span.wait { color: var(--warn); }
+  .srv .s-seg button { flex: 1; padding: 5px 4px; }
+  .srv .dir { display: grid; gap: 4px; font-size: 11px; color: var(--muted); }
+  .srv .steps { max-height: none; padding: 4px 0 0; }
+  .steps pre { font: 11px/1.45 ui-monospace, Menlo, monospace; color: var(--text); background: var(--card2); border: 1px solid var(--line); border-radius: 8px; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+  .steps li > .btn { justify-self: start; }
   .steps .s-seg button { flex: 1; }
   .steps .wide { width: 100%; padding: 8px; }
   .steps #wtry { white-space: normal; }
@@ -254,9 +266,19 @@
       </div>
       <div class="rbody" id="wconns"></div>
     </section>
+    <details class="rcard srv" id="wserver">
+      <summary><b>This computer as the server</b><span id="srvsub">Checking…</span></summary>
+      <div class="rbody">
+        <div class="note">A web chat can't start anything on your computer. A small program here has to run and give it an https address. Open a terminal and run these in order.</div>
+        <div class="s-seg" id="wos" role="group" aria-label="Operating system"><button data-os="ubuntu">Ubuntu</button><button data-os="linux">Other Linux</button><button data-os="mac">Mac</button><button data-os="win">Windows</button></div>
+        <div class="note" id="wterm"></div>
+        <label class="dir">AgentBridge folder<input id="wdir" spellcheck="false"></label>
+        <ol class="steps" id="wcmds"></ol>
+      </div>
+    </details>
     <div id="woff" class="wintro">
       <b>Use this Chrome from Claude, ChatGPT or Gemini</b>
-      Switch it on above and follow the four steps that appear. Nothing can connect until you allow it here.
+      Once the server runs, switch on Web chats above. Nothing can connect until you allow it here.
     </div>
     <div id="won" hidden>
       <div class="rcard" id="wreqcard" hidden><div class="rbody" id="wreqs"></div></div>
@@ -264,8 +286,9 @@
         <li id="step1"><b>Get the address</b>
           <div class="linkrow"><code id="waddr">…</code><button class="btn" data-copy="waddr">Copy</button></div>
           <div class="note" id="wready"></div>
+          <div class="note wait" id="wmoved" hidden>The free address has changed. In your chat app, remove the connector and add it again with this one.</div>
           <details><summary>Use my own address</summary>
-            <div class="note">The free address can change, and then the connector must be added again. Your own tunnel to <code id="wport"></code> keeps it fixed.</div>
+            <div class="note">For people with their own domain: an address that never changes. In your tunnel's settings (Cloudflare: Public hostname) set the service to <code id="wport"></code>. That one is only for the tunnel; a chat app can't open it. Then save your https address here.</div>
             <form class="linkrow" id="wown"><input id="wownurl" placeholder="https://bridge.example.com" aria-label="Your own address" spellcheck="false"><button class="btn">Save</button></form>
             <button class="btn quiet" id="wfree" hidden>Go back to the free address</button>
           </details>
