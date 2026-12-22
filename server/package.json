@@ -22,7 +22,8 @@
     "remote-images": "node scripts/build-remote-images.mjs",
     "setup": "node scripts/setup.mjs",
     "build-app": "node scripts/build-app.mjs",
-    "landing-images": "node scripts/build-landing-images.mjs"
+    "landing-images": "node scripts/build-landing-images.mjs",
+    "store-images": "node scripts/build-store-images.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
