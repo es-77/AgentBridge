@@ -18,9 +18,9 @@ let acted = false;
 let old = ''; // the folder of a server that is older than this extension
 let timer = 0;
 
-async function call(route, body = {}) {
+async function call(route, body = {}, signal) {
   const { port } = await chrome.storage.local.get(DEFAULTS);
-  const r = await fetch(`http://127.0.0.1:${port + 2}${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const r = await fetch(`http://127.0.0.1:${port + 2}${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `error ${r.status}`);
   return j;
@@ -189,12 +189,14 @@ let asked = 0;
 async function poll() {
   clearTimeout(timer);
   const mine = ++asked;
+  timer = setTimeout(poll, 5000); // now and then an answer never comes: ask again, or the panel would stand still
   let w = null;
-  try { const s = await call('/status'); w = s.web; old = (s.version || 1) < SERVICE ? s.dir || '<AgentBridge folder>' : ''; } catch {}
+  try { const s = await call('/status', {}, AbortSignal.timeout(5000)); w = s.web; old = (s.version || 1) < SERVICE ? s.dir || '<AgentBridge folder>' : ''; } catch {}
   if (mine !== asked) return; // a newer one was started meanwhile (a button): that one draws and goes on
   keepEditMode(w);
   const key = JSON.stringify([!!w, old, w?.pending, w?.asks, w?.changes, w?.done, w?.review, w?.notes, w?.editMode, [...posted]]);
   if (key !== last) { last = key; draw(w); } // only when something changed, so scrolling and a press are never lost
+  clearTimeout(timer);
   timer = setTimeout(poll, 1000);
 }
 // Only from a click: Chrome opens its sidebar for the user, never by itself.

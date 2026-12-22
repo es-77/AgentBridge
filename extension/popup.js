@@ -178,9 +178,9 @@ let showQr = null; // null: shown until the first phone is approved
 let armedRotate = 0;
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
-async function remoteCall(method, route, body) {
+async function remoteCall(method, route, body, signal) {
   const { port } = await chrome.storage.local.get(DEFAULTS); // the remote service's admin port is the hub port + 2 (8767)
-  const r = await fetch(`http://127.0.0.1:${port + 2}${route}`, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(`http://127.0.0.1:${port + 2}${route}`, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, signal });
   if (!r.ok) throw new Error(`remote ${r.status}`);
   return r.json();
 }
@@ -188,7 +188,8 @@ async function refreshRemote() {
   // POST carries the extension's Origin (GET does not); it also brings the sessions' names, as this popup shows them.
   const { liveSessions = [] } = await chrome.storage.session.get('liveSessions');
   const browserSessions = liveSessions.map(({ sessionId, agent, name, state, last }) => ({ sessionId, agent, name, state, last }));
-  try { remote = await remoteCall('POST', '/status', { browserSessions }); } catch { remote = null; }
+  // The time limit: an answer that never comes must not stop the refresh.
+  try { remote = await remoteCall('POST', '/status', { browserSessions }, AbortSignal.timeout(5000)); } catch { remote = null; }
   polled = true;
   renderRemote();
   renderWeb();

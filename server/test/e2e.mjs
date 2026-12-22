@@ -20,7 +20,7 @@ const PORT = 18765;
 const TOKEN = 'e2e-token-' + Math.random().toString(36).slice(2);
 // Remote access in this test keeps its own state, so a test hub never starts or changes a real one.
 const REMOTE_STATE = path.join(HERE, 'out', 'remote-popup-state.json');
-fs.rmSync(REMOTE_STATE, { force: true });
+for (const f of [REMOTE_STATE, `${REMOTE_STATE}.review`]) fs.rmSync(f, { force: true });
 // Stop a remote service a hub of this test started (also one left over from an aborted run, by the extension's origin).
 const stopTestRemote = async () => {
   for (const headers of [{ 'x-bridge-token': TOKEN }, { origin: 'chrome-extension://dmehgchfmkfakmcdiadkakfifmmjojjc' }]) {
@@ -920,10 +920,18 @@ await check('popup: the Connect web tab sets the connector up, and a web chat al
     await setSettings({ paused: false });
     await pg.click('#wmode [data-mode=ask]');
     await side.bringToFront(); // as a sidebar is; Chrome slows the timers of a tab behind another one
-    await side.locator('.seg [data-mode=ask].on').waitFor({ timeout: 4000 }).catch(async () => {
+    await side.locator('.seg [data-mode=ask].on').waitFor({ timeout: 9000 }).catch(async () => {
       const now = (await (await fetch(`http://127.0.0.1:${PORT + 2}/status`, { headers: { 'x-bridge-token': TOKEN } })).json()).web.editMode;
       throw new Error(`Ask first did not reach the panel: server ${now}, popup ${await pg.locator('#wmode .on').getAttribute('data-mode')}, panel ${await side.locator('.seg .on').getAttribute('data-mode')}`);
     });
+    // An answer from the server that never comes must not stop the panel for good.
+    await side.evaluate(() => { const real = window.fetch; window.fetch = (u, o) => { window.fetch = real; window.hung = true; return new Promise((_, no) => o.signal?.addEventListener('abort', () => no(new Error('timeout')))); }; });
+    for (let i = 0; i < 40 && !(await side.evaluate(() => window.hung)); i++) await sleep(100);
+    assert(await side.evaluate(() => window.hung), 'the panel did not ask');
+    for (const m of ['later', 'ask']) {
+      await pg.click(`#wmode [data-mode=${m}]`);
+      await side.locator(`.seg [data-mode=${m}].on`).waitFor({ timeout: 9000 }).catch(() => { throw new Error('the panel stood still after an answer that never came'); });
+    }
     assert(await show(q('Agentbridge', 'edit file')) === '', 'answered with Ask first');
     await gem.close();
     await ctx.unroute('https://gemini.google.com/**');
