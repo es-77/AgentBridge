@@ -63,8 +63,9 @@ Port 8766 also serves the phone page, which stays closed while Remote access is 
     list survives a restart. With 100 files waiting, the chat asks first again.
   - **Auto accept:** changes are written at once, with nothing to review.
 
-  A web chat can't be called, so a comment or a rejection made later reaches it with its next step. If it has stopped,
-  write "check my comments" in the chat. **Undo** takes a change back. With several waiting there is **Accept all** and **Reject all**, and **Undo all** after. "Stop asking for this
+  A web chat can't be called, so a comment or a rejection made later reaches it with its next step. A message you type is
+  also put into the chat and sent, when that chat is the tab beside the panel; if its Send button isn't found, the text
+  waits in the box for your Enter. **Send to the chat now** does this for answers that still wait. **Undo** takes a change back. With several waiting there is **Accept all** and **Reject all**, and **Undo all** after. "Stop asking for this
   folder" accepts all later changes there (**Edits freely** in the popup; click it to be asked again). A web chat can't
   delete or rename files. The version before each change is kept for 30 days in `~/.agentbridge/backups`.
 - **The approval panel** opens by itself at the right edge of Chrome when a chat needs you, and closes when you answered.

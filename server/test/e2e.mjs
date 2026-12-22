@@ -865,6 +865,45 @@ await check('popup: the Connect web tab sets the connector up, and a web chat al
     assert(fs.readFileSync(path.join(askDir, 'three.txt'), 'utf8') === 'goodbye\n', 'Accept');
     await side.locator('.file .yes:enabled').click();
     await side.locator('.file').waitFor({ state: 'detached', timeout: 4000 });
+    // Send also types the message into the chat beside the panel (a stand-in page, never the real site).
+    const page = (extra) => `<!doctype html><body><div contenteditable="true" id="old">an earlier message</div><p id="log"></p><div contenteditable="true" id="box" style="min-height:40px">${extra.draft || ''}</div>
+      ${extra.stop ? '<button aria-label="Stop response" onclick="document.title=\'stopped\'">x</button>' : ''}${extra.noSend ? '' : '<button aria-label="Send message" onclick="log.textContent+=box.innerText;box.textContent=\'\'">^</button>'}`;
+    let kind = {};
+    await ctx.route('https://chatgpt.com/**', (r) => r.fulfill({ contentType: 'text/html', body: page(kind) }));
+    const talk = await ctx.newPage();
+    await write('six.txt', 'six\n');
+    const six = side.locator('.file', { hasText: 'six.txt' });
+    await six.waitFor({ timeout: 4000 });
+    const cases = [
+      [{}, 'Sent to the ChatGPT chat', async () => (await talk.textContent('#log')).includes('six.txt: note 0 (Sent') && (await talk.textContent('#box')) === ''],
+      [{ noSend: true }, 'Press Enter there', async () => (await talk.textContent('#box')).includes('note 1')],
+      [{ draft: 'my own words' }, 'already has text', async () => (await talk.textContent('#box')) === 'my own words'],
+      [{ stop: true }, 'with its next step', async () => (await talk.textContent('#box')) === '' && (await talk.title()) !== 'stopped'],
+      [null, 'not open beside this panel', async () => true],
+    ];
+    for (const [i, [k, card, ok]] of cases.entries()) {
+      kind = k || {};
+      await talk.goto(k ? 'https://chatgpt.com/c/1' : SITE);
+      await talk.bringToFront();
+      await six.locator('textarea').fill(`note ${i}`);
+      await six.locator('button:enabled', { hasText: 'Send' }).click();
+      await side.locator('.note', { hasText: card }).waitFor({ timeout: 9000 });
+      assert(await ok() && (await talk.locator('#old').count() === 0 || (await talk.textContent('#old')) === 'an earlier message'), `send to chat, case ${i}`);
+      if (i === 2) await side.locator('.note').screenshot({ path: path.join(OUT, 'panel-note.png') });
+    }
+    // The button on the card, for answers that still wait; then the chat's next call brings them all.
+    kind = {};
+    await talk.goto('https://chatgpt.com/c/1');
+    await talk.bringToFront();
+    await side.locator('.note button').click();
+    await side.locator('.note', { hasText: 'Sent to the ChatGPT chat' }).waitFor({ timeout: 9000 });
+    assert((await talk.textContent('#log')).includes('list_files'), 'the button sent nothing');
+    const told = text(await chat.callTool({ name: 'list_files', arguments: {} }));
+    assert([0, 1, 2, 3, 4].every((i) => told.includes(`note ${i}`)), told);
+    await side.locator('.note').waitFor({ state: 'detached', timeout: 4000 });
+    await six.locator('.yes:enabled').click();
+    await talk.close();
+    await ctx.unroute('https://chatgpt.com/**');
     await pg.click('#wmode [data-mode=ask]');
     await side.locator('.seg [data-mode=ask].on').waitFor({ timeout: 4000 });
     // A server from before an update: the panel says so instead of "Nothing needs you".

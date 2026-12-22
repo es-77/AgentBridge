@@ -2,6 +2,7 @@
 // review (file by file, with comments for the chat), and the latest ones with Undo.
 // It is Chrome's sidebar when the user keeps it open, and otherwise a small window that opens by itself (background.js).
 // Always the extension's own page, never drawn into a site: a page, or the agent clicking in one, can't press Accept.
+import { sendToChat } from './chat-send.js';
 import { DEFAULTS, EDIT_MODES, SERVICE } from './settings.js';
 
 const $ = (id) => document.getElementById(id);
@@ -11,6 +12,7 @@ const ARM_MS = 700; // a request that just appeared can't be answered by a click
 const seen = new Map(); // request id -> when it first showed
 const drafts = new Map(); // request id -> the message being typed; survives a redraw
 const folded = new Map(); // file to review -> did the user open (true) or close (false) its diff
+const posted = new Map(); // app -> how putting the message into its open chat went (chat-send.js)
 let last = '';
 let acted = false;
 let old = ''; // the folder of a server that is older than this extension
@@ -23,11 +25,12 @@ async function call(route, body = {}) {
   if (!r.ok) throw new Error(j.error || `error ${r.status}`);
   return j;
 }
-async function act(route, body, id = body.id || body.items?.[0]?.id) {
+// chat: { name, text } to also say in the open chat, once the server has it.
+async function act(route, { chat, ...body }, id = body.id || body.items?.[0]?.id) {
   acted = true;
   for (const b of document.querySelectorAll('button')) b.disabled = true;
   let bad = '';
-  try { await call(route, body); if (body.message) drafts.delete(id); } catch (e) { bad = e.message; }
+  try { await call(route, body); if (body.message) drafts.delete(id); if (chat) posted.set(chat.name, await sendToChat(chat.name, chat.text)); } catch (e) { bad = e.message; }
   $('err').hidden = !bad;
   $('err').textContent = bad;
   last = '';
@@ -75,19 +78,24 @@ function toReview(w) {
       ...(list.length > 1 ? [el('div', { className: 'acts' }, button('Accept all', 'yes', newest, '/web/review', { items, accept: true }), button('Reject all', 'no', newest, '/web/review', { items, accept: false }))] : [])),
     ...list.map((e) => {
       const it = [{ id: e.id, rev: e.rev }];
+      // The server tells the chat with its next call; said in the chat too, one that has finished starts again.
+      const answer = (accept, what) => {
+        const message = said(e.id);
+        return { items: it, accept, message, ...(message && { chat: { name: e.name, text: `${what} ${e.path}: ${message} (Sent from AgentBridge, which may repeat this in its next answer. Act on it once.)` } }) };
+      };
       const open = folded.get(e.id) ?? list.length === 1;
       const more = el('details', { open }, el('summary', { textContent: e.rev > 1 ? `Show the change (${e.rev} edits)` : 'Show the change' }), diff(e),
         ...(e.hidden ? [el('p', { className: 'err', textContent: `${e.hidden} more changed lines are not shown here.` })] : []));
       more.ontoggle = () => folded.set(e.id, more.open);
-      const send = button('Send', 'small', e.id, '/web/review', () => ({ items: it, message: said(e.id) }));
+      const send = button('Send', 'small', e.id, '/web/review', () => answer(undefined, 'About your change to'));
       send.title = 'Send only the message; the change stays in the list';
       const show = () => { send.hidden = !said(e.id); };
       show();
       const card = el('div', { className: 'card file' }, el('div', { className: 'row' }, short(e.path, e.folder), ...(e.isNew ? [el('small', { textContent: 'new' })] : []), stat(e)), more,
         ...e.comments.map((c) => el('p', { className: 'said' }, el('b', { textContent: 'You: ' }), c)),
         el('div', { className: 'row' }, message(e.id, e.name, show), send),
-        el('div', { className: 'acts' }, button('Accept', 'yes', e.id, '/web/review', () => ({ items: it, accept: true, message: said(e.id) })),
-          button(e.isNew ? 'Reject (delete)' : 'Reject', 'no', e.id, '/web/review', () => ({ items: it, accept: false, message: said(e.id) }))));
+        el('div', { className: 'acts' }, button('Accept', 'yes', e.id, '/web/review', () => answer(true, 'I accepted your change to')),
+          button(e.isNew ? 'Reject (delete)' : 'Reject', 'no', e.id, '/web/review', () => answer(false, 'I rejected your change, so read the file again:'))));
       card.dataset.id = e.id;
       return card;
     }),
@@ -143,7 +151,22 @@ function draw(w) {
         button('Accept, and stop asking for this folder', 'more', c.id, '/web/change', { id: c.id, accept: true, always: true }))));
   }
   if (!items.length && !old && !w?.review?.length) cards.push(el('div', { className: 'empty' }, el('b', { textContent: w ? 'Nothing needs you' : 'The AgentBridge server is not running' }), w ? 'When a web chat asks for permission or changes a file, it shows here.' : 'Open the AgentBridge popup, Connect web, for the commands.'));
-  for (const name of w?.notes || []) cards.push(el('div', { className: 'card' }, el('p', {}, `Your answer reaches ${name} with its next step. If it has stopped, write `, el('b', { textContent: '"check my comments"' }), ' in the chat.')));
+  for (const name of [...posted.keys()]) if (!w?.notes?.includes(name)) posted.delete(name); // it has them now
+  for (const name of w?.notes || []) {
+    const how = posted.get(name);
+    const now = el('button', { className: 'small', textContent: `Send to the ${name} chat now`, onclick: async () => {
+      now.disabled = true;
+      posted.set(name, await sendToChat(name, 'I left comments on your file changes in AgentBridge. Call its list_files tool without a path to get them, then act on them.'));
+      last = '';
+      poll();
+    } });
+    cards.push(el('div', { className: 'card note' }, el('p', { textContent: {
+      sent: `Sent to the ${name} chat.`,
+      typed: `Your message is in the ${name} chat box. Press Enter there to send it.`,
+      draft: `The ${name} chat box already has text in it, so nothing was added. Send or clear it, then press the button.`,
+      none: `The ${name} chat is not open beside this panel. Open it in this window, then press the button.`,
+    }[how] || `Your answer reaches ${name} with its next step. If it has already stopped, press the button.` }), ...(how === 'sent' || how === 'typed' ? [] : [el('div', { className: 'acts' }, now)])));
+  }
   if (w?.review) cards.push(...toReview(w));
   $('mode').replaceChildren(...(w?.editMode ? [modes(w)] : []));
   $('waiting').replaceChildren(...cards);
@@ -166,7 +189,7 @@ async function poll() {
   clearTimeout(timer);
   let w = null;
   try { const s = await call('/status'); w = s.web; old = (s.version || 1) < SERVICE ? s.dir || '<AgentBridge folder>' : ''; } catch {}
-  const key = JSON.stringify([!!w, old, w?.pending, w?.asks, w?.changes, w?.done, w?.review, w?.notes, w?.editMode]);
+  const key = JSON.stringify([!!w, old, w?.pending, w?.asks, w?.changes, w?.done, w?.review, w?.notes, w?.editMode, [...posted]]);
   if (key !== last) { last = key; draw(w); } // only when something changed, so scrolling and a press are never lost
   timer = setTimeout(poll, 1000);
 }
