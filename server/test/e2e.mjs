@@ -774,6 +774,8 @@ await check('popup: the Connect web tab sets the connector up, and a web chat al
       await pg.click('#wreqs .req .btn.go');
     });
     await pg.locator('#wconns .dev', { hasText: 'ChatGPT' }).waitFor({ timeout: 4000 });
+    assert(await pg.locator('#wconns .dev .logo.chatgpt').isVisible(), 'the connected app has no logo');
+    await pg.locator('#wconns').screenshot({ path: path.join(OUT, 'popup-web-logo.png') });
     const made = JSON.parse(text(await chat.callTool({ name: 'tabs_context', arguments: { createIfEmpty: true, name: 'Web test' } })));
     const webTab = made.tabs[0].tabId;
     const nav = await chat.callTool({ name: 'navigate', arguments: { tabId: webTab, url: SITE } });

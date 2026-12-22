@@ -295,6 +295,11 @@ function numbered(connections) {
   });
 }
 
+function logoOf(name) {
+  const key = Object.keys(APPS).find((k) => name.startsWith(APPS[k].name));
+  return key ? [el('i', { className: `logo ${key}` })] : [];
+}
+
 function renderWeb() {
   const w = remote?.web;
   const on = !!w?.enabled;
@@ -328,7 +333,7 @@ function renderWeb() {
     el('button', { className: 'btn quiet', textContent: 'Deny', onclick: () => remoteAct('/web/deny', { id: p.id }) })))]);
   const names = numbered(w.connections);
   redraw('wconns', w.connections.map((c, i) => [c.id, names[i], ago(c.lastSeen)]), () => w.connections.map((c, i) => el('div', { className: 'dev' },
-    el('span', { textContent: names[i], title: c.host }), el('small', { textContent: `used ${ago(c.lastSeen)} ago` }),
+    ...logoOf(c.name), el('span', { textContent: names[i], title: c.host }), el('small', { textContent: `used ${ago(c.lastSeen)} ago` }),
     el('button', { className: 'btn quiet', textContent: 'Remove', title: 'It will have to be allowed again', onclick: () => remoteAct('/web/remove', { id: c.id }) }))));
 
   // 1. the address
