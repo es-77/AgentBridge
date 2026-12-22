@@ -256,14 +256,16 @@ function renderRemote() {
 }
 let starting = 0;
 
-// ---------------------------------------------------------------- Connect web (Claude, ChatGPT, Gemini), same service
+// ---------------------------------------------------------------- Connect web (Claude, ChatGPT, Gemini, Grok), same service
 // The page is fixed markup and only its changing parts are redrawn, so typing and "Copied" survive the 2 s refresh.
 const APPS = {
-  claude: { name: 'Claude', url: 'https://claude.ai/settings/connectors', how: 'In Connectors, choose Add custom connector, paste the address and press Continue.',
+  claude: { name: 'Claude', url: 'https://claude.ai/plugins', how: 'In Connectors, choose Add custom connector, paste the address and press Continue.',
     fields: (u) => [['Server URL', u, true]] },
-  chatgpt: { name: 'ChatGPT', url: 'https://chatgpt.com/#settings/Connectors', how: 'Turn on Developer mode, add a custom MCP server and fill in these. Leave the advanced settings alone and tick "I understand".',
+  chatgpt: { name: 'ChatGPT', url: 'https://chatgpt.com/plugins', how: 'Turn on Developer mode, add a custom MCP server and fill in these. Leave the advanced settings alone and tick "I understand".',
     fields: (u) => [['Name', 'AgentBridge', true], ['Server URL', u, true], ['Authentication', 'OAuth', false]] },
   gemini: { name: 'Gemini', url: 'https://gemini.google.com/customize/connectors', how: 'Add a custom app, paste the address and press Next. Leave the additional settings closed.',
+    fields: (u) => [['MCP Server URL', u, true]] },
+  grok: { name: 'Grok', url: 'https://grok.com/?_s=connectors', how: 'Choose New Connector, then Custom, and paste the address.',
     fields: (u) => [['MCP Server URL', u, true]] },
 };
 let webApp = 'claude';
@@ -352,6 +354,8 @@ function renderWeb() {
   }));
   $('wopen').textContent = ready ? `Copy address and open ${app.name}` : 'Wait until the address is ready';
   $('wopen').disabled = !ready;
+  $('wlinksub').textContent = ready ? 'Copies your address and opens the page to paste it' : 'Wait until your address is ready';
+  for (const b of $('wlinks').children) b.disabled = !ready;
   for (const id of ['step2', 'step3']) $(id).classList.toggle('done', w.connections.some((c) => c.name.startsWith(app.name)));
 
   // what they may do
@@ -496,15 +500,20 @@ function openSidebar() { chrome.sidePanel?.open({ windowId: winId }).then(() => 
 $('wside').onclick = openSidebar;
 
 $('wapps').onclick = (e) => {
-  if (!e.target.dataset.app) return;
-  webApp = e.target.dataset.app;
+  const b = e.target.closest('[data-app]');
+  if (!b) return;
+  webApp = b.dataset.app;
   chrome.storage.local.set({ webApp });
   renderWeb();
 };
-$('wopen').onclick = async () => {
+async function openApp(app) {
   await navigator.clipboard.writeText(remote.web.url);
-  chrome.tabs.create({ url: APPS[webApp].url }); // this closes the popup; it opens on this tab again
-};
+  webApp = app;
+  await chrome.storage.local.set({ webApp }); // opened again, the popup shows this app's steps
+  chrome.tabs.create({ url: APPS[app].url }); // this closes the popup; it opens on this tab again
+}
+$('wopen').onclick = () => openApp(webApp);
+$('wlinks').onclick = (e) => { const b = e.target.closest('[data-open]'); if (b) openApp(b.dataset.open); };
 $('wfull').onclick = () => remoteAct('/web/full', { on: !remote.web.full });
 $('wfree').onclick = () => remoteAct('/web/url', { url: '' });
 // A form whose answer can be "no, because…": shown at the field.

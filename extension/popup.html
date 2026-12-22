@@ -122,6 +122,7 @@
   #sess .st.working { background: var(--accent-soft); color: var(--accent-text); animation: spin 1.2s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   #sess .what img.agent { width: 14px; height: 14px; vertical-align: -2px; margin-right: 6px; border-radius: 3px; }
+  @media (prefers-color-scheme: light) { #sess img.agent:is([src*=codex], [src*=cursor]) { filter: brightness(.12); } } /* drawn near-white */
   #sess .acts { display: flex; gap: 6px; flex: none; }
 
   .btn, #sess .acts button, .s-reset { border: 1px solid var(--line); background: var(--soft); color: var(--text); font-size: 12px; font-weight: 600; padding: 6px 11px; border-radius: var(--r); white-space: nowrap; transition: border-color .15s, background .15s; }
@@ -179,6 +180,20 @@
   .wintro { padding: 14px 16px 6px; text-align: center; color: var(--muted); }
   .wintro b { display: block; color: var(--text); margin-bottom: 4px; }
   #won { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
+
+  /* the chat apps' logos, drawn as masks so the black ones follow the theme */
+  .logo { flex: none; width: 14px; height: 14px; background: currentColor; -webkit-mask: var(--logo) center / contain no-repeat; mask: var(--logo) center / contain no-repeat; }
+  .logo.claude { --logo: url(icons/agents/claude.svg); color: #d97757; }
+  .logo.chatgpt { --logo: url(icons/agents/chatgpt.svg); }
+  .logo.gemini { --logo: url(icons/agents/gemini.svg); color: #8e75b2; }
+  .logo.grok { --logo: url(icons/agents/grok.svg); }
+  #wapps button { display: flex; align-items: center; justify-content: center; gap: 5px; }
+  #wapps .on .logo { color: inherit; }
+  #wlinks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  #wlinks button { display: grid; justify-items: center; gap: 7px; padding: 12px 2px 9px; border: 1px solid var(--line); border-radius: var(--r); background: var(--soft); color: var(--text); font-size: 12px; font-weight: 600; transition: border-color .15s, background .15s; }
+  #wlinks button:hover:enabled { border-color: var(--accent); background: var(--accent-soft); }
+  #wlinks button:disabled { opacity: .5; cursor: default; }
+  #wlinks .logo { width: 24px; height: 24px; }
 
   .steps { list-style: none; counter-reset: s; padding: 4px 0 0; }
   .steps.rcard { padding: var(--pad); }
@@ -334,10 +349,19 @@
       </div>
     </details>
     <div id="woff" class="wintro">
-      <b>Use this Chrome from Claude, ChatGPT or Gemini</b>
+      <b>Use this Chrome from Claude, ChatGPT, Gemini or Grok</b>
       Once the server runs, switch on Web chats above. Nothing can connect until you allow it here.
     </div>
     <div id="won" hidden>
+      <section class="rcard">
+        <div class="rhead"><div class="t"><b>Connect a chat app</b><span id="wlinksub"></span></div></div>
+        <div class="rbody" id="wlinks">
+          <button data-open="claude" title="Copy the address and open Claude's connector page"><i class="logo claude"></i>Claude</button>
+          <button data-open="chatgpt" title="Copy the address and open ChatGPT's connector page"><i class="logo chatgpt"></i>ChatGPT</button>
+          <button data-open="gemini" title="Copy the address and open Gemini's connector page"><i class="logo gemini"></i>Gemini</button>
+          <button data-open="grok" title="Copy the address and open Grok's connector page"><i class="logo grok"></i>Grok</button>
+        </div>
+      </section>
       <ol class="rcard steps">
         <li id="step1"><b>Get the address</b>
           <div class="linkrow"><code id="waddr">…</code><button class="btn" data-copy="waddr">Copy</button></div>
@@ -350,7 +374,7 @@
           </details>
         </li>
         <li id="step2"><b>Add it to your chat app</b>
-          <div class="s-seg" id="wapps" role="group" aria-label="Chat app"><button data-app="claude">Claude</button><button data-app="chatgpt">ChatGPT</button><button data-app="gemini">Gemini</button></div>
+          <div class="s-seg" id="wapps" role="group" aria-label="Chat app"><button data-app="claude"><i class="logo claude"></i>Claude</button><button data-app="chatgpt"><i class="logo chatgpt"></i>ChatGPT</button><button data-app="gemini"><i class="logo gemini"></i>Gemini</button><button data-app="grok"><i class="logo grok"></i>Grok</button></div>
           <div class="note" id="whow"></div>
           <div id="wfields"></div>
           <button class="btn go wide" id="wopen"></button>

@@ -1,5 +1,5 @@
 // Sign-in for the web connector: a small OAuth 2.1 server, as the MCP spec asks of a remote server. Web chats
-// (Claude.ai, ChatGPT, Gemini) register themselves, then send the user's browser to /oauth/authorize. There is no
+// (Claude.ai, ChatGPT, Gemini, Grok) register themselves, then send the user's browser to /oauth/authorize. There is no
 // password: that page shows a code, and the user allows the same code in the AgentBridge popup on this computer.
 //
 // - PKCE (S256) is required; codes work once and for a minute; the redirect address must match the registered one.
@@ -24,6 +24,7 @@ const HOSTS = [
   [/^(claude\.ai|claude\.com)$/, 'Claude.ai'],
   [/^(chatgpt\.com|chat\.openai\.com)$/, 'ChatGPT'],
   [/(^|\.)google\.com$|^oauth-redirect\.googleusercontent\.com$/, 'Gemini'],
+  [/(^|\.)(grok\.com|x\.ai)$/, 'Grok'],
 ];
 const nameOf = (hostname, host = hostname) => HOSTS.find(([re]) => re.test(hostname))?.[1] || host;
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;

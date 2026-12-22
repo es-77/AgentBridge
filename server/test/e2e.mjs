@@ -743,11 +743,26 @@ await check('popup: the Connect web tab sets the connector up, and a web chat al
     await pg.fill('#wownurl', base);
     await pg.click('#wown button');
     await pg.locator('#step1.done').waitFor({ timeout: 10000 });
-    for (const [app, rows] of [['gemini', 1], ['claude', 1], ['chatgpt', 3]]) {
+    for (const [app, rows] of [['gemini', 1], ['claude', 1], ['grok', 1], ['chatgpt', 3]]) {
       await pg.click(`#wapps [data-app=${app}]`);
       assert(await pg.locator('#wfields .linkrow').count() === rows && (await pg.locator('#wfields').textContent()).includes(`${base}/mcp`), `fields for ${app}`);
     }
     assert(await pg.locator('#wopen').isEnabled(), 'the open button stayed off');
+    // One click on an app's logo: the address is copied and its connector page opens (stand-ins here, never the real sites).
+    const sites = /^https:\/\/(claude\.ai|chatgpt\.com|gemini\.google\.com|grok\.com)\//;
+    await ctx.route(sites, (r) => r.fulfill({ contentType: 'text/html', body: 'stand-in' }));
+    await pg.evaluate(() => { navigator.clipboard.writeText = async (x) => { window.copied = x; }; });
+    for (const [app, url] of [['claude', 'https://claude.ai/plugins'], ['gemini', 'https://gemini.google.com/customize/connectors'], ['grok', 'https://grok.com/?_s=connectors'], ['chatgpt', 'https://chatgpt.com/plugins']]) {
+      await pg.evaluate(() => { window.copied = ''; });
+      const opened = ctx.waitForEvent('page', { timeout: 5000 });
+      await pg.click(`#wlinks [data-open=${app}] .logo`);
+      const tab = await opened;
+      await tab.waitForURL(url, { timeout: 5000 });
+      assert(await pg.evaluate(() => window.copied) === `${base}/mcp`, `${app}: the address was not copied`);
+      assert(await pg.locator(`#wapps [data-app=${app}].on`).count() === 1 || await soon(async () => await pg.locator(`#wapps [data-app=${app}].on`).count() === 1, 4000), `${app}: its steps are not shown`);
+      await tab.close();
+    }
+    await ctx.unroute(sites);
     const chat = await connect(base, new Provider('https://chatgpt.com/connector_platform_oauth_redirect'), async (code) => {
       await pg.locator('#wreqs .req', { hasText: code }).waitFor({ timeout: 6000 });
       assert((await pg.locator('#wreqs .req .who').textContent()).includes('ChatGPT (chatgpt.com)'), 'the popup does not say who');
