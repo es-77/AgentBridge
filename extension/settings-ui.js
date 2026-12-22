@@ -6,6 +6,9 @@ import { SECTIONS, FIELDS, DEFAULTS, clean } from './settings.js';
 
 export const COLOR_HEX = { grey: '#5f6368', blue: '#1a73e8', red: '#d93025', yellow: '#f9ab00', green: '#188038', pink: '#d01884', purple: '#a142f4', cyan: '#007b83', orange: '#fa903e' };
 
+// The everyday settings, one card per group.
+const CARDS = [['browserName', 'uploadMaxMB', 'waitDefaultMin'], ['autoScreenshot'], ['groupColor'], ['blockedSites']];
+
 const field = (key) => FIELDS.find((f) => f.key === key);
 
 export function normalize(f, value) {
@@ -119,9 +122,9 @@ export function createSettingsUI({ container, onStatus = () => {}, advancedOpen 
     return r;
   }
 
-  // The everyday settings.
-  const basic = el('div', { className: 's-card' });
-  FIELDS.filter((f) => f.basic).forEach((f) => basic.append(row(f)));
+  // The everyday settings. One that is in no group yet gets a card of its own.
+  const loose = FIELDS.filter((f) => f.basic && !CARDS.flat().includes(f.key)).map((f) => [f.key]);
+  const basic = [...CARDS, ...loose].map((keys) => el('div', { className: 's-card' }, ...keys.map((k) => row(field(k)))));
 
   // Everything else, grouped, collapsed until asked for.
   const adv = el('details', { className: 's-adv', open: advancedOpen });
@@ -143,7 +146,7 @@ export function createSettingsUI({ container, onStatus = () => {}, advancedOpen 
   adv.append(el('div', { className: 's-foot' }, el('span', { className: 's-note', textContent: 'Password fields are never shown to the agent.' }), reset));
   adv.addEventListener('toggle', () => onAdvancedToggle(adv.open));
 
-  container.append(basic, adv);
+  container.append(...basic, adv);
 
   function render(s) {
     for (const [key, c] of controls) c.set(s[key]);

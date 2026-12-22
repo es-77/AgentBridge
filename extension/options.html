@@ -26,6 +26,7 @@
   .pill.paused { color: var(--bad); } .pill.paused i { background: var(--bad); }
 
   .s-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+  .s-card + .s-card { margin-top: 14px; }
   .s-row { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 14px 18px; border-top: 1px solid var(--line); }
   .s-card > .s-row:first-child { border-top: 0; }
   .s-row.t-text, .s-row.t-list, .s-row.t-color { flex-direction: column; align-items: stretch; gap: 10px; }

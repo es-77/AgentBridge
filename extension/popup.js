@@ -75,8 +75,9 @@ async function render() {
   $('bname').textContent = s.browserName || 'This Chrome';
   $('unit').textContent = `agent session${count === 1 ? '' : 's'} using this Chrome`;
   $('meta').textContent = connected
-    ? `${total} connected in all · tell your agent "use ${s.browserName || 'this Chrome'}" · port ${s.port}`
+    ? `${total} connected in all · port ${s.port}`
     : `Start your coding agent and it connects by itself · port ${s.port}`;
+  $('usecmd').textContent = `use ${s.browserName || 'this Chrome'}`;
 
   $('switch').classList.toggle('on', !s.paused);
   $('swTxt').textContent = s.paused ? 'Agents are paused' : 'Agents can act';
@@ -232,11 +233,11 @@ function renderRemote() {
   }
   if (remote.link) {
     const host = new URL(remote.link).host;
-    const copy = el('button', { className: 'btn', textContent: 'Copy link' });
+    const copy = el('button', { className: 'btn go main', textContent: 'Copy link' });
     copy.onclick = async () => { await navigator.clipboard.writeText(remote.link); copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy link'; }, 1500); };
     const qrOpen = showQr ?? remote.devices.length === 0;
     const qr = el('button', { className: 'btn', textContent: qrOpen ? 'Hide QR' : 'QR', onclick: () => { showQr = !qrOpen; renderRemote(); } });
-    rows.push(el('div', { className: 'linkrow' }, el('code', { textContent: host, title: 'The link also carries a secret, so share it only with your own phone' }), copy, qr));
+    rows.push(el('div', { className: 'linkrow' }, el('code', { textContent: host, title: 'The link also carries a secret, so share it only with your own phone' })), el('div', { className: 'linkrow' }, copy, qr));
     if (qrOpen) rows.push(el('div', { className: 'qr' }, el('img', { alt: 'QR code of the remote link', src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(remote.qr) })));
   }
   for (const d of remote.devices) {
@@ -282,6 +283,16 @@ async function copyText(btn, text) {
 }
 for (const b of document.querySelectorAll('[data-copy]')) b.onclick = () => copyText(b, $(b.dataset.copy).textContent);
 
+// Apps that share a name are numbered in the order they were allowed: Gemini 1, Gemini 2.
+function numbered(connections) {
+  const seen = {};
+  return connections.map((c) => {
+    if (connections.filter((x) => x.name === c.name).length < 2) return c.name;
+    seen[c.name] = (seen[c.name] || 0) + 1;
+    return `${c.name} ${seen[c.name]}`;
+  });
+}
+
 function renderWeb() {
   const w = remote?.web;
   const on = !!w?.enabled;
@@ -313,8 +324,9 @@ function renderWeb() {
     el('span', { className: 'code', textContent: p.code }), el('span', { className: 'who', textContent: `${p.name === p.host ? p.host : `${p.name} (${p.host})`} wants to use this Chrome. Same code on its page?` }),
     el('button', { className: 'btn go', textContent: 'Allow', onclick: () => remoteAct('/web/approve', { id: p.id }) }),
     el('button', { className: 'btn quiet', textContent: 'Deny', onclick: () => remoteAct('/web/deny', { id: p.id }) })))]);
-  redraw('wconns', w.connections.map((c) => [c.id, ago(c.lastSeen)]), () => w.connections.map((c) => el('div', { className: 'dev' },
-    el('span', { textContent: c.name, title: c.host }), el('small', { textContent: `used ${ago(c.lastSeen)} ago` }),
+  const names = numbered(w.connections);
+  redraw('wconns', w.connections.map((c, i) => [c.id, names[i], ago(c.lastSeen)]), () => w.connections.map((c, i) => el('div', { className: 'dev' },
+    el('span', { textContent: names[i], title: c.host }), el('small', { textContent: `used ${ago(c.lastSeen)} ago` }),
     el('button', { className: 'btn quiet', textContent: 'Remove', title: 'It will have to be allowed again', onclick: () => remoteAct('/web/remove', { id: c.id }) }))));
 
   // 1. the address
@@ -430,7 +442,8 @@ function renderServer() {
   const old = remote && (remote.version || 1) < SERVICE;
   sub.className = remote && !old ? 'ok' : 'wait';
   sub.textContent = !remote ? 'Not running · open for the commands' : old ? 'Running an older version · run steps 2 and 3 to update it' : remote.autostart ? 'Running · starts with the computer' : 'Running · does not start by itself after a restart';
-  if (!srvOpened) { srvOpened = true; $('wserver').open = !remote || !!old; }
+  $('wupdate').hidden = !old;
+  if (!srvOpened) { srvOpened = true; $('wserver').open = !remote; } // when it is only old, the card above opens it
   for (const b of $('wos').children) { b.classList.toggle('on', b.dataset.os === webOs); b.setAttribute('aria-pressed', String(b.dataset.os === webOs)); }
   const picked = !remote?.dir && webPick;
   $('wterm').textContent = picked ? OSES[webOs].here : OSES[webOs].term;
@@ -456,6 +469,12 @@ function renderServer() {
     return steps.map((d, i) => el('li', { className: list[i].done ? 'done' : '' }, d));
   });
 }
+$('wupdatebtn').onclick = () => { // step 2 is the update
+  $('wserver').open = true;
+  $('wcmds').querySelectorAll('details')[1].open = true;
+  $('wserver').scrollIntoView({ block: 'start' });
+  $('wserver').querySelector('summary').focus({ preventScroll: true });
+};
 $('wos').onclick = (e) => {
   if (!e.target.dataset.os) return;
   webOs = e.target.dataset.os;

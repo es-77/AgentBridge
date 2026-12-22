@@ -1,6 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
   <!-- AgentBridge: an A that is a bridge, its crossbar the deck and an arch between its legs. -->
-  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbbf24"/><stop offset=".5" stop-color="#f97316"/><stop offset="1" stop-color="#dc3d0c"/></linearGradient></defs>
-  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)"/>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#5b4cf0"/>
   <path fill="#fff" fill-rule="evenodd" d="M57 24 H71 Q75 24 76.500 28 L91 71 H107 Q112 71 112 76 V82 Q112 87 107 87 H96.500 L101 100 Q103 106 97 106 H89 Q85 106 84 102 A20.500 20.500 0 0 0 44 102 Q43 106 39 106 H31 Q25 106 27 100 L31.500 87 H21 Q16 87 16 82 V76 Q16 71 21 71 H37 L51.500 28 Q53 24 57 24 Z M64 43 L54.500 71 H73.500 Z"/>
 </svg>

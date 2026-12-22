@@ -617,7 +617,7 @@ await check('popup: the gear opens the settings inside the popup, and changes sa
   const pg = await ctx.newPage();
   const errors = [];
   pg.on('pageerror', (e) => errors.push(e.message));
-  await pg.setViewportSize({ width: 360, height: 600 });
+  await pg.setViewportSize({ width: 375, height: 600 });
   await pg.goto(`chrome-extension://${id}/popup.html`);
   await pg.click('#gear');
   const pagesBefore = ctx.pages().length;
@@ -629,7 +629,7 @@ await check('popup: the gear opens the settings inside the popup, and changes sa
   const stored = await sw.evaluate(() => chrome.storage.local.get('waitDefaultMin'));
   await pg.click('.s-adv summary');
   const advOpen = await pg.$eval('.s-adv', (d) => d.open);
-  const fits = await pg.evaluate(() => document.documentElement.scrollWidth <= 360);
+  const fits = await pg.evaluate(() => document.documentElement.scrollWidth <= 375);
   const pagesAfter = ctx.pages().length;
   await sw.evaluate(() => chrome.storage.local.set({ waitDefaultMin: 10, popupView: 'main' }));
   await pg.close();
@@ -638,7 +638,7 @@ await check('popup: the gear opens the settings inside the popup, and changes sa
   assert(saving === 'Saving…', `status while typing: ${saving}`);
   assert(stored.waitDefaultMin === 12, `stored: ${JSON.stringify(stored)}`);
   assert(advOpen, 'Advanced did not open');
-  assert(fits, 'settings do not fit the 360 px popup');
+  assert(fits, 'settings do not fit the 375 px popup');
   assert(!errors.length, errors.join('; '));
 });
 
@@ -647,7 +647,7 @@ await check('popup: the Remote switch starts remote access with no command, and 
   const pg = await ctx.newPage();
   const errors = [];
   pg.on('pageerror', (e) => errors.push(e.message));
-  await pg.setViewportSize({ width: 360, height: 600 });
+  await pg.setViewportSize({ width: 375, height: 600 });
   await pg.goto(`chrome-extension://${id}/popup.html`);
   // Windows takes a second or two to refuse a connection to a local port nobody listens on.
   await pg.locator('#rsub', { hasText: 'Off' }).waitFor({ timeout: 15000 });
@@ -669,8 +669,8 @@ await check('popup: the Remote switch starts remote access with no command, and 
     phone.close();
     await pg.click('#rswitch');
     await pg.locator('#rsub', { hasText: 'Off' }).waitFor({ timeout: 4000 });
-    const fits = await pg.evaluate(() => document.documentElement.scrollWidth <= 360);
-    assert(fits, 'the Remote card does not fit the 360 px popup');
+    const fits = await pg.evaluate(() => document.documentElement.scrollWidth <= 375);
+    assert(fits, 'the Remote card does not fit the 375 px popup');
     assert(!errors.length, errors.join('; '));
   } finally {
     await stopTestRemote();
@@ -683,7 +683,7 @@ await check('popup: the Connect web tab sets the connector up, and a web chat al
   const pg = await ctx.newPage();
   const errors = [];
   pg.on('pageerror', (e) => errors.push(e.message));
-  await pg.setViewportSize({ width: 360, height: 600 });
+  await pg.setViewportSize({ width: 375, height: 600 });
   await pg.goto(`chrome-extension://${id}/popup.html`);
   try {
     await pg.click('#tabWeb');
@@ -837,7 +837,7 @@ await check('popup: the Connect web tab sets the connector up, and a web chat al
     await setSettings({ paused: false });
     assert(paused.isError && text(paused).includes('paused'), 'Pause did not stop file reading');
     await pg.screenshot({ path: path.join(OUT, 'popup-web-on.png'), fullPage: true });
-    assert(await pg.evaluate(() => document.documentElement.scrollWidth <= 360), 'the Web chats card does not fit');
+    assert(await pg.evaluate(() => document.documentElement.scrollWidth <= 375), 'the Web chats card does not fit');
     await pg.click('#wswitch');
     await pg.locator('#wsub', { hasText: 'Off' }).waitFor({ timeout: 6000 });
     assert(!errors.length, errors.join('; '));

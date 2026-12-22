@@ -124,7 +124,7 @@ try {
     if (body.tunnel) Object.assign(body, { tunnel: { status: 'on', url: `https://${FAKE_HOST}`, provider: 'cloudflare', error: '' }, link: `https://${FAKE_HOST}/#k=${secret}`, qr });
     await route.fulfill({ response: r, json: body });
   });
-  await pop.setViewportSize({ width: 360, height: 600 });
+  await pop.setViewportSize({ width: 375, height: 600 });
   await pop.goto(`chrome-extension://${extId}/popup.html`);
   await pop.locator('#rbody .req .code', { hasText: pending.code }).waitFor({ timeout: 8000 });
   await pop.locator('#rbody .qr img').waitFor();
