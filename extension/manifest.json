@@ -42,8 +42,8 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://gemini.google.com/*"],
-      "js": ["gemini-allow.js"]
+      "matches": ["https://gemini.google.com/*", "https://chatgpt.com/*", "https://chat.openai.com/*", "https://claude.ai/*", "https://grok.com/*"],
+      "js": ["chat-allow.js"]
     }
   ],
   "side_panel": {

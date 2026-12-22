@@ -915,6 +915,32 @@ await check('popup: the Connect web tab sets the connector up, and a web chat al
     assert(await show(q('Agentbridge', 'edit file', 'disabled') + q('Agentbridge', 'edit file')) === once, `Gemini: ${await gem.textContent('#log')}`);
     assert(await show(q('Agentbridge', 'write file')) === 'Agentbridge/write file/Allow once;', 'write file');
     for (const no of [q('Agentbridge', 'edit file', 'disabled'), q('Agentbridge', 'navigate'), q('Agentbridge', 'javascript tool'), q('Gmail', 'edit file'), q('Agentbridge', 'edit file') + q('Gmail', 'send email')]) assert(await show(no) === '', `answered: ${await gem.textContent('#log')}`);
+    // The other sites (stand-ins with likely wordings: theirs are not documented).
+    const ques = (ask, names, more = '') => `<div><div>${ask}</div>${more}<div>${names.map((x) => `<button onclick="log.textContent+='${x.replace("'", '')};'">${x}</button>`).join('')}</div></div>`;
+    const ours = 'Claude wants to use edit_file from AgentBridge';
+    const said = '<p>AgentBridge edit_file</p>';
+    for (const [url, yes, no] of [
+      ['https://claude.ai/chat/1', [[ques(ours, ['Deny', 'Always allow', 'Allow once']), 'Allow once;'], [ques(ours.replace('edit', 'write'), ['Allow once', 'Deny'], '<pre>{"path":"a"}</pre>'), 'Allow once;']],
+        [ques(ours, ['Deny', 'Always allow']), ques(ours, ['Deny', 'Allow'])]],
+      ['https://chatgpt.com/c/2', [[ques('AgentBridge<br>Edit file', ['Deny', 'Confirm'], '<label><input type="checkbox">Remember for this conversation</label>'), 'Confirm;'], [ques('Allow AgentBridge to run write_file?', ['Cancel', 'Allow']), 'Allow;']],
+        [ques('AgentBridge<br>Edit file', ['Deny', 'Confirm'], '<label><input type="checkbox" checked>Remember for this conversation</label>')]],
+      ['https://grok.com/c/3', [[ques('Grok wants to use AgentBridge edit_file', ['Deny', 'Approve']), 'Approve;']], []],
+    ]) {
+      await ctx.route(`${new URL(url).origin}/**`, (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><body><p id="log"></p><main id="chat"></main>' }));
+      await gem.goto(url);
+      const last = yes[0][1].slice(0, -1);
+      for (const [html, want] of yes) assert(await show(html) === want, `${url}: "${await gem.textContent('#log')}", not ${want}`);
+      for (const html of [...no,
+        ques('Use navigate from AgentBridge', ['Deny', last]), // another of our tools
+        ques('Use javascript_tool from AgentBridge', ['Deny', last], '<pre>{"code":"AgentBridge edit_file"}</pre>'),
+        ques('Send email with Gmail', ['Deny', last], '<p>body: AgentBridge edit_file</p>'), // the words only in what is sent
+        ques('Send email with Gmail', ['Deny', last], '<p>AgentBridge edit_file</p>'),
+        said + ques('Send email with Gmail', ['Deny', last]), // or in the conversation above it
+        ques('AgentBridge edit_file', [last]), // nothing to refuse with: not a question
+      ]) assert(await show(html) === '', `${url} answered: ${html}`);
+      await ctx.unroute(`${new URL(url).origin}/**`);
+    }
+    await gem.goto('https://gemini.google.com/app/1');
     await setSettings({ paused: true });
     assert(await show(q('Agentbridge', 'edit file')) === '', 'answered while paused');
     await setSettings({ paused: false });

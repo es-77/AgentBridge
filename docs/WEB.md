@@ -63,9 +63,10 @@ Port 8766 also serves the phone page, which stays closed while Remote access is 
     list survives a restart. With 100 files waiting, the chat asks first again.
   - **Auto accept:** changes are written at once, with nothing to review.
 
-  Gemini asks by itself before each edit ("Let Gemini use edit file?"). With Review later or Auto accept the extension
-  answers that with **Allow once**, only for AgentBridge's `edit_file` and `write_file` (English Gemini). With Ask first, or
-  while paused, you answer it.
+  Some chats ask by themselves before an edit ("Let Gemini use edit file?"). With Review later or Auto accept the extension
+  allows that **once** for you on Gemini, ChatGPT, Claude and Grok, only for AgentBridge's `edit_file` and `write_file`, and
+  never with "Always allow". It needs the site in English and the app named AgentBridge there. A question it does not
+  recognise is left to you, as is every question with Ask first or while paused.
 
   A web chat can't be called, so a comment or a rejection made later reaches it with its next step. A message you type is
   also put into the chat and sent, when that chat is the tab beside the panel; if its Send button isn't found, the text

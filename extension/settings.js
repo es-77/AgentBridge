@@ -93,10 +93,10 @@ export const SERVICE = 8;
 
 // What happens to a web chat's file changes (kept by the server; the popup and the panel both show the choice).
 export const EDIT_MODES = [['ask', 'Ask first', 'The chat waits until you accept or reject each change'],
-  ['later', 'Review later', 'Changes are made at once and listed here, to accept, reject or comment on when you like. Gemini\'s own question before each edit is answered with "Allow once" for you'],
-  ['auto', 'Auto accept', 'Changes are made at once, with nothing to review. You can still undo them. Gemini\'s own question before each edit is answered with "Allow once" for you']];
+  ['later', 'Review later', 'Changes are made at once and listed here, to accept, reject or comment on when you like. The chat\'s own question before an edit is allowed once for you, where it is recognised'],
+  ['auto', 'Auto accept', 'Changes are made at once, with nothing to review. You can still undo them. The chat\'s own question before an edit is allowed once for you, where it is recognised']];
 
-// A copy of the choice for gemini-allow.js. Web chats switched off: back to asking.
+// A copy of the choice for chat-allow.js. Web chats switched off: back to asking.
 export async function keepEditMode(web) {
   if (!web) return;
   const mode = (web.enabled && web.editMode) || 'ask';
