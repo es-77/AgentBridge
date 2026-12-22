@@ -42,6 +42,16 @@
   .row h2 { flex: 1; }
   .undone .path { text-decoration: line-through; opacity: .55; }
   .bulk { position: sticky; top: 50px; z-index: 1; box-shadow: 0 6px 18px #000a; }
+  .mode { display: grid; gap: 7px; } .mode p { color: var(--muted); font-size: 11.5px; margin: 0 2px; }
+  .seg { display: flex; gap: 2px; padding: 3px; border-radius: 11px; background: var(--card); border: 1px solid var(--line); }
+  .seg button { flex: 1; border: 0; background: none; color: var(--muted); font-size: 12px; padding: 6px 4px; border-radius: 8px; white-space: nowrap; }
+  .seg button:hover { color: var(--text); }
+  .seg button.on { background: var(--text); color: var(--bg); }
+  .file .row > small { color: var(--ok); }
+  .said { padding-left: 9px; border-left: 2px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
+  textarea { flex: 1; width: 100%; min-width: 0; resize: none; font: inherit; font-size: 12.5px; color: var(--text); background: var(--card2); border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px; max-height: 140px; }
+  textarea::placeholder { color: var(--muted); opacity: 1; }
+  textarea:focus-visible { outline: 2px solid var(--muted); outline-offset: 0; }
   .cmd { padding: 8px; overflow-wrap: anywhere; }
   #err { white-space: pre-wrap; }
   summary { cursor: pointer; font-size: 11.5px; color: var(--muted); }
@@ -57,6 +67,7 @@
   <header><img src="icons/icon-48.png" alt=""><b>AgentBridge</b><span id="count"></span><button class="small" id="dock" hidden title="Keep this next to your chat as Chrome's sidebar">Keep as sidebar</button></header>
   <main>
     <div id="err" class="card err" hidden></div>
+    <div id="mode" style="display:contents"></div>
     <div id="waiting" style="display:contents"></div>
     <div id="done" style="display:contents"></div>
   </main>

@@ -1,4 +1,4 @@
-import { DEFAULTS as SETTINGS, SERVICE } from './settings.js';
+import { DEFAULTS as SETTINGS, EDIT_MODES, SERVICE } from './settings.js';
 import { createSettingsUI } from './settings-ui.js';
 import { autosaveStatus } from './autosave.js';
 
@@ -311,7 +311,8 @@ function renderWeb() {
   const pending = on ? w.pending : [];
   const asks = on ? w.asks || [] : [];
   const changes = on ? w.changes || [] : [];
-  const waiting = pending.length + asks.length + changes.length;
+  const review = on ? w.review || [] : []; // made already, to look at when the user likes
+  const waiting = pending.length + asks.length + changes.length + review.length;
   $('wbadge').hidden = !waiting;
   $('wbadge').textContent = waiting || '';
   $('wreqcard').hidden = !waiting;
@@ -324,8 +325,8 @@ function renderWeb() {
   const ready = w.ready ?? !!w.url; // a service from before v0.16 does not say
   $('wsub').textContent = n ? `On · ${n} app${n === 1 ? '' : 's'} connected` : 'On · no app connected yet';
 
-  redraw('wreqs', [pending, asks, changes.map((c) => c.id)], () => [...(changes.length ? [el('div', { className: 'req' }, el('span', { className: 'who' }, el('b', { textContent: `${changes.length} file change${changes.length === 1 ? '' : 's'}` }), ' waiting for you'), el('button', { className: 'btn go', textContent: 'Review', onclick: openSidebar }))] : []), ...asks.map((a) => el('div', { className: 'req ask' },
-    el('span', { className: 'who', title: a.folder }, `${a.name} wants to read this folder: `, el('b', { textContent: a.folder }), ' Your web chats can read it until you remove it; each change to a file is shown to you first.'),
+  redraw('wreqs', [pending, asks, changes.map((c) => c.id), review.length, w.editMode], () => [...(review.length ? [el('div', { className: 'req' }, el('span', { className: 'who' }, el('b', { textContent: `${review.length} changed file${review.length === 1 ? '' : 's'}` }), ' to review'), el('button', { className: 'btn go', textContent: 'Review', onclick: openSidebar }))] : []), ...(changes.length ? [el('div', { className: 'req' }, el('span', { className: 'who' }, el('b', { textContent: `${changes.length} file change${changes.length === 1 ? '' : 's'}` }), ' waiting for you'), el('button', { className: 'btn go', textContent: 'Review', onclick: openSidebar }))] : []), ...asks.map((a) => el('div', { className: 'req ask' },
+    el('span', { className: 'who', title: a.folder }, `${a.name} wants to read this folder: `, el('b', { textContent: a.folder }), ` Your web chats can read it until you remove it; ${w.editMode && w.editMode !== 'ask' ? 'they can also change files there without asking first, as you chose below' : 'each change to a file is shown to you first'}.`),
     el('button', { className: 'btn go', textContent: 'Allow', onclick: () => remoteAct('/web/share', { id: a.id, allow: true }) }),
     el('button', { className: 'btn quiet', textContent: 'Deny', onclick: () => remoteAct('/web/share', { id: a.id, allow: false }) }))), ...pending.map((p) => el('div', { className: 'req', title: 'Allow only if you started this and the sign-in page shows the same code' },
     el('span', { className: 'code', textContent: p.code }), el('span', { className: 'who', textContent: `${p.name === p.host ? p.host : `${p.name} (${p.host})`} wants to use this Chrome. Same code on its page?` }),
@@ -366,8 +367,17 @@ function renderWeb() {
   // what they may do
   $('wfull').classList.toggle('on', w.full);
   $('wfull').setAttribute('aria-checked', String(w.full));
-  redraw('wfolders', [w.folders, w.autoEdit], () => w.folders.map((f) => el('div', { className: 'dev' }, el('span', { textContent: `📁 ${f}`, title: f }),
-...(w.autoEdit ? [el('button', { className: `btn${w.autoEdit.includes(f) ? '' : ' quiet'}`, textContent: w.autoEdit.includes(f) ? 'Edits freely' : 'Asks first', title: w.autoEdit.includes(f) ? 'Changes here are made without asking. Click to be asked for each one' : 'Each change is shown to you first. Click to accept all changes in this folder', onclick: () => remoteAct('/web/folders', { auto: { folder: f, on: !w.autoEdit.includes(f) } }) })] : []),
+  const mode = w.editMode || 'ask';
+  $('wmodewhy').textContent = EDIT_MODES.find(([m]) => m === mode)[2];
+  $('wmode').hidden = !w.editMode; // a server from before v8 always asks
+  redraw('wmode', mode, () => EDIT_MODES.map(([m, label]) => {
+    const b = el('button', { textContent: label, className: m === mode ? 'on' : '', ariaPressed: String(m === mode), onclick: () => remoteAct('/web/mode', { mode: m }) });
+    b.dataset.mode = m;
+    return b;
+  }));
+  const asksHere = { ask: 'Asks first', later: 'Review later' }[mode];
+  redraw('wfolders', [w.folders, w.autoEdit, mode], () => w.folders.map((f) => el('div', { className: 'dev' }, el('span', { textContent: `📁 ${f}`, title: f }),
+...(w.autoEdit && asksHere ? [el('button', { className: `btn${w.autoEdit.includes(f) ? '' : ' quiet'}`, textContent: w.autoEdit.includes(f) ? 'Edits freely' : asksHere, title: w.autoEdit.includes(f) ? 'Changes here are made with nothing to review. Click to go back to the choice below' : 'Click to accept all changes in this folder by itself', onclick: () => remoteAct('/web/folders', { auto: { folder: f, on: !w.autoEdit.includes(f) } }) })] : []),
     el('button', { className: 'btn quiet', textContent: 'Remove', title: 'Stop sharing this folder', onclick: () => remoteAct('/web/folders', { remove: f }) }))));
 }
 

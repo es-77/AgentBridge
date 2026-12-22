@@ -89,7 +89,12 @@ export const FIELDS = [
 
 // The server version this extension needs (server/src/config.js SERVICE_VERSION). An older one still runs after an update
 // until it is started again; the popup and the panel then say so.
-export const SERVICE = 7;
+export const SERVICE = 8;
+
+// What happens to a web chat's file changes (kept by the server; the popup and the panel both show the choice).
+export const EDIT_MODES = [['ask', 'Ask first', 'The chat waits until you accept or reject each change'],
+  ['later', 'Review later', 'Changes are made at once and listed here, to accept, reject or comment on when you like'],
+  ['auto', 'Auto accept', 'Changes are made at once, with nothing to review. You can still undo them']];
 
 export const DEFAULTS = Object.fromEntries(FIELDS.map((f) => [f.key, f.default]));
 

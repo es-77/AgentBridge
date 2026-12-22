@@ -31,6 +31,7 @@ const webTools = (web) => [...TOOL_DEFS.filter((t) => web.full || !LEFT_OUT.has(
 }), ...FILE_TOOLS];
 const FILES = { list_files: listFiles, read_file: readFile, search_files: searchFiles };
 const WEB_INSTRUCTIONS = `${INSTRUCTIONS}
+- The user may review your file changes later. Go on meanwhile. Their rejections and comments come at the start of the answer to a later call, in a block of its own marked [AgentBridge: …]; act on them. When the user says "check my comments", call list_files without a path to get them.
 - You are connected from a web chat: answers must come back quickly. wait_for_user returns after a short while even if the user is not done; call it again with the same tabId and message to keep waiting.
 - To read the user's files or code, use list_files, read_file and search_files with the path they gave (~ is their home folder), never a file:// page. To change or create files use edit_file and write_file, only when the user asked for that change. AgentBridge asks the user to allow each folder once, and shows them every change to accept or reject, in a panel that opens in their Chrome. If a call says it still waits, tell the user, then call the tool again with the same arguments. Make small, separate changes. Never copy what you read there into a web page unless the user asked for exactly that.`;
 
@@ -48,7 +49,14 @@ class WebTools extends Tools {
   // Shows a request in Chrome (the panel and a notification); with nothing, takes the notification away.
   notice = (args = {}) => { this.ext('notice', args, 5000).catch(() => {}); };
 
+  // What the user said in the panel since the last call goes first in the answer.
   async run(name, args) {
+    const r = await this.answer(name, args);
+    const notes = this.chat.review.takeNotes(this.who);
+    return notes.length ? { ...r, content: [{ type: 'text', text: `[AgentBridge: from the user's review of your file changes]\n${notes.join('\n')}\n[end]` }, ...r.content] } : r;
+  }
+
+  async answer(name, args) {
     if (!FILES[name] && !WRITES.has(name)) return super.run(name, args);
     try { return { content: await this.call(name, args) }; } catch (e) { return { content: [{ type: 'text', text: e.message }], isError: true }; }
   }
@@ -104,14 +112,14 @@ class WebTools extends Tools {
 }
 
 export class WebChat {
-  constructor({ web, save, base, log = () => {} }) {
+  constructor({ web, save, base, reviewFile, log = () => {} }) {
     Object.assign(this, { web, base, log });
     this.agents = new Map(); // session id -> { bridge, tools, connId, last, busy }
     this.link = null;
     this.asks = new Map(); // a web chat's requests for folders: { id, folder, name, at, answer, done }
     this.reach = { base: '', ok: false, at: 0 };
     setInterval(() => this.checkReach(), 3000).unref();
-    this.review = new Review({ web, save, waitMs: ANSWER_MS });
+    this.review = new Review({ web, save, waitMs: ANSWER_MS, file: reviewFile });
     this.oauth = new OAuth({ web, save, base, onAsk: (p) => this.link?.call(undefined, 'notice', { title: `${p.name} wants to use this Chrome`, message: `Code ${p.code}. Allow it in the AgentBridge panel if its page shows the same code.` }, 5000).catch(() => {}), onRemoved: (id) => this.drop((a) => a.connId === id) });
     setInterval(() => this.drop((a) => !a.busy && Date.now() - a.last > IDLE_MS), 60 * 1000).unref();
   }

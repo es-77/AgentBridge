@@ -323,6 +323,77 @@ try {
     assert(SERVICE === SERVICE_VERSION, 'the extension and the server disagree on the version');
   });
 
+  await check('review later: the chat goes on, one entry per file; accept, reject, comments; kept over a restart; auto accept', async () => {
+    const dir = path.join(OUT, 'web-later');
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir);
+    const P = fs.realpathSync(dir);
+    const at = (x) => path.join(P, x);
+    const read = (f) => fs.readFileSync(at(f), 'utf8');
+    fs.writeFileSync(at('a.txt'), 'one\ntwo\nthree\n');
+    fs.writeFileSync(at('b.txt'), 'bee\n');
+    await admin('/web/folders', { add: P });
+    const edit = async (f, o, n) => { const r = await client.callTool({ name: 'edit_file', arguments: { path: at(f), old_text: o, new_text: n } }); return { bad: !!r.isError, t: text(r) }; };
+    const make = async (f, content) => text(await client.callTool({ name: 'write_file', arguments: { path: at(f), content } }));
+    const list = async () => (await web()).review;
+    const it = (...es) => es.map(({ id, rev }) => ({ id, rev }));
+    const of = async (f) => (await list()).find((e) => e.path === at(f));
+    // Ask first is the default; a message goes along with the answer.
+    assert((await web()).editMode === 'ask', 'the default changed');
+    const asked = edit('b.txt', 'bee', 'wasp');
+    let c; for (let i = 0; i < 40 && !c; i++) { [c] = (await web()).changes; await sleep(15); }
+    await admin('/web/change', { id: c.id, accept: false, message: 'call it hornet' });
+    assert((await asked).t.includes('They say: call it hornet') && read('b.txt') === 'bee\n', (await asked).t);
+    // A change that waits when the mode is switched is made, and the chat goes on.
+    const held = edit('b.txt', 'bee', 'hornet');
+    for (let i = 0; i < 40 && !(await web()).changes.length; i++) await sleep(15);
+    assert((await admin('/web/mode', { mode: 'nope' })).code === 400 && (await admin('/web/mode', { mode: 'later' })).code === 200, 'mode');
+    assert(!(await held).bad && read('b.txt') === 'hornet\n', (await held).t);
+    // Several at once, two of them in one file: all made without an answer, one entry per file.
+    const t0 = Date.now();
+    const all = await Promise.all([edit('a.txt', 'one', '1'), edit('a.txt', 'three', '3'), make('sub/c.txt', 'new')]);
+    assert(Date.now() - t0 < 600 && !all[0].bad && !all[1].bad && all[0].t.includes('reviews this later') && read('a.txt') === '1\ntwo\n3\n' && read('sub/c.txt') === 'new', JSON.stringify(all));
+    const a = await of('a.txt');
+    assert((await list()).length === 3 && a.rev === 2 && a.added === 2 && a.removed === 2 && !(await web()).changes.length, JSON.stringify(await list()));
+    // A comment alone: told once, at the start of the next answer, and the change stays.
+    assert((await admin('/web/review', { items: it(a) })).code === 400, 'an empty review');
+    await admin('/web/review', { items: it(a), message: 'use words' });
+    assert((await web()).notes.join() === 'Claude.ai', 'not waiting to be told');
+    const next = text(await client.callTool({ name: 'list_files', arguments: {} }));
+    assert(next.startsWith('[AgentBridge') && next.includes('use words') && next.includes('Shared folders') && !(await web()).notes.length, next);
+    assert(!text(await client.callTool({ name: 'list_files', arguments: {} })).includes('use words') && (await of('a.txt')).comments.join() === 'use words', 'told twice');
+    // Accepting what was changed after the user looked is refused.
+    await edit('a.txt', 'two', '2');
+    assert((await admin('/web/review', { items: it(a), accept: true })).code === 409 && await of('a.txt'), 'accepted unseen');
+    // The list, with a message still to deliver, survives a restart.
+    await admin('/web/review', { items: it(await of('b.txt')), message: 'still there?' });
+    daemon.kill();
+    await new Promise((r) => daemon.on('exit', r));
+    daemon = await start();
+    assert((await list()).length === 3 && (await of('a.txt')).rev === 3 && (await of('a.txt')).rows.length && (await web()).editMode === 'later' && (await web()).notes.length === 1, 'lost in the restart');
+    // Reject puts back the first version, all edits at once; a new file goes; the chat hears of it.
+    assert((await admin('/web/review', { items: it(await of('a.txt'), await of('sub/c.txt')), accept: false, message: 'too much' })).code === 200, 'reject');
+    assert(read('a.txt') === 'one\ntwo\nthree\n' && !fs.existsSync(at('sub/c.txt')), 'not put back');
+    let told; for (let i = 0; i < 40; i++) { told = text(await client.callTool({ name: 'list_files', arguments: {} })); if (told.includes('rejected')) break; await sleep(200); }
+    assert(told.includes('still there?') && told.includes('rejected your change') && told.includes('too much') && told.includes('new file was removed'), told);
+    // Accept keeps it, and Undo is still there after.
+    assert((await admin('/web/review', { items: it(await of('b.txt')), accept: true })).code === 200 && !(await list()).length && read('b.txt') === 'hornet\n', 'accept');
+    assert((await admin('/web/undo', { id: (await web()).done[0].id })).code === 200 && read('b.txt') === 'bee\n', 'undo after accept');
+    // What I wrote myself afterwards is never thrown away by a Reject.
+    await edit('b.txt', 'bee', 'ant');
+    fs.appendFileSync(at('b.txt'), 'mine');
+    assert((await admin('/web/review', { items: it(await of('b.txt')), accept: false })).code === 409 && read('b.txt') === 'ant\nmine', 'my edit was lost');
+    await admin('/web/review', { items: it(await of('b.txt')), accept: true });
+    // Taken back by the chat itself: nothing left to review. Auto accept: nothing to review at all, still inside the rules.
+    await edit('b.txt', 'ant', 'x'); await edit('b.txt', 'x', 'ant');
+    assert(!(await list()).length, 'an entry without a change');
+    await admin('/web/mode', { mode: 'auto' });
+    assert(!(await edit('b.txt', 'ant', 'auto')).bad && read('b.txt').startsWith('auto') && !(await list()).length && (await web()).done[0].path === at('b.txt'), 'auto');
+    assert((await client.callTool({ name: 'write_file', arguments: { path: at('.env'), content: 'x' } })).isError && !fs.existsSync(at('.env')), 'auto wrote a hidden file');
+    await admin('/web/mode', { mode: 'ask' });
+    await admin('/web/folders', { remove: P });
+  });
+
   await check('the diff: far-apart changes, long files, line ends', async () => {
     const { diffRows } = await import('../src/remote/review.js');
     const lines = Array.from({ length: 60 }, (_, i) => `l${i + 1}`);

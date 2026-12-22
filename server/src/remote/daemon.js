@@ -33,6 +33,7 @@ import { agentKey, agentName } from '../agent.js';
 import { TUNNEL_API, nameExists } from './cloud.js';
 import { autostartOn, setAutostart } from './autostart.js';
 import { WebChat } from './web-chat.js';
+import { MODES } from './review.js';
 import { sharedFolder } from './files.js';
 import { pickFolder } from './pick-folder.js';
 import { findTranscript, safeTranscript, readTranscript } from './transcript.js';
@@ -56,7 +57,7 @@ function load() {
 }
 const state = { enabled: false, secret: rnd(), devices: [], ...load() };
 // The web connector: its own switch, a fixed public address if the user has one, and who may use it.
-state.web = { enabled: false, url: '', full: false, folders: [], autoEdit: [], clients: [], connections: [], ...state.web };
+state.web = { enabled: false, url: '', full: false, folders: [], autoEdit: [], editMode: 'ask', clients: [], connections: [], ...state.web };
 delete state.web.writable; // before v0.20 one yes covered every change in a folder; now each change is shown
 // The keys this computer signs its notifications with (VAPID). The phone subscribes with the public one; the private
 // one never leaves .remote.json (mode 600).
@@ -644,7 +645,7 @@ function failed(ip) {
 }
 
 const webBase = () => state.web.url || tunnel.url;
-const webChat = new WebChat({ web: state.web, save, base: webBase, log });
+const webChat = new WebChat({ reviewFile: `${REMOTE_FILE}.review`, web: state.web, save, base: webBase, log });
 // A fixed address the user's own tunnel serves (a Cloudflare named tunnel, Tailscale Funnel, ngrok): https, no path.
 function fixedUrl(s) {
   let u;
@@ -817,6 +818,7 @@ async function status() {
   };
 }
 
+const said = (body) => String(body.message || '').trim().slice(0, 2000); // the user's words for the chat
 const adminHttp = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (req.method === 'OPTIONS') {
@@ -884,9 +886,20 @@ const adminHttp = http.createServer(async (req, res) => {
     case 'POST /web/change': case 'POST /web/undo': {
       const ids = Array.isArray(body.ids) ? body.ids.map(String).slice(0, 100) : null;
       const undo = url.pathname === '/web/undo';
-      const bad = ids ? (undo ? webChat.review.undoAll(ids) : await webChat.review.decideAll(ids, body.accept === true)) : undo ? webChat.review.undo(body.id) : webChat.review.decide(body.id, body.accept === true, body.always === true);
+      const bad = ids ? (undo ? webChat.review.undoAll(ids) : await webChat.review.decideAll(ids, body.accept === true)) : undo ? webChat.review.undo(body.id) : webChat.review.decide(body.id, body.accept === true, body.always === true, said(body));
       return bad ? json(res, 409, { error: bad }, req) : json(res, 200, await status(), req);
     }
+    case 'POST /web/review': { // changes already made: accept, reject (put back), or with neither only a comment
+      const items = Array.isArray(body.items) ? body.items.slice(0, 200) : [];
+      const accept = typeof body.accept === 'boolean' ? body.accept : undefined;
+      if (!items.length || (accept === undefined && !said(body))) return json(res, 400, { error: 'nothing to do' }, req);
+      const bad = webChat.review.review(items, accept, said(body));
+      return bad ? json(res, 409, { error: bad }, req) : json(res, 200, await status(), req);
+    }
+    case 'POST /web/mode': // what happens to a web chat's file changes: ask | later | auto
+      if (!MODES.includes(body.mode)) return json(res, 400, { error: 'no such mode' }, req);
+      await webChat.review.setMode(body.mode);
+      return json(res, 200, await status(), req);
     case 'POST /web/share': // the answer to a web chat's request to read a folder
       if (!webChat.answerFolder(body.id, body.allow === true, (f) => { state.web.folders = [...new Set([...state.web.folders, f])]; save(); })) return json(res, 404, { error: 'no such request' }, req);
       return json(res, 200, await status(), req);

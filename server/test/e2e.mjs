@@ -839,6 +839,34 @@ await check('popup: the Connect web tab sets the connector up, and a web chat al
     assert((await Promise.all(both)).every((r) => text(r).includes('Created')) && fs.existsSync(path.join(askDir, 'two.txt')), 'Accept all');
     await side.locator('#done button', { hasText: 'Undo all 2' }).click();
     assert(await soon(async () => !fs.existsSync(path.join(askDir, 'one.txt')) && !fs.existsSync(path.join(askDir, 'two.txt')), 3000), 'Undo all');
+    // Review later: the chat goes on, the files are listed, and a message can be typed while more changes come in.
+    await side.click('.seg [data-mode=later]');
+    await side.locator('.seg [data-mode=later].on').waitFor({ timeout: 3000 });
+    const write = (f, content) => chat.callTool({ name: 'write_file', arguments: { path: path.join(askDir, f), content, overwrite: true } });
+    for (const f of ['three.txt', 'four.txt']) assert(text(await write(f, `hello ${f}\n`)).includes('reviews this later'), `${f} waited`);
+    await side.locator('.bulk', { hasText: '2 files to review' }).waitFor({ timeout: 4000 });
+    const three = side.locator('.file', { hasText: 'three.txt' });
+    await three.locator('textarea').click();
+    await side.keyboard.type('Say good', { delay: 5 });
+    await write('five.txt', 'more\n');
+    await side.locator('.bulk', { hasText: '3 files to review' }).waitFor({ timeout: 4000 });
+    await side.keyboard.type('bye');
+    assert(await three.locator('textarea').inputValue() === 'Say goodbye', 'typing was lost in a redraw');
+    await three.locator('summary').click();
+    await side.screenshot({ path: path.join(OUT, 'panel-later.png'), fullPage: true });
+    await pg.locator('#wreqs .req', { hasText: '3 changed files' }).waitFor({ timeout: 6000 });
+    await three.locator('button:enabled', { hasText: 'Send' }).click();
+    await three.locator('.said', { hasText: 'Say goodbye' }).waitFor({ timeout: 4000 });
+    assert(text(await write('three.txt', 'goodbye\n')).includes('Say goodbye'), 'the chat did not get the comment');
+    await side.locator('.file', { hasText: 'four.txt' }).locator('.no:enabled').click();
+    assert(await soon(async () => !fs.existsSync(path.join(askDir, 'four.txt')), 3000), 'Reject left the file');
+    await three.locator('.yes:enabled').click();
+    await side.locator('.bulk', { hasText: '1 file to review' }).waitFor({ timeout: 4000 });
+    assert(fs.readFileSync(path.join(askDir, 'three.txt'), 'utf8') === 'goodbye\n', 'Accept');
+    await side.locator('.file .yes:enabled').click();
+    await side.locator('.file').waitFor({ state: 'detached', timeout: 4000 });
+    await pg.click('#wmode [data-mode=ask]');
+    await side.locator('.seg [data-mode=ask].on').waitFor({ timeout: 4000 });
     // A server from before an update: the panel says so instead of "Nothing needs you".
     await side.route('**/status', async (route) => { const x = await route.fetch(); await route.fulfill({ response: x, json: { ...(await x.json()), version: 4 } }); });
     await side.locator('.card.wait', { hasText: 'older than this extension' }).waitFor({ timeout: 4000 });

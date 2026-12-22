@@ -3,3 +3,4 @@ node_modules/
 .browser-choice.json
 .remote.json
 .remote.log
+.remote.json.review*

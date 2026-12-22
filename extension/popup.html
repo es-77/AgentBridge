@@ -392,9 +392,11 @@
         <div class="rhead"><div class="t"><b>What web chats may do</b><span>Applies to every app you allow</span></div></div>
         <div class="rbody">
           <div class="dev"><span class="wrap">Full control<small>JavaScript, downloads and uploads too, like Claude Code</small></span><button class="s-switch" id="wfull" role="switch" aria-label="Full control"></button></div>
-          <div class="dev"><span class="wrap">Folders on this computer<small>Chats can read these. Each change to a file is shown to you first</small></span></div>
+          <div class="dev"><span class="wrap">Folders on this computer<small>Chats can read these</small></span></div>
           <div id="wfolders"></div>
           <form class="linkrow" id="wfolder"><input id="wpath" placeholder="/home/you/project" aria-label="Folder to share" spellcheck="false"><button class="btn">Add</button><button class="btn" type="button" id="wpick" title="Choose a folder with this computer's own picker">Browse…</button></form>
+          <div class="dev"><span class="wrap">When a chat changes a file<small id="wmodewhy"></small></span></div>
+          <div class="s-seg" id="wmode" role="group" aria-label="When a chat changes a file"></div>
           <div class="note">What they see in their tabs and these folders goes to the chat's company. After a change here, refresh the connector in the chat app. <a href="https://github.com/es-77/AgentBridge/blob/HEAD/docs/WEB.md" target="_blank">Full guide</a></div>
         </div>
       </section>

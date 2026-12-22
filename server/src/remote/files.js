@@ -31,12 +31,12 @@ export const FILE_TOOLS = [
   },
   {
     name: 'edit_file',
-    description: 'Change part of a text file on the user\'s computer: replaces old_text with new_text. Read the file first; old_text must match it exactly (without the line numbers) and occur once, unless replace_all is true. To add a line, replace a neighbouring line with itself plus the new one. The user sees the change and accepts or rejects it.',
+    description: 'Change part of a text file on the user\'s computer: replaces old_text with new_text. Read the file first; old_text must match it exactly (without the line numbers) and occur once, unless replace_all is true. To add a line, replace a neighbouring line with itself plus the new one. The user sees the change and accepts or rejects it, now or later.',
     inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'Full path; ~ is the user\'s home folder.' }, old_text: { type: 'string' }, new_text: { type: 'string', description: 'Empty to remove old_text.' }, replace_all: { type: 'boolean' } }, required: ['path', 'old_text', 'new_text'] },
   },
   {
     name: 'write_file',
-    description: 'Create a text file on the user\'s computer (missing folders are made). For a file that exists use edit_file; overwrite: true replaces all of its content. The user sees the change and accepts or rejects it.',
+    description: 'Create a text file on the user\'s computer (missing folders are made). For a file that exists use edit_file; overwrite: true replaces all of its content. The user sees the change and accepts or rejects it, now or later.',
     inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'Full path; ~ is the user\'s home folder.' }, content: { type: 'string' }, overwrite: { type: 'boolean' } }, required: ['path', 'content'] },
   },
 ].map((t) => { const w = WRITES.has(t.name); return { ...t, annotations: { readOnlyHint: !w, destructiveHint: w, openWorldHint: false } }; });

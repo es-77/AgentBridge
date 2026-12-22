@@ -55,7 +55,16 @@ Port 8766 also serves the phone page, which stays closed while Remote access is 
 - **Reading your files.** Give the chat a path, e.g. "read ~/projects/shop/README.md". The first time, the popup asks
   whether it may read that project's folder; press **Allow** and the chat goes on.
 - **Changing your files.** Ask for it ("add this line to the README"). Each change shows in the approval panel as a diff,
-  with **Accept** and **Reject**; nothing is written before you accept. **Undo** takes a change back. With several waiting there is **Accept all** and **Reject all**, and **Undo all** after. "Stop asking for this
+  with **Accept** and **Reject**, and a field to tell the chat what you want instead. What happens meanwhile is your
+  choice, at the top of the panel and in the popup:
+  - **Ask first** (the default): nothing is written before you accept, and the chat waits.
+  - **Review later:** changes are written at once and the chat goes on. The panel lists the changed files with one diff
+    each; accept them, reject them (the file goes back to how it was before the chat's changes) or send a comment. The
+    list survives a restart. With 100 files waiting, the chat asks first again.
+  - **Auto accept:** changes are written at once, with nothing to review.
+
+  A web chat can't be called, so a comment or a rejection made later reaches it with its next step. If it has stopped,
+  write "check my comments" in the chat. **Undo** takes a change back. With several waiting there is **Accept all** and **Reject all**, and **Undo all** after. "Stop asking for this
   folder" accepts all later changes there (**Edits freely** in the popup; click it to be asked again). A web chat can't
   delete or rename files. The version before each change is kept for 30 days in `~/.agentbridge/backups`.
 - **The approval panel** opens by itself at the right edge of Chrome when a chat needs you, and closes when you answered.
