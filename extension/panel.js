@@ -3,6 +3,7 @@
 // It is Chrome's sidebar when the user keeps it open, and otherwise a small window that opens by itself (background.js).
 // Always the extension's own page, never drawn into a site: a page, or the agent clicking in one, can't press Accept.
 import { sendToChat } from './chat-send.js';
+import { makeHandover } from './handover.js';
 import { DEFAULTS, EDIT_MODES, SERVICE, keepEditMode } from './settings.js';
 
 const $ = (id) => document.getElementById(id);
@@ -28,7 +29,7 @@ async function call(route, body = {}, signal) {
 // chat: { name, text } to also say in the open chat, once the server has it.
 async function act(route, { chat, ...body }, id = body.id || body.items?.[0]?.id) {
   acted = true;
-  for (const b of document.querySelectorAll('button')) b.disabled = true;
+  for (const b of document.querySelectorAll('#mode button, #waiting button, #done button')) b.disabled = true;
   let bad = '';
   try { await call(route, body); if (body.message) drafts.delete(id); if (chat) posted.set(chat.name, await sendToChat(chat.name, chat.text)); } catch (e) { bad = e.message; }
   $('err').hidden = !bad;
@@ -185,6 +186,26 @@ function draw(w) {
   }));
 }
 
+// The handover for another AI. Outside of what draw() replaces, so the text stays while the list changes.
+let web = null;
+$('hand').hidden = AUTO;
+$('handmake').onclick = async () => {
+  $('handmake').disabled = true;
+  const h = await makeHandover(web).catch((e) => ({ error: e.message }));
+  $('handmake').disabled = false;
+  $('handsay').textContent = h.error || `${h.count ? `${h.count} messages from ${h.app}` : `The text of the ${h.app} page`}. Older messages count only if the page has loaded them: scroll up there and create it again. Remove anything private, then copy.`;
+  if (h.error) return; // an earlier text stays
+  $('handtext').value = h.text;
+  $('handtext').hidden = $('handcopy').hidden = false;
+  $('handtext').scrollTop = 0;
+  $('handcopy').textContent = 'Copy handover';
+  $('handmake').textContent = 'Create again';
+};
+$('handtext').oninput = () => { $('handcopy').textContent = 'Copy handover'; };
+$('handcopy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('handtext').value); $('handcopy').textContent = 'Copied. Paste it into the other AI'; } catch { $('handtext').select(); $('handcopy').textContent = 'Press Ctrl+C to copy'; }
+};
+
 let asked = 0;
 async function poll() {
   clearTimeout(timer);
@@ -193,6 +214,7 @@ async function poll() {
   let w = null;
   try { const s = await call('/status', {}, AbortSignal.timeout(5000)); w = s.web; old = (s.version || 1) < SERVICE ? s.dir || '<AgentBridge folder>' : ''; } catch {}
   if (mine !== asked) return; // a newer one was started meanwhile (a button): that one draws and goes on
+  web = w;
   keepEditMode(w);
   const key = JSON.stringify([!!w, old, w?.pending, w?.asks, w?.changes, w?.done, w?.review, w?.notes, w?.editMode, [...posted]]);
   if (key !== last) { last = key; draw(w); } // only when something changed, so scrolling and a press are never lost

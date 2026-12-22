@@ -52,6 +52,7 @@
   textarea { flex: 1; width: 100%; min-width: 0; resize: none; font: inherit; font-size: 12.5px; color: var(--text); background: var(--card2); border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px; max-height: 140px; }
   textarea::placeholder { color: var(--muted); opacity: 1; }
   textarea:focus-visible { outline: 2px solid var(--muted); outline-offset: 0; }
+  #handtext { max-height: 40vh; resize: vertical; font-size: 11.5px; }
   .cmd { padding: 8px; overflow-wrap: anywhere; }
   #err { white-space: pre-wrap; }
   summary { cursor: pointer; font-size: 11.5px; color: var(--muted); }
@@ -70,6 +71,14 @@
     <div id="mode" style="display:contents"></div>
     <div id="waiting" style="display:contents"></div>
     <div id="done" style="display:contents"></div>
+    <section id="hand" class="mode">
+      <h2>Switch to another AI</h2>
+      <div class="card">
+        <p id="handsay">Makes a text with this chat, its files and where it stopped. Paste it into another AI to go on there.</p>
+        <textarea id="handtext" rows="9" aria-label="Handover text" spellcheck="false" hidden></textarea>
+        <div class="acts"><button id="handcopy" class="yes" hidden>Copy handover</button><button id="handmake">Create handover</button></div>
+      </div>
+    </section>
   </main>
   <footer><a class="by" href="https://github.com/es-77" target="_blank">by Emmanuel Saleem</a></footer>
 <script type="module" src="panel.js"></script>

@@ -903,6 +903,35 @@ await check('popup: the Connect web tab sets the connector up, and a web chat al
     assert([0, 1, 2, 3, 4].every((i) => told.includes(`note ${i}`)), told);
     await side.locator('.note').waitFor({ state: 'detached', timeout: 4000 });
     await six.locator('.yes:enabled').click();
+    // The handover: this chat and its files, as a text for another AI.
+    const hand = side.locator('#handtext');
+    const make = async () => { await talk.bringToFront(); await side.locator('#handmake').click(); await side.locator('#handmake:enabled').waitFor({ timeout: 4000 }); };
+    await talk.goto(SITE);
+    await make();
+    assert((await side.textContent('#handsay')).includes('Open the chat') && await hand.isHidden(), 'made one from another site');
+    await talk.goto('https://chatgpt.com/c/1');
+    await talk.evaluate(() => {
+      document.title = 'Fix the login - ChatGPT';
+      const say = (who, text) => { const d = document.createElement('div'); d.dataset.messageAuthorRole = who; d.innerText = text; document.body.append(d); };
+      say('user', 'FIRST: fix the login');
+      for (let i = 0; i < 20; i++) { say('assistant', `answer ${i} ${'x'.repeat(3000)}`); say('user', `next ${i}`); }
+      say('assistant', 'LAST: tests are left');
+    });
+    await make();
+    const text1 = await hand.inputValue();
+    for (const x of ['# Handover from ChatGPT', 'Fix the login\n', '## My first request\nFIRST: fix the login', 'six.txt (new file', '**ChatGPT:**\nLAST: tests are left', '**Me:**\nnext 19']) assert(text1.includes(x), `handover without "${x}": ${text1.slice(0, 1500)}`);
+    assert(!text1.includes('answer 0 ') && text1.length < 32000 && text1.trim().endsWith('LAST: tests are left'), `handover too long: ${text1.length}`);
+    await hand.fill(`${text1} mine`);
+    await side.evaluate(() => { navigator.clipboard.writeText = async (t) => { window.copied = t; }; });
+    await write('six.txt', 'seven\n'); // the list is drawn again; the text stays
+    await six.waitFor({ timeout: 4000 });
+    await side.locator('#handcopy').click();
+    assert(await side.evaluate(() => window.copied) === `${text1} mine`, 'not what was copied');
+    await side.locator('#hand').screenshot({ path: path.join(OUT, 'panel-handover.png') });
+    await six.locator('.yes:enabled').click();
+    await talk.evaluate(() => { document.body.innerHTML = '<main>only plain words here</main>'; }); // a layout it doesn't know
+    await make();
+    assert((await hand.inputValue()).includes('(text of the page, latest part)\nonly plain words here'), 'no page text');
     await talk.close();
     await ctx.unroute('https://chatgpt.com/**');
     // Gemini's own question (a stand-in page): answered once for our file tools, and for nothing else.

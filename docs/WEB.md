@@ -68,6 +68,10 @@ Port 8766 also serves the phone page, which stays closed while Remote access is 
   never with "Always allow". It needs the site in English and the app named AgentBridge there. A question it does not
   recognise is left to you, as is every question with Ask first or while paused.
 
+  **Switching to another AI:** *Create handover* at the bottom of the panel makes a text from the chat beside it (your first
+  request and the latest messages), the shared folders and the files it changed. Copy it and paste it into the next chat. It
+  is made on this computer and holds only messages the page has loaded.
+
   A web chat can't be called, so a comment or a rejection made later reaches it with its next step. A message you type is
   also put into the chat and sent, when that chat is the tab beside the panel; if its Send button isn't found, the text
   waits in the box for your Enter. **Send to the chat now** does this for answers that still wait. **Undo** takes a change back. With several waiting there is **Accept all** and **Reject all**, and **Undo all** after. "Stop asking for this

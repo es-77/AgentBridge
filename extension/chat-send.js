@@ -8,14 +8,21 @@ const SITES = [
   ['Grok', /(^|\.)grok\.com$/],
 ];
 
+// The web chat in the tab beside the panel: { app, tab }, or {} when that tab is something else.
+export async function openChat() {
+  const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] });
+  const [tab] = await chrome.tabs.query({ active: true, windowId: win.id });
+  const host = tab?.url && new URL(tab.url).hostname;
+  const app = host && SITES.find(([, is]) => is.test(host))?.[0];
+  return app ? { app, tab } : {};
+}
+
 // 'sent'; 'typed': it is in the box, but the user has to send it; 'draft': the box has text of theirs, left alone;
 // 'busy': the chat is still answering, so its next call brings the message; 'none': that chat is not the tab beside the panel.
 export async function sendToChat(app, text) {
   try {
-    const host = SITES.find(([name]) => app.startsWith(name))?.[1];
-    const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] });
-    const [tab] = await chrome.tabs.query({ active: true, windowId: win.id });
-    if (!host || !tab?.url || !host.test(new URL(tab.url).hostname)) return 'none';
+    const { app: open, tab } = await openChat();
+    if (!open || !app.startsWith(open)) return 'none';
     const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: typeAndSend, args: [text.replace(/\s+/g, ' ').trim()] });
     return r?.result || 'none';
   } catch { return 'none'; }
