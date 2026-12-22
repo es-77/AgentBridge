@@ -376,6 +376,8 @@ try {
     assert(read('a.txt') === 'one\ntwo\nthree\n' && !fs.existsSync(at('sub/c.txt')), 'not put back');
     let told; for (let i = 0; i < 40; i++) { told = text(await client.callTool({ name: 'list_files', arguments: {} })); if (told.includes('rejected')) break; await sleep(200); }
     assert(told.includes('still there?') && told.includes('rejected your change') && told.includes('too much') && told.includes('new file was removed'), told);
+    // The stand-in browser needs a moment to come back after the restart; edits go through it (Pause counts for them).
+    for (let i = 0; i < 100 && (await client.callTool({ name: 'tabs_context', arguments: {} })).isError; i++) await sleep(200);
     // Accept keeps it, and Undo is still there after.
     assert((await admin('/web/review', { items: it(await of('b.txt')), accept: true })).code === 200 && !(await list()).length && read('b.txt') === 'hornet\n', 'accept');
     assert((await admin('/web/undo', { id: (await web()).done[0].id })).code === 200 && read('b.txt') === 'bee\n', 'undo after accept');

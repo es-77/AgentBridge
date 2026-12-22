@@ -40,6 +40,12 @@
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
   },
+  "content_scripts": [
+    {
+      "matches": ["https://gemini.google.com/*"],
+      "js": ["gemini-allow.js"]
+    }
+  ],
   "side_panel": {
     "default_path": "panel.html"
   },

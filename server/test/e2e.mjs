@@ -36,6 +36,7 @@ const failures = [];
 async function check(name, fn) {
   try { await fn(); passed++; console.log('  ok  ', name); } catch (e) { failures.push(name); console.log('  FAIL', name, '\n       ', e.message.split('\n').slice(0, 4).join('\n        ')); }
 }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const assert = (c, m) => { if (!c) throw new Error(m); };
 const text = (res) => res.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n');
 
@@ -904,8 +905,28 @@ await check('popup: the Connect web tab sets the connector up, and a web chat al
     await six.locator('.yes:enabled').click();
     await talk.close();
     await ctx.unroute('https://chatgpt.com/**');
+    // Gemini's own question (a stand-in page): answered once for our file tools, and for nothing else.
+    const q = (app, tool, off = '') => `<div class="card"><div>${app}</div><div>Let Gemini use <b>${tool}</b>?</div><p>Choose to let Gemini take action on this app without asking again.</p><div>${["Don't allow", 'Allow once', 'Always allow'].map((x) => `<button ${off} onclick="log.textContent+='${app}/${tool}/${x.replace("'", '')};'">${x}</button>`).join('')}</div></div>`;
+    await ctx.route('https://gemini.google.com/**', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><body><p id="log"></p><main id="chat"></main>' }));
+    const gem = await ctx.newPage();
+    await gem.goto('https://gemini.google.com/app/1');
+    const show = async (html) => { await gem.evaluate((h) => { document.getElementById('log').textContent = ''; document.getElementById('chat').innerHTML = h; }, html); await sleep(1700); return gem.textContent('#log'); };
+    const once = 'Agentbridge/edit file/Allow once;';
+    assert(await show(q('Agentbridge', 'edit file', 'disabled') + q('Agentbridge', 'edit file')) === once, `Gemini: ${await gem.textContent('#log')}`);
+    assert(await show(q('Agentbridge', 'write file')) === 'Agentbridge/write file/Allow once;', 'write file');
+    for (const no of [q('Agentbridge', 'edit file', 'disabled'), q('Agentbridge', 'navigate'), q('Agentbridge', 'javascript tool'), q('Gmail', 'edit file'), q('Agentbridge', 'edit file') + q('Gmail', 'send email')]) assert(await show(no) === '', `answered: ${await gem.textContent('#log')}`);
+    await setSettings({ paused: true });
+    assert(await show(q('Agentbridge', 'edit file')) === '', 'answered while paused');
+    await setSettings({ paused: false });
     await pg.click('#wmode [data-mode=ask]');
-    await side.locator('.seg [data-mode=ask].on').waitFor({ timeout: 4000 });
+    await side.bringToFront(); // as a sidebar is; Chrome slows the timers of a tab behind another one
+    await side.locator('.seg [data-mode=ask].on').waitFor({ timeout: 4000 }).catch(async () => {
+      const now = (await (await fetch(`http://127.0.0.1:${PORT + 2}/status`, { headers: { 'x-bridge-token': TOKEN } })).json()).web.editMode;
+      throw new Error(`Ask first did not reach the panel: server ${now}, popup ${await pg.locator('#wmode .on').getAttribute('data-mode')}, panel ${await side.locator('.seg .on').getAttribute('data-mode')}`);
+    });
+    assert(await show(q('Agentbridge', 'edit file')) === '', 'answered with Ask first');
+    await gem.close();
+    await ctx.unroute('https://gemini.google.com/**');
     // A server from before an update: the panel says so instead of "Nothing needs you".
     await side.route('**/status', async (route) => { const x = await route.fetch(); await route.fulfill({ response: x, json: { ...(await x.json()), version: 4 } }); });
     await side.locator('.card.wait', { hasText: 'older than this extension' }).waitFor({ timeout: 4000 });

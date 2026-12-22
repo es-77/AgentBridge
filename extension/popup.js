@@ -1,4 +1,4 @@
-import { DEFAULTS as SETTINGS, EDIT_MODES, SERVICE } from './settings.js';
+import { DEFAULTS as SETTINGS, EDIT_MODES, SERVICE, keepEditMode } from './settings.js';
 import { createSettingsUI } from './settings-ui.js';
 import { autosaveStatus } from './autosave.js';
 
@@ -302,6 +302,7 @@ function logoOf(name) {
 
 function renderWeb() {
   const w = remote?.web;
+  keepEditMode(w);
   const on = !!w?.enabled;
   $('wswitch').classList.toggle('on', on);
   $('wswitch').setAttribute('aria-checked', String(on));

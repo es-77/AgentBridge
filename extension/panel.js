@@ -3,7 +3,7 @@
 // It is Chrome's sidebar when the user keeps it open, and otherwise a small window that opens by itself (background.js).
 // Always the extension's own page, never drawn into a site: a page, or the agent clicking in one, can't press Accept.
 import { sendToChat } from './chat-send.js';
-import { DEFAULTS, EDIT_MODES, SERVICE } from './settings.js';
+import { DEFAULTS, EDIT_MODES, SERVICE, keepEditMode } from './settings.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -185,10 +185,14 @@ function draw(w) {
   }));
 }
 
+let asked = 0;
 async function poll() {
   clearTimeout(timer);
+  const mine = ++asked;
   let w = null;
   try { const s = await call('/status'); w = s.web; old = (s.version || 1) < SERVICE ? s.dir || '<AgentBridge folder>' : ''; } catch {}
+  if (mine !== asked) return; // a newer one was started meanwhile (a button): that one draws and goes on
+  keepEditMode(w);
   const key = JSON.stringify([!!w, old, w?.pending, w?.asks, w?.changes, w?.done, w?.review, w?.notes, w?.editMode, [...posted]]);
   if (key !== last) { last = key; draw(w); } // only when something changed, so scrolling and a press are never lost
   timer = setTimeout(poll, 1000);
